@@ -8,6 +8,8 @@ import os
 import secrets
 import time
 import requests
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Optional
 from urllib.parse import quote, urlsplit
 
@@ -43,47 +45,44 @@ from main import run_pipeline
 API_VERSION = "1.3.0"
 logger = logging.getLogger(__name__)
 
-app = FastAPI(
-    title="Central Product Analyzer API",
-    description="Ingesta, análisis, comparación y monetización de productos reales.",
-    version=API_VERSION,
-)
-
-
-notification_worker_task = None
-telegram_bot_task = None
-catalog_worker_task = None
-
-
-def _telegram_polling_enabled():
+def _telegram_polling_enabled() -> bool:
     return os.getenv("ENABLE_TELEGRAM_BOT", "false").strip().lower() in ("true", "1", "yes")
 
 
-@app.on_event("startup")
-async def ensure_admin_draft_storage():
-    global notification_worker_task, telegram_bot_task, catalog_worker_task
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ensure_draft_storage()
     ensure_storefront_section_storage()
     ensure_commerce_storage()
-    notification_worker_task = asyncio.create_task(notification_delivery_loop())
+
+    tasks: list[asyncio.Task[None]] = [
+        asyncio.create_task(notification_delivery_loop()),
+    ]
 
     token, _ = _config_telegram()
     if token and _telegram_polling_enabled():
-        telegram_bot_task = asyncio.create_task(telegram_bot_delivery_loop())
+        tasks.append(asyncio.create_task(telegram_bot_delivery_loop()))
 
-    if os.getenv("ENABLE_BACKGROUND_WORKER", "false").lower() in ("true", "1", "yes"):
-        catalog_worker_task = asyncio.create_task(catalog_pipeline_delivery_loop())
+    if os.getenv("ENABLE_BACKGROUND_WORKER", "false").strip().lower() in ("true", "1", "yes"):
+        tasks.append(asyncio.create_task(catalog_pipeline_delivery_loop()))
 
-
-@app.on_event("shutdown")
-async def stop_notification_delivery():
-    for task in (notification_worker_task, telegram_bot_task, catalog_worker_task):
-        if task:
+    try:
+        yield
+    finally:
+        for task in tasks:
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
                 pass
+
+
+app = FastAPI(
+    title="Central Product Analyzer API",
+    description="Ingesta, análisis, comparación y monetización de productos reales.",
+    version=API_VERSION,
+    lifespan=lifespan,
+)
 
 
 async def telegram_bot_delivery_loop():

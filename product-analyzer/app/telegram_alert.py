@@ -660,6 +660,23 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, f"<b>Error de importación</b>\n{html.escape(str(payload))}")
         return _send_imported(token, chat_id, result, payload, score, "<b>Producto agregado</b>")
 
+    if command == "/rellenar":
+        try:
+            from amazon_creators import run_amazon_storefront_refill
+            from promotion_bots import run_storefront_refill
+            _send(token, chat_id, "Buscando ofertas reales en Amazon y AliExpress...")
+            amz = run_amazon_storefront_refill()
+            ali = run_storefront_refill()
+            return _send(
+                token,
+                chat_id,
+                f"<b>Relleno completado</b>\n"
+                f"Amazon: {amz.get('status')} (publicados: {amz.get('published', 0)})\n"
+                f"AliExpress: {ali.get('status')} (publicados: {ali.get('published', 0)})"
+            )
+        except Exception as exc:
+            return _send(token, chat_id, f"<b>Error en relleno:</b> {html.escape(str(exc)[:200])}")
+
     if command == "/publicar":
         return _send(
             token,
