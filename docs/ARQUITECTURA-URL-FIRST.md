@@ -103,13 +103,14 @@ La lectura de páginas públicas puede fallar por login, CAPTCHA, límites o fal
 ## Criterios para dar la migración por terminada
 
 - [x] El worker no ejecuta búsquedas de catálogo mediante APIs de marketplaces.
-- [x] La importación por URL es el flujo primario; el discovery oficial es opcional y separado.
+- [x] La importación por URL es el único flujo de adquisición de Central Radar; no existe discovery automático.
 - [x] El enriquecimiento se basa en la página pública enlazada y en datos suministrados explícitamente por el usuario.
 - [x] La importación por URL no exige claves de APIs externas; si la página aporta los datos mínimos, puede continuar sin ellas.
 - [x] El respaldo de API de detalle es opcional, específico por proveedor y no sustituye la URL como entrada principal.
+- [x] No se requieren ni se consultan APIs de búsqueda o detalle de Amazon/AliExpress para importar, analizar o mostrar productos recibidos por URL.
 - [x] Los errores de acceso, CAPTCHA, login y falta de metadatos se registran como estados parciales o fallidos con causa.
 - [x] Se conservan URL original, URL resuelta y procedencia de datos.
-- [ ] Las pruebas cubren URL válida, enlaces cortos, redirecciones, dominios prohibidos, SSRF, metadatos ausentes, respuestas bloqueadas y errores aislados de APIs oficiales.
+- [ ] Las pruebas cubren URL válida, enlaces cortos, redirecciones, dominios prohibidos, SSRF, metadatos ausentes y respuestas bloqueadas.
 - [ ] La tienda pública y el administrador existen como experiencias separadas; el administrador tiene menú lateral y la tienda implementa el diseño visual aprobado.
 - [ ] Los despliegues se validan en preview antes de publicar en producción.
 
