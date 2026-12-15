@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/api/v1/:path*",
-      "destination": "https://troubleshooting-opera-infrastructure-sam.trycloudflare.com/api/v1/:path*"
+      "destination": "https://mouse-saint-stayed-though.trycloudflare.com/api/v1/:path*"
     },
     {
       "source": "/api/:path*",
-      "destination": "https://troubleshooting-opera-infrastructure-sam.trycloudflare.com/api/v1/:path*"
+      "destination": "https://mouse-saint-stayed-though.trycloudflare.com/api/v1/:path*"
     },
     {
       "source": "/admin",
@@ -18,11 +18,11 @@
     },
     {
       "source": "/robots.txt",
-      "destination": "https://troubleshooting-opera-infrastructure-sam.trycloudflare.com/api/v1/public/robots.txt"
+      "destination": "https://mouse-saint-stayed-though.trycloudflare.com/api/v1/public/robots.txt"
     },
     {
       "source": "/sitemap.xml",
-      "destination": "https://troubleshooting-opera-infrastructure-sam.trycloudflare.com/api/v1/public/sitemap.xml"
+      "destination": "https://mouse-saint-stayed-though.trycloudflare.com/api/v1/public/sitemap.xml"
     }
   ],
   "headers": [
