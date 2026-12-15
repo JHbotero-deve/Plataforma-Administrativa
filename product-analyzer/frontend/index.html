@@ -1938,7 +1938,24 @@
           .then(registration => registration.update())
           .catch(error => console.warn("Modo sin conexión no disponible:", error));
       }
-      function card(p) {
+      
+function _adminCompBadges(item) {
+  if (!item || typeof item !== "object") return "";
+  const meta = item.source_metadata && typeof item.source_metadata === "object" ? item.source_metadata : {};
+  const tier = item.competitive_tier || meta.competitive_tier || "";
+  const brand = item.detected_brand || meta.detected_brand || "";
+  const specs = Array.isArray(item.detected_specs) ? item.detected_specs : (Array.isArray(meta.detected_specs) ? meta.detected_specs : []);
+  const commRaw = item.estimated_commission_cop ?? meta.estimated_commission_cop ?? 0;
+  const commNum = Number(commRaw || 0);
+  const bits = [];
+  if (tier) bits.push("Tier: " + esc(String(tier)));
+  if (brand) bits.push("Marca: " + esc(String(brand)));
+  if (specs.length) bits.push(esc(specs.slice(0, 3).map(String).join(" · ")));
+  if (commNum > 0) bits.push("Comisión est.: " + esc(money(commNum, "COP")));
+  return bits.length ? '<div class="pub-profit" style="margin-top:6px">' + bits.join(" | ") + '</div>' : "";
+}
+
+function card(p) {
         const id = p.id;
         const score = p.opportunity_score == null ? "—" : Math.round(Number(p.opportunity_score));
         const images = productImages(p);
@@ -1957,6 +1974,7 @@
           '<h3>' + esc(p.title || "Producto pendiente de validar") + '</h3>' +
           '<small>' + esc(p.category || "Categoría sin verificar") + ' · ' + esc(p.seller_name || "Vendedor sin verificar") + '</small>' +
           '<div class="card-price">' + esc(p.current_price == null ? "Precio no verificado" : money(p.current_price, p.currency)) + '</div>' +
+          _adminCompBadges(p) +
           '<div class="radar-card-actions">' +
           '<button type="button" class="radar-action radar-specs" data-id="' + esc(id) + '">Ver detalles</button>' +
           '<a class="radar-action radar-open" href="' + esc(destination) + '" target="_blank" rel="noopener noreferrer">' + esc(p.product_url || p.affiliate_url ? "Abrir " + label : "Abrir producto") + '</a>' +
@@ -2332,13 +2350,16 @@
           $("updated").textContent = new Date().toLocaleTimeString("es-CO");
         }
         const displayProducts = top.length ? top : items.slice().sort((a, b) => Number(b.opportunity_score || 0) - Number(a.opportunity_score || 0));
+        radarProducts = displayProducts;
         if (topResult.status === "fulfilled" || itemsResult.status === "fulfilled") {
-          radarProducts = displayProducts;
           $("featured").innerHTML = displayProducts.length ? displayProducts.map(card).join("") : (
             itemsResult.status === "rejected"
               ? '<div class="empty">No se pudo consultar el catálogo: ' + esc(itemsResult.reason?.message || "Error desconocido") + '</div>'
               : '<div class="empty">El catálogo está conectado, pero todavía no tiene productos importados.</div>'
           );
+        } else {
+          const errMsg = topResult.reason?.message || itemsResult.reason?.message || "Sin conexión con la API";
+          $("featured").innerHTML = '<div class="empty">No se pudieron cargar las oportunidades: ' + esc(errMsg) + '</div>';
         }
         if (itemsResult.status === "rejected" && itemsResult.reason?.status === 401) requireSession(itemsResult.reason);
         if (intelResult.status === "fulfilled") renderIntelligence(intelResult.value);

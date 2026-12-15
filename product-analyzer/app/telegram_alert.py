@@ -101,6 +101,33 @@ def _store_link():
     return f"{base}/tienda"
 
 
+
+# === COMPETITIVE_ADMIN_ENRICH ===
+def _competitive_admin_lines(p) -> str:
+    if not isinstance(p, dict):
+        return ""
+    meta = p.get("source_metadata") if isinstance(p.get("source_metadata"), dict) else {}
+    tier = p.get("competitive_tier") or meta.get("competitive_tier")
+    brand = p.get("detected_brand") or meta.get("detected_brand")
+    specs = p.get("detected_specs") or meta.get("detected_specs") or []
+    comm = p.get("estimated_commission_cop")
+    if comm is None:
+        comm = meta.get("estimated_commission_cop")
+    parts = []
+    if tier:
+        parts.append(f"Nivel: {tier}")
+    if brand:
+        parts.append(f"Marca: {brand}")
+    if isinstance(specs, list) and specs:
+        parts.append("Specs: " + ", ".join(str(s) for s in specs[:4]))
+    try:
+        c_val = float(comm or 0)
+        if c_val > 0:
+            parts.append(f"Comisión est.: ${c_val:,.0f} COP")
+    except Exception:
+        pass
+    return "\n" + " · ".join(parts) if parts else ""
+
 def _format_product(p):
     title = html.escape(str(p.get("title") or "Sin título")[:90])
     price = p.get("current_price")
@@ -170,6 +197,9 @@ def _format_product(p):
         lines.append("<b>Datos faltantes:</b> " + html.escape(", ".join(missing)))
     if url:
         lines.append(f'<a href="{html.escape(url, quote=True)}">Ver producto</a>')
+    _comp_extra = _competitive_admin_lines(p)
+    if _comp_extra:
+        lines.append(_comp_extra.strip("\n"))
     return "\n".join(lines)
 
 

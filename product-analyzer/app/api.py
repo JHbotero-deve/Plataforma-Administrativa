@@ -1020,6 +1020,11 @@ def top_opportunities(limit: int = Query(20, ge=1, le=100)):
                        s.price_score, s.demand_score, s.trend_score, s.opportunity_score,
                        p.product_url, p.image_url, p.updated_at, p.catalog_expires_at,
                        p.model_url, p.model_shape, p.source_metadata,
+                                   p.source_metadata->>'competitive_tier' AS competitive_tier,
+                                   COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score,
+                                   p.source_metadata->>'detected_brand' AS detected_brand,
+                                   COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs,
+                                   COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop,
                        COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) AS missing_fields,
                        CASE WHEN COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
                                   AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())

@@ -92,7 +92,7 @@ def list_publications(
             order_by = (
                 "pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
                 if include_unpublished else
-                "COALESCE(pc.opportunity_score, 0) DESC, pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
+                "COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, pc.profit_amount, pc.opportunity_score, 0) DESC, pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
             )
             cur.execute(
                 f"""
@@ -107,7 +107,8 @@ def list_publications(
                        CASE WHEN p.source_metadata->'field_sources'->>'previous_price' IN ('public_product_page', 'user') AND p.previous_price > 0 AND pc.sale_price > 0 THEN ROUND((p.previous_price - pc.sale_price) / p.previous_price * 100, 2) ELSE NULL END AS discount_pct,
                        p.currency, p.image_gallery, p.affiliate_url, p.external_id, p.sku,
                        p.description, p.stock, pl.name AS platform, c.name AS category,
-                       seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url
+                       seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
+                       p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs, COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id

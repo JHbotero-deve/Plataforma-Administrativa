@@ -9,6 +9,7 @@ import requests
 from affiliate_links import build_affiliate_url
 from analysis import score_product
 from db import get_connection, upsert_product
+from app.competitive_hook import assess_harvester_product
 from pricing import (
     MIN_CUSTOMER_DISCOUNT_PCT,
     estimate_affiliate_commission,
@@ -27,7 +28,20 @@ DESK_HEADERS = {
 }
 
 # Categorías de alto ticket y alta conversión para maximizar ingreso por comisión/publicidad
-HIGH_REVENUE_SEEDS = [
+HIGH_TICKET_PC_MACHINERY_SEEDS = [
+    ("mini pc ryzen 7 ryzen 9", "tecnologia"),
+    ("mini pc intel n100 n150 16gb 512gb", "tecnologia"),
+    ("pc gamer escritorio rtx", "tecnologia"),
+    ("laptop workstation 16gb 32gb", "tecnologia"),
+    ("monitor oled gaming 144hz 240hz", "tecnologia"),
+    ("grabadora laser cnc router", "herramientas"),
+    ("impresora 3d alta velocidad", "herramientas"),
+    ("estacion energia portatil 1000w 2000w", "tecnologia"),
+    ("soldadora inverter multifuncion", "herramientas"),
+    ("compresor aire taller industrial", "herramientas"),
+]
+
+HIGH_REVENUE_SEEDS = HIGH_TICKET_PC_MACHINERY_SEEDS + [
     ("audifonos cancelacion de ruido", "tecnologia"),
     ("reloj inteligente deportivo gps", "tecnologia"),
     ("monitor gaming 144hz", "tecnologia"),
@@ -176,8 +190,40 @@ def _discover_amazon_deals(target=55):
                         },
                     },
                 })
-    candidates.sort(key=_rank_key, reverse=True)
-    return candidates[:target]
+    filtered_candidates = []
+    for cand in candidates:
+        price_val = float(cand.get("price") or 0.0)
+        comm_val = float(cand.get("estimated_commission_cop") or 0.0)
+        rate = float(cand.get("commission_rate") or ((comm_val / price_val) if price_val > 0 and comm_val > 0 else 0.075))
+        assessment = assess_harvester_product("aliexpress", cand, default_rate=rate)
+        if assessment.get("tier") == "REJECTED_TRAP":
+            continue
+        real_comm = float(assessment.get("commission_cop") or comm_val or 0.0)
+        cand["estimated_commission_cop"] = real_comm
+        cand["competitive_score"] = assessment.get("score", 0)
+        cand["competitive_tier"] = assessment.get("tier", "DISCARD")
+        meta = dict(cand.get("source_metadata") or {})
+        meta.update({
+            "estimated_commission_cop": real_comm,
+            "competitive_score": assessment.get("score", 0),
+            "competitive_tier": assessment.get("tier", "DISCARD"),
+            "detected_brand": assessment.get("brand"),
+            "detected_specs": assessment.get("specs", []),
+            "competitive_reasons": assessment.get("reasons", []),
+        })
+        cand["source_metadata"] = meta
+        filtered_candidates.append(cand)
+
+    pool = filtered_candidates if filtered_candidates else candidates
+    pool.sort(
+        key=lambda c: (
+            1 if c.get("competitive_tier") == "DIAMOND_HOT" else (0.5 if c.get("competitive_tier") == "COMPETITIVE" else 0.0),
+            float(c.get("estimated_commission_cop") or 0.0),
+            float(c.get("competitive_score") or 0.0),
+        ),
+        reverse=True,
+    )
+    return pool[:target]
 
 
 def _discover_aliexpress_deals(target=55):
