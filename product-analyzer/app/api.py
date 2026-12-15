@@ -579,40 +579,35 @@ def affiliate_click(payload: dict):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(f"""SELECT p.product_url,p.affiliate_url,pl.name AS platform
+            cur.execute("""SELECT p.product_url, p.affiliate_url, pc.product_url AS card_url,
+                       pl.name AS platform,
+                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS est_comm
                 FROM products p
-                JOIN platforms pl ON pl.id=p.platform_id
-                JOIN published_cards pc ON pc.product_id=p.id AND pc.is_published=TRUE
-                WHERE p.id=%s AND p.is_active=TRUE
-                {PUBLIC_CARD_QUALITY_FILTER}""", (product_id,))
+                JOIN platforms pl ON pl.id = p.platform_id
+                JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
+                WHERE p.id = %s AND p.is_active = TRUE""", (product_id,))
             row = cur.fetchone()
             if not row:
                 raise HTTPException(404, "Producto no encontrado")
-            if str(row["platform"]).lower() != "amazon":
-                raise HTTPException(400, "Este producto no pertenece a Amazon")
 
-            target_url = (row["affiliate_url"] or "").strip()
+            from affiliate_links import build_affiliate_url
+            raw_url = (row["affiliate_url"] or row["card_url"] or row["product_url"] or "").strip()
+            target_url = build_affiliate_url(raw_url, str(row["platform"] or ""))
             if not target_url:
-                product_url = (row["product_url"] or "").strip()
-                partner_tag = (os.getenv("AMAZON_PARTNER_TAG") or os.getenv("AMAZON_ASSOCIATE_TAG") or "").strip()
-                if product_url and partner_tag:
-                    target_url = product_url + ("&" if "?" in product_url else "?") + "tag=" + quote(partner_tag, safe="")
-                else:
-                    target_url = product_url
-
-            if not target_url:
-                raise HTTPException(400, "El producto no tiene una URL de Amazon válida")
+                raise HTTPException(400, "El producto no tiene una URL de compra válida")
 
             cur.execute(
-                "INSERT INTO affiliate_clicks(product_id,platform,target_url) VALUES(%s,%s,%s)",
+                "INSERT INTO affiliate_clicks(product_id, platform, target_url) VALUES(%s, %s, %s)",
                 (product_id, row["platform"], target_url),
             )
-        conn.commit()
-        return {
-            "product_id": product_id,
-            "url": target_url,
-            "tracking": target_url != row["product_url"],
-        }
+            conn.commit()
+            return {
+                "product_id": product_id,
+                "platform": row["platform"],
+                "url": target_url,
+                "estimated_commission_cop": float(row["est_comm"] or 0),
+                "tracking": True,
+            }
     finally:
         conn.close()
 

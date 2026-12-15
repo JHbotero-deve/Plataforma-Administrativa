@@ -1481,7 +1481,7 @@ function renderFeature(){
   const own=isOwn(p), ext=externalUrl(p);
   const action=$("featureAction");
   if(own){action.textContent="Añadir · pagar con Wompi";action.href="#";action.onclick=e=>{e.preventDefault();addToCart(p)}}
-  else if(ext){action.textContent="Comprar en "+purchaseChannel(p);action.href=ext;action.target="_blank";action.rel="nofollow sponsored noopener";action.onclick=null}
+  else if(ext){action.textContent="Comprar en "+purchaseChannel(p);action.href=ext;action.target="_blank";action.rel="nofollow sponsored noopener";action.onclick=()=>{try{fetch(API+"/affiliate/click",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({product_id:p.product_id}),keepalive:true})}catch{}}}
   else{action.textContent="Ver ficha";action.href=productUrl(p);action.target="_self";action.onclick=null}
   $("featureFicha").href=productUrl(p);
   $("featureFicha").target="_self";
