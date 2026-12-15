@@ -660,6 +660,26 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, f"<b>Error de importación</b>\n{html.escape(str(payload))}")
         return _send_imported(token, chat_id, result, payload, score, "<b>Producto agregado</b>")
 
+    if command == "/amazon":
+        query = argument.strip()
+        if not query:
+            return _send(token, chat_id, "Uso: /amazon término\nEjemplo: /amazon audifonos bluetooth")
+        try:
+            from amazon_creators import search_and_publish_amazon
+            _send(token, chat_id, f"Buscando <b>{html.escape(query)}</b> en Amazon...")
+            res = search_and_publish_amazon(query, category="tecnologia", limit=6)
+            lines = [
+                f"<b>Búsqueda Amazon: {html.escape(query)}</b>",
+                f"Encontrados: {res['found']} | Importados: {res['imported']} | Publicados en tienda: {res['published']}",
+            ]
+            for item in res["items"][:5]:
+                lines.append(f"• {html.escape(item['title'][:65])} ({item['currency']} {item['price']}) — Score {item['score']:.0f}")
+            if not res["items"] and res["found"] > 0:
+                lines.append("Los productos se guardaron en catálogo pero no tenían descuento activo para autopublicarse.")
+            return _send(token, chat_id, "\n".join(lines))
+        except Exception as exc:
+            return _send(token, chat_id, f"<b>Error en búsqueda Amazon:</b> {html.escape(str(exc)[:240])}")
+
     if command == "/rellenar":
         try:
             from amazon_creators import run_amazon_storefront_refill

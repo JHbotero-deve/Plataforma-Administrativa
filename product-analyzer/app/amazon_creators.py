@@ -403,3 +403,56 @@ def run_amazon_storefront_refill():
     finally:
         conn.close()
     return {"status": "completed", "published": total_published, "sections": results}
+
+
+def search_and_publish_amazon(query, category="tecnologia", limit=5):
+    """Busca por término libre en Amazon Creators API, puntúa y publica en la tienda."""
+    _configuration()
+    ensure_storefront_section_storage()
+    candidates = search_products(query, category, limit=max(1, min(10, int(limit))), page=1) or []
+    conn = get_connection()
+    published_items = []
+    imported_count = 0
+    try:
+        for product in candidates:
+            product_id = upsert_product(conn, "amazon", category, product)
+            imported_count += 1
+            offer = build_customer_offer(product.get("price"), product.get("previous_price"))
+            if not offer:
+                continue
+            with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT AVG(p.current_price) AS average
+                       FROM products p JOIN platforms pl ON pl.id=p.platform_id
+                       JOIN categories c ON c.id=p.category_id
+                       WHERE pl.name='amazon' AND c.name=%s AND p.currency=%s
+                         AND p.current_price IS NOT NULL AND p.is_active=TRUE""",
+                    (category, product["currency"]),
+                )
+                average = float((cur.fetchone() or {}).get("average") or product["price"])
+            score = score_product(conn, product_id, average)
+            pub = publish_discounted_offer(conn, product_id, {
+                "title": product["title"],
+                "current_price": product["price"],
+                "previous_price": product["previous_price"],
+                "currency": product["currency"],
+                "image_url": product["image_url"],
+                "product_url": product["product_url"],
+            }, score)
+            if pub:
+                published_items.append({
+                    "id": product_id,
+                    "title": product["title"],
+                    "price": product["price"],
+                    "currency": product["currency"],
+                    "score": score,
+                    "url": product["product_url"],
+                })
+    finally:
+        conn.close()
+    return {
+        "found": len(candidates),
+        "imported": imported_count,
+        "published": len(published_items),
+        "items": published_items,
+    }

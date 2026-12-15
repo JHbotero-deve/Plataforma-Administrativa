@@ -34,3 +34,5 @@ Thumbs.db
 .agents/
 skills-lock.json
 .vercel/
+.vercel
+.env*
