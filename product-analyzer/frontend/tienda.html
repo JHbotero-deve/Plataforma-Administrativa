@@ -1318,7 +1318,20 @@
     }
     @media(max-width:380px){.grid,.section-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.announcement{font-size:9px}}
 
-  </style>
+  
+    .store-product-card .card-body{min-width:0}
+    .store-product-card .card-price{max-width:100%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+    .store-price-old{max-width:100%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+    @media(max-width:700px){
+      .store-product-card .card-price{font-size:13.5px;line-height:1.2}
+      .store-product-card .card-actions{grid-template-columns:1fr;gap:6px}
+      .store-product-card .card-actions .btn{min-height:38px;padding:8px 10px;font-size:11px;white-space:nowrap}
+    }
+    @media(max-width:380px){
+      .grid,.section-grid{grid-template-columns:1fr;gap:12px}
+      .store-product-card .card-actions .btn{white-space:normal}
+    }
+</style>
 </head>
 
 <body>
@@ -1326,7 +1339,7 @@
 <div class="shell">
 <header class="topbar">
   <a class="brand" href="/tienda"><span class="mark">C</span><span><b>CENTRAL</b><small>Commerce OS</small></span></a>
-  <div class="top-actions">
+  <div class="top-actions"><a class="top-btn" href="https://t.me/CentralApp_bot" target="_blank" rel="noopener noreferrer">Telegram</a>
     <label class="language-control" for="storeLanguage"><span class="sr-only">Idioma de la tienda</span><select class="top-btn language-select" id="storeLanguage" aria-label="Idioma de la tienda"><option value="es">ES</option><option value="en">EN</option><option value="pt">PT</option></select></label>
     <button class="top-btn primary" id="cartTop">Carrito · <span id="cartCountTop">0</span></button>
   </div>
