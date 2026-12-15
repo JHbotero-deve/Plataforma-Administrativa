@@ -213,10 +213,14 @@ class ProductSourcesTests(unittest.TestCase):
         second = MagicMock()
         second.status_code = 200
         second.text = '<html><meta property="og:title" content="Tenis"></html>'
-        with patch.object(product_sources.requests, "get", side_effect=[first, second]) as request:
+        third = MagicMock()
+        third.status_code = 200
+        third.ok = True
+        third.text = '<html></html>'
+        with patch.object(product_sources.requests, "get", side_effect=[first, second, third]) as request:
             result = product_sources._public_product_page("https://amzn.to/example", "amazon")
         self.assertEqual(result["resolved_url"], "https://www.amazon.com/dp/B012345678")
-        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_count, 3)
         self.assertEqual(request.call_args_list[1].kwargs["headers"]["Referer"], "https://amzn.to/example")
         first.close.assert_called_once()
         second.close.assert_called_once()
@@ -579,10 +583,11 @@ class ProductSourcesTests(unittest.TestCase):
     def test_link_amazon_short_domain_follows_redirect_to_product_page(self):
         redirect = MagicMock(status_code=302, headers={"Location": "https://www.amazon.com/dp/B012345678"})
         page = MagicMock(status_code=200, text='<html><meta property="og:title" content="Producto Amazon"></html>')
-        with patch.object(product_sources.requests, "get", side_effect=[redirect, page]) as request:
+        mobile = MagicMock(status_code=200, ok=True, text="<html></html>")
+        with patch.object(product_sources.requests, "get", side_effect=[redirect, page, mobile]) as request:
             result = product_sources._public_product_page("https://link.amazon/B04ZSERdW", "amazon")
         self.assertEqual(result["resolved_url"], "https://www.amazon.com/dp/B012345678")
-        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_count, 3)
         redirect.close.assert_called_once()
         page.close.assert_called_once()
 
