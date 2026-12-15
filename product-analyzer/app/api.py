@@ -597,8 +597,8 @@ def affiliate_click(payload: dict):
                 raise HTTPException(400, "El producto no tiene una URL de compra válida")
 
             cur.execute(
-                "INSERT INTO affiliate_clicks(product_id, platform, target_url) VALUES(%s, %s, %s)",
-                (product_id, row["platform"], target_url),
+                "INSERT INTO affiliate_clicks(product_id, platform) VALUES(%s, %s)",
+                (product_id, row["platform"]),
             )
             conn.commit()
             return {
