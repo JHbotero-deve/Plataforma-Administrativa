@@ -1,6 +1,7 @@
 """Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
 import math
 from affiliate_links import build_affiliate_url
+from affiliate_links import build_affiliate_url
 from product_sources import _is_placeholder_image_url, _is_placeholder_title
 
 MIN_CUSTOMER_DISCOUNT_PCT = 40.0

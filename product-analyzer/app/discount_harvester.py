@@ -7,6 +7,7 @@ from urllib.parse import quote_plus
 import requests
 
 from affiliate_links import build_affiliate_url
+from affiliate_links import build_affiliate_url
 from analysis import score_product
 from db import get_connection, upsert_product
 from pricing import (
@@ -145,6 +146,7 @@ def _discover_amazon_deals(target=55):
                     "currency": "COP",
                     "product_url": f"https://www.amazon.com/dp/{asin}",
                     "affiliate_url": build_affiliate_url(f"https://www.amazon.com/dp/{asin}", platform="amazon"),
+                    "affiliate_url": build_affiliate_url(f"https://www.amazon.com/dp/{asin}", platform="amazon"),
                     "image_url": m_img.group(1),
                     "rating": 4.6,
                     "reviews_count": 120,
@@ -223,6 +225,7 @@ def _discover_aliexpress_deals(target=55):
                     "currency": "COP",
                     "product_url": f"https://es.aliexpress.com/item/{item_id}.html",
                     "affiliate_url": build_affiliate_url(f"https://es.aliexpress.com/item/{item_id}.html", platform="aliexpress"),
+                    "affiliate_url": build_affiliate_url(f"https://es.aliexpress.com/item/{item_id}.html", platform="aliexpress"),
                     "image_url": img,
                     "rating": 4.7,
                     "reviews_count": 200,
@@ -280,6 +283,7 @@ def harvest_discounted_products(min_per_store=50):
                         "currency": prod["currency"],
                         "image_url": prod["image_url"],
                         "product_url": prod["product_url"],
+                        "affiliate_url": prod.get("affiliate_url"),
                         "affiliate_url": prod.get("affiliate_url"),
                         "category": cat,
                         "platform": store,
