@@ -514,7 +514,7 @@ def list_products(
             if platform:
                 query += " AND pl.name = %s"
                 params.append(platform)
-            query += " ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC LIMIT %s OFFSET %s"
+            query += " ORDER BY COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) DESC, COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, p.updated_at DESC LIMIT %s OFFSET %s"
             params.extend((limit, offset))
             cur.execute(query, params)
             return cur.fetchall()
@@ -1059,7 +1059,7 @@ def top_opportunities(limit: int = Query(20, ge=1, le=100)):
                   AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
                   AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
                   AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
-                ORDER BY s.opportunity_score DESC, p.updated_at DESC
+                ORDER BY COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) DESC, COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, p.updated_at DESC
                 LIMIT %s
                 """,
                 (limit,),

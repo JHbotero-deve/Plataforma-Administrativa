@@ -7,7 +7,6 @@ from urllib.parse import quote_plus
 import requests
 
 from affiliate_links import build_affiliate_url
-from affiliate_links import build_affiliate_url
 from analysis import score_product
 from db import get_connection, upsert_product
 from pricing import (
@@ -45,6 +44,14 @@ HIGH_REVENUE_SEEDS = [
     ("mochila antirrobo laptop", "moda"),
     ("bicicleta estatica plegable", "deportes"),
     ("depiladora laser", "belleza"),
+    ("teclado mecanico inalambrico", "tecnologia"),
+    ("mouse gaming ergonomico", "tecnologia"),
+    ("ssd nvme 1tb", "tecnologia"),
+    ("power bank carga rapida 20000mah", "tecnologia"),
+    ("microfono condensador usb", "tecnologia"),
+    ("licuadora alta potencia", "hogar"),
+    ("lampara escritorio led", "hogar"),
+    ("maleta cabina rigida", "moda"),
 ]
 
 USD_TO_COP = 4250.0
@@ -252,7 +259,7 @@ def _discover_aliexpress_deals(target=55):
     return candidates[:target]
 
 
-def harvest_discounted_products(min_per_store=50):
+def harvest_discounted_products(min_per_store=80):
     amz_items = _discover_amazon_deals(target=min_per_store + 5)
     ali_items = _discover_aliexpress_deals(target=min_per_store + 5)
     conn = get_connection()
