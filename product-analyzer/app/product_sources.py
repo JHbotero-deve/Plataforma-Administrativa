@@ -163,6 +163,8 @@ def _public_product_page(url, platform):
             raise RuntimeError("La tienda devolvió un ciclo de redirección, normalmente causado por un inicio de sesión obligatorio.")
         seen_urls.add(normalized)
         headers = dict(BROWSER_HEADERS)
+        if platform == "amazon":
+            headers["Cookie"] = "i18n-prefs=COP; lc-main=es_US"
         if referer_url:
             headers["Referer"] = referer_url
         response = requests.get(current, headers=headers, timeout=15, allow_redirects=False)
@@ -179,8 +181,9 @@ def _public_product_page(url, platform):
             continue
         try:
             response.raise_for_status()
+            html_body = response.text[:2_000_000]
             parser = _ProductHTML()
-            parser.feed(response.text[:2_000_000])
+            parser.feed(html_body)
         finally:
             response.close()
         break
@@ -253,6 +256,83 @@ def _public_product_page(url, platform):
             if seller_name:
                 seller = {"external_id": str(seller_url or seller_name)[:255], "name": seller_name}
             break
+    if not title:
+        m_title = re.search(r'id=["\']productTitle["\'][^>]*>([^<]+)<', html_body, re.I)
+        if m_title:
+            title = re.sub(r"\s+", " ", m_title.group(1)).strip()
+        elif description:
+            cleaned_desc = re.sub(r"^Amazon\.[a-z.]+\s*:\s*", "", description, flags=re.I)
+            cleaned_desc = re.sub(r"\s*:\s*[^:]{2,40}$", "", cleaned_desc).strip()
+            if cleaned_desc and not _is_placeholder_title(cleaned_desc):
+                title = cleaned_desc
+
+    if not price and platform == "amazon":
+        asin_match = ASIN_RE.search(urlsplit(current).path)
+        if asin_match:
+            try:
+                mob_resp = requests.get(
+                    f"https://www.amazon.com/gp/aw/d/{asin_match.group(1).upper()}",
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "es-CO,es;q=0.9,en;q=0.8",
+                        "Cookie": "i18n-prefs=COP; lc-main=es_US",
+                    },
+                    timeout=15,
+                )
+                if mob_resp.ok:
+                    mob_html = mob_resp.text[:1_500_000]
+                    for pat in (
+                        r'id=["\'](?:corePriceDisplay_mobile_feature_div|apex_offerDisplay_mobile_feature_div|corePrice_feature_div)["\'][\s\S]{0,3500}?class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9.,]+)',
+                        r'class=["\']a-price\s+aok-align-center[^"\']*["\'][\s\S]{0,600}?class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9.,]+)',
+                        r'class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{2})?)',
+                    ):
+                        m_mob = re.search(pat, mob_html, re.I)
+                        if m_mob and _number(m_mob.group(1)):
+                            price = m_mob.group(1)
+                            currency = "COP" if ("COP" in mob_html or _number(price) >= 1000) else "USD"
+                            break
+            except Exception:
+                pass
+
+    if not price:
+        for pat in (
+            r'id=["\']twister-plus-price-data-price["\'][^>]*value=["\']([0-9]+(?:\.[0-9]+)?)["\']',
+            r'"priceAmount"\s*:\s*([0-9]+(?:\.[0-9]+)?)',
+            r'class=["\']a-offscreen["\'][^>]*>\s*(?:US)?\$\s*([0-9,]+(?:\.[0-9]{2})?)',
+            r'"displayPrice"\s*:\s*"(?:US)?\$([0-9,]+(?:\.[0-9]{2})?)"',
+        ):
+            m_price = re.search(pat, html_body, re.I)
+            if m_price and _number(m_price.group(1)):
+                price = m_price.group(1)
+                break
+    if not price:
+        m_whole = re.search(r'class=["\']a-price-whole["\'][^>]*>([0-9,]+)', html_body, re.I)
+        m_frac = re.search(r'class=["\']a-price-fraction["\'][^>]*>([0-9]{2})', html_body, re.I)
+        if m_whole:
+            whole_clean = re.sub(r"[^0-9]", "", m_whole.group(1))
+            frac_clean = m_frac.group(1) if m_frac else "00"
+            if whole_clean:
+                price = f"{whole_clean}.{frac_clean}"
+
+    if not currency and price:
+        m_curr = re.search(r'"currencyCode"\s*:\s*"([A-Z]{3})"', html_body)
+        currency = m_curr.group(1) if m_curr else ("USD" if "amazon.com" in current else None)
+
+    if not gallery:
+        for pat in (
+            r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+\.jpg)"',
+            r'"large"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+\.jpg)"',
+            r'data-old-hires="(https://[^"]+)"',
+        ):
+            for m_img in re.finditer(pat, html_body):
+                gallery.append(m_img.group(1))
+            if gallery:
+                break
+
+    if not category:
+        category = _category(category, title or description)
+
     gallery = list(dict.fromkeys(item for item in gallery if isinstance(item, str) and item.startswith(("http://", "https://"))))[:10]
     image_url = gallery[0] if gallery else None
     return {

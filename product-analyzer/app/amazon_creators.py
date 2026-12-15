@@ -57,17 +57,25 @@ def _access_token(config):
     version, endpoint, credential_id, credential_secret, _, _ = config
     if TOKEN_CACHE["value"] and TOKEN_CACHE["version"] == version and time.time() < TOKEN_CACHE["expires_at"] - 120:
         return TOKEN_CACHE["value"]
-    response = requests.post(
-        endpoint,
-        headers={"Content-Type": "application/json"},
-        json={
-            "grant_type": "client_credentials",
-            "client_id": credential_id,
-            "client_secret": credential_secret,
-            "scope": "creatorsapi::default",
-        },
-        timeout=20,
-    )
+    scopes_to_try = [
+        _env("AMAZON_OAUTH_SCOPE", "creatorsapi/default"),
+        "creatorsapi::default",
+        "creatorsapi:default",
+    ]
+    response = None
+    for sc in dict.fromkeys(s for s in scopes_to_try if s):
+        response = requests.post(
+            endpoint,
+            data={
+                "grant_type": "client_credentials",
+                "client_id": credential_id,
+                "client_secret": credential_secret,
+                "scope": sc,
+            },
+            timeout=20,
+        )
+        if response.ok or "invalid_scope" not in response.text:
+            break
     if not response.ok:
         try:
             error_payload = response.json()
