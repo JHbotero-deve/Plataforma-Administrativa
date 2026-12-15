@@ -81,6 +81,12 @@ h1{font:700 clamp(27px,3.5vw,42px)/1.04 "Space Grotesk";letter-spacing:-.04em;ma
 @media(max-width:900px){.layout{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}.visual{min-height:460px}.visual img,.visual model-viewer{height:440px}}
 @media(max-width:620px){.shell{width:calc(100% - 22px)}.header{height:62px}.header-link{padding:8px 10px}.breadcrumb{padding:13px 0}.layout{gap:12px;padding-top:2px}.visual{min-height:340px;border-radius:17px}.visual img,.visual model-viewer{height:330px;padding:20px}.visual-controls{left:9px;right:9px;bottom:9px}.control{padding:7px 9px;font-size:9px}.side{grid-template-columns:1fr}.product-panel,.cart-panel{padding:17px;border-radius:16px}h1{font-size:31px}.price{font-size:27px}.footer{padding-bottom:24px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+    .prod-origin-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+    .prod-origin-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.04em;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#f3f6f4}
+    .prod-off-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;background:rgba(0,232,155,.16);border:1px solid rgba(0,232,155,.4);color:#63e9b5}
+    .prod-price-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin:10px 0 14px}
+    .prod-old-price{font-size:15px;color:#96a0a8;text-decoration:line-through;font-weight:600}
 </style>
 </head>
 <body>
@@ -112,7 +118,7 @@ async function load(){
  product=await response.json();
  images=[...(Array.isArray(product.image_gallery)?product.image_gallery:[])].map(imageUrl).filter(Boolean);
  const main=imageUrl(product.image_url);if(main&&!images.includes(main))images.unshift(main);
- const model=imageUrl(product.model_url),isOwn=own(product),platform=String(product.platform||"Central"),price=product.price_display||money(product.sale_price??product.current_price,product.currency),external=product.product_url||product.affiliate_url||"";
+ const model=imageUrl(product.model_url),isOwn=own(product),platRaw=String(product.platform||"").toLowerCase(),channel=platRaw.includes("amazon")?"Amazon":(platRaw.includes("aliexpress")?"AliExpress":String(product.platform||"Tienda")),discount=Number(product.discount_pct||0),original=Number(product.original_price||product.compare_at_price||0),price=product.price_display||money(product.sale_price??product.current_price,product.currency),external=product.product_url||product.affiliate_url||"";
  document.title=(product.title||"Producto")+" | Central";$("crumb").textContent=product.title||"Producto";
  $("canonical").href=product.canonical_url||location.href;$("ogTitle").content=product.title||"Producto";$("ogDesc").content=product.description||product.subtitle||"Producto publicado en Central.";$("ogImage").content=main||"";
  const visual=main?'<img id="mainImage" src="'+esc(main)+'" alt="'+esc(product.title||"Producto")+'">'+(model?'<model-viewer id="modelViewer" hidden src="'+esc(model)+'" alt="'+esc(product.title||"Modelo 3D")+'" camera-controls auto-rotate rotation-per-second="18deg" shadow-intensity="1" exposure="1" ar ar-modes="webxr scene-viewer quick-look"></model-viewer>':""):model?'<model-viewer id="modelViewer" src="'+esc(model)+'" alt="'+esc(product.title||"Modelo 3D")+'" camera-controls auto-rotate rotation-per-second="18deg" shadow-intensity="1" exposure="1" ar ar-modes="webxr scene-viewer quick-look"></model-viewer>':'<div class="visual-empty">Imagen del producto no disponible</div>';
@@ -124,7 +130,7 @@ async function load(){
  document.querySelectorAll("[data-image]").forEach(el=>el.onclick=()=>setImage(Number(el.dataset.image)));
  $("mainImage")?.addEventListener("click",()=>{$("zoomImage").src=images[imageIndex];$("zoom").classList.add("open")});
  $("zoomClose").onclick=()=>$("zoom").classList.remove("open");$("zoom").onclick=e=>{if(e.target===$("zoom"))$("zoom").classList.remove("open")};
- $("buy").onclick=async()=>{if(isOwn){addToCart(product);location.href="/tienda#cart";return}if(["amazon","aliexpress"].includes(String(product.platform).toLowerCase())){try{const r=await fetch("/api/affiliate/click",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({product_id:product.product_id})});const d=await r.json();if(r.ok&&d.url){location.href=d.url;return}}catch{}}if(external)location.href=external;else alert("Este producto todavía no tiene un enlace de compra válido.")};
+ $("buy").textContent=isOwn?"Agregar al carrito":"Ir a comprar en "+channel;$("buy").onclick=async()=>{if(isOwn){addToCart(product);location.href="/tienda#cart";return}let dest=external;if(["amazon","aliexpress"].includes(platRaw)&&product.product_id){try{const r=await fetch("/api/v1/affiliate/click",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({product_id:Number(product.product_id)}),keepalive:true});const d=await r.json();if(r.ok&&d.url)dest=d.url;}catch{}}if(dest){window.open(dest,"_blank","noopener,noreferrer")}else{alert("Este producto todavía no tiene un enlace de compra válido.")}};
  renderCart();
  const schema={"@context":"https://schema.org","@type":"Product","name":product.title,"description":product.description||product.subtitle||undefined,"image":images.slice(0,10),"sku":product.sku||product.external_id||String(product.product_id),"offers":{"@type":"Offer","url":product.canonical_url||location.href,"price":Number(product.sale_price||product.current_price||0),"priceCurrency":product.currency||"COP"}};
  const script=document.createElement("script");script.type="application/ld+json";script.textContent=JSON.stringify(schema);document.head.appendChild(script);
