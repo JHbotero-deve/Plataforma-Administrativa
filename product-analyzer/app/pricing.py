@@ -1,5 +1,6 @@
 """Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
 import math
+from affiliate_links import build_affiliate_url
 from product_sources import _is_placeholder_image_url, _is_placeholder_title
 
 MIN_CUSTOMER_DISCOUNT_PCT = 40.0
@@ -116,7 +117,7 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
                 f"-{offer['discount_pct']:.0f}% OFF real en tienda",
                 price_display,
                 image,
-                product.get("product_url") or product.get("affiliate_url"),
+                build_affiliate_url(product.get("affiliate_url") or product.get("product_url"), platform=product.get("platform")),
                 offer["sale_price"],
                 opportunity_score or 0,
                 "Oferta verificada · precio real en tienda",
@@ -136,7 +137,7 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         return None
     title = str(product.get("title") or "").strip()
     image = product.get("image_url") or product.get("image")
-    product_url = product.get("product_url") or product.get("affiliate_url")
+    product_url = build_affiliate_url(product.get("affiliate_url") or product.get("product_url"), platform=product.get("platform"))
     metadata = product.get("source_metadata") or {}
     missing_fields = set(metadata.get("missing_fields") or [])
     if missing_fields.intersection({"title", "price", "currency", "image_url"}):

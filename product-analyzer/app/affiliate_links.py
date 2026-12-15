@@ -167,3 +167,57 @@ def generate_aliexpress_affiliate_url(source_url: str) -> str | None:
     if not link:
         raise RuntimeError("AliExpress no devolvió enlace promocional; revisa credenciales, tracking ID y elegibilidad.")
     return link
+
+
+_AFFILIATE_URL_CACHE: dict[str, str] = {}
+
+
+def build_amazon_affiliate_url(source_url: str) -> str:
+    """Añade AMAZON_PARTNER_TAG (o AMAZON_ASSOCIATE_TAG) a enlaces de Amazon sin romper la ruta canónica."""
+    if not source_url:
+        return source_url
+    from urllib.parse import parse_qsl, urlencode, urlunparse
+    parsed = urlparse(source_url.strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if "amazon." not in host:
+        return source_url
+    partner_tag = (os.getenv("AMAZON_PARTNER_TAG") or os.getenv("AMAZON_ASSOCIATE_TAG") or "").strip()
+    if not partner_tag:
+        return source_url
+    query_items = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() != "tag"]
+    query_items.append(("tag", partner_tag))
+    return urlunparse(parsed._replace(scheme="https", query=urlencode(query_items)))
+
+
+def build_affiliate_url(source_url: str, platform: str | None = None) -> str:
+    """Devuelve la URL monetizada para Amazon Associates o AliExpress Portals con fallback seguro."""
+    if not source_url or not isinstance(source_url, str):
+        return source_url
+    clean_url = source_url.strip()
+    if clean_url in _AFFILIATE_URL_CACHE:
+        return _AFFILIATE_URL_CACHE[clean_url]
+
+    plat = (platform or "").strip().lower()
+    host = (urlparse(clean_url).hostname or "").lower().rstrip(".")
+    result = clean_url
+
+    if plat == "amazon" or "amazon." in host:
+        result = build_amazon_affiliate_url(clean_url)
+    elif plat == "aliexpress" or "aliexpress." in host:
+        try:
+            promo = generate_aliexpress_affiliate_url(clean_url)
+            if promo:
+                result = promo
+        except Exception:
+            promo = None
+        if result == clean_url:
+            tracking_id = (os.getenv("ALIEXPRESS_TRACKING_ID") or os.getenv("ALIEXPRESS_AFFILIATE_TRACKING_ID") or "").strip()
+            if tracking_id and host not in {"s.click.aliexpress.com", "a.aliexpress.com"}:
+                from urllib.parse import parse_qsl, urlencode, urlunparse
+                parsed = urlparse(clean_url)
+                q = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() not in {"tracking_id", "aff_platform"}]
+                q.extend([("aff_platform", "portals-tool"), ("tracking_id", tracking_id)])
+                result = urlunparse(parsed._replace(scheme="https", query=urlencode(q)))
+
+    _AFFILIATE_URL_CACHE[clean_url] = result
+    return result
