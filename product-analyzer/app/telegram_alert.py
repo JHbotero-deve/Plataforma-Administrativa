@@ -632,6 +632,7 @@ def _handle(token, chat_id, text):
                            COALESCE(s.trend_score, 0) AS trend_score,
                            COALESCE(s.opportunity_score, 0) AS opportunity_score
                     FROM products p
+                    JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
                     JOIN platforms pl ON pl.id = p.platform_id
                     LEFT JOIN categories c ON c.id = p.category_id
                     LEFT JOIN sellers seller ON seller.id = p.seller_id
@@ -639,19 +640,23 @@ def _handle(token, chat_id, text):
                     WHERE p.is_active = TRUE
                       AND p.current_price > 0
                       AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
+                      AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= 40
                 """
                 params = []
                 if store_filter in ("amazon", "aliexpress"):
                     sql += " AND pl.name = %s"
                     params.append(store_filter)
-                sql += " ORDER BY COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, p.updated_at DESC LIMIT 15"
+                sql += (
+                    " ORDER BY COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, p.current_price * 0.06) DESC, "
+                    "COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, pc.published_at DESC LIMIT 15"
+                )
                 cur.execute(sql, params)
                 rows = cur.fetchall()
         finally:
             conn.close()
         if not rows:
             return _send(token, chat_id, "Aún no hay ofertas con descuento cargadas. Ejecuta /inyectar 50.")
-        _send(token, chat_id, f"<b>Ofertas con descuento real ({len(rows)} mostradas)</b>")
+        _send(token, chat_id, f"<b>Top ofertas publicadas (>=40% OFF · mayor comisión, {len(rows)} mostradas)</b>")
         for idx, item in enumerate(rows, 1):
             item["title"] = f"{idx}. {item['title']}"
             _send_product(token, chat_id, item)
