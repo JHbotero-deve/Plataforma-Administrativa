@@ -53,6 +53,14 @@ def expire_catalog():
         conn.close()
 
 
+def _run_internal_high_revenue_harvest():
+    try:
+        from discount_harvester import harvest_discounted_products
+        return harvest_discounted_products(min_per_store=50)
+    except Exception:
+        return None
+
+
 def run_pipeline():
     print("== Iniciando catálogo URL-first: solo páginas públicas de producto ==")
     conn = get_connection()
@@ -185,6 +193,8 @@ def run_pipeline():
         print("[tiktok] integración no configurada; se conserva el ciclo principal.")
     print("== Ciclo completo ==")
 
+
+    _run_internal_high_revenue_harvest()
 
 def _run_pipeline_safely():
     try:

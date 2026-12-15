@@ -1,34 +1,60 @@
-"""Customer offer rules; internal costs and margins never belong in public responses."""
+"""Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
 import math
 from product_sources import _is_placeholder_image_url, _is_placeholder_title
 
 MIN_CUSTOMER_DISCOUNT_PCT = 40.0
 
+# Tasas de comisión referenciales por categoría para priorización interna de ingresos por afiliación
+CATEGORY_COMMISSION_RATES = {
+    "tecnologia": 0.05,
+    "hogar": 0.07,
+    "deportes": 0.07,
+    "moda": 0.08,
+    "belleza": 0.08,
+    "herramientas": 0.06,
+}
 
-def build_customer_offer(cost_price, reference_price=None, discount_pct=MIN_CUSTOMER_DISCOUNT_PCT):
+
+def estimate_affiliate_commission(current_price, category=None, platform=None):
+    """Calcula el ingreso interno estimado por conversión según precio y categoría."""
     try:
-        cost = float(cost_price)
+        price = float(current_price)
+    except (TypeError, ValueError):
+        return 0.0
+    if price <= 0 or not math.isfinite(price):
+        return 0.0
+    cat_key = str(category or "").strip().lower()
+    rate = CATEGORY_COMMISSION_RATES.get(cat_key, 0.06)
+    if str(platform or "").strip().lower() == "aliexpress":
+        rate = max(rate, 0.075)
+    return round(price * rate, 2)
+
+
+def build_customer_offer(current_price, reference_price=None, min_discount_pct=MIN_CUSTOMER_DISCOUNT_PCT, category=None, platform=None):
+    """Valida que el producto tenga en la tienda un descuento real >= 40% sin alterar su precio real."""
+    try:
+        sale_price = float(current_price)
         reference = float(reference_price)
-        discount = max(float(discount_pct), MIN_CUSTOMER_DISCOUNT_PCT)
+        min_disc = float(min_discount_pct)
     except (TypeError, ValueError):
         return None
 
-    if not all(math.isfinite(value) for value in (cost, reference, discount)):
+    if not all(math.isfinite(value) for value in (sale_price, reference, min_disc)):
         return None
-    if cost <= 0 or reference <= 0 or discount >= 100:
-        return None
-
-    sale_price = round(reference * (1 - discount / 100), 2)
-    profit = round(sale_price - cost, 2)
-    if sale_price <= cost or profit <= 0:
+    if sale_price <= 0 or reference <= 0 or sale_price >= reference:
         return None
 
+    real_discount_pct = round((reference - sale_price) / reference * 100.0, 2)
+    if real_discount_pct < min_disc or real_discount_pct >= 98.0:
+        return None
+
+    est_comm = estimate_affiliate_commission(sale_price, category=category, platform=platform)
     return {
-        "sale_price": sale_price,
-        "cost_price": cost,
-        "discount_pct": round((reference - sale_price) / reference * 100, 2),
-        "profit_amount": profit,
-        "profit_margin_pct": round(profit / sale_price * 100, 2),
+        "sale_price": round(sale_price, 2),
+        "reference_price": round(reference, 2),
+        "discount_pct": real_discount_pct,
+        "savings_amount": round(reference - sale_price, 2),
+        "estimated_commission": est_comm,
     }
 
 
@@ -45,7 +71,13 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
     prev_price = product.get("previous_price")
     if prev_price is None:
         prev_price = product.get("original_price")
-    offer = build_customer_offer(price, prev_price)
+
+    offer = build_customer_offer(
+        price,
+        prev_price,
+        category=product.get("category"),
+        platform=product.get("platform"),
+    )
     image = product.get("image_url") or product.get("image")
     if not offer or not product.get("title") or not image:
         with conn.cursor() as cur:
@@ -59,8 +91,8 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
     with conn.cursor() as cur:
         cur.execute("UPDATE products SET is_active = TRUE WHERE id = %s", (product_id,))
 
-    currency = str(product.get("currency") or "USD").upper()
-    price_display = f"{offer['sale_price']:,.2f} {currency}"
+    currency = str(product.get("currency") or "COP").upper()
+    price_display = f"$ {offer['sale_price']:,.0f} {currency}" if currency == "COP" else f"{offer['sale_price']:,.2f} {currency}"
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -68,23 +100,27 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
                 product_id, title, subtitle, price_display, image_url, product_url,
                 sale_price, cost_price, profit_amount, profit_margin_pct,
                 opportunity_score, footer, accent, is_published, published_at, updated_at
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,NOW(),NOW())
+            ) VALUES (%s,%s,%s,%s,%s,%s,%s,NULL,NULL,NULL,%s,%s,%s,TRUE,NOW(),NOW())
             ON CONFLICT (product_id) DO UPDATE SET
                 title=EXCLUDED.title, subtitle=EXCLUDED.subtitle,
                 price_display=EXCLUDED.price_display, image_url=EXCLUDED.image_url,
                 product_url=EXCLUDED.product_url, sale_price=EXCLUDED.sale_price,
-                cost_price=EXCLUDED.cost_price, profit_amount=EXCLUDED.profit_amount,
-                profit_margin_pct=EXCLUDED.profit_margin_pct,
+                cost_price=NULL, profit_amount=NULL, profit_margin_pct=NULL,
                 opportunity_score=EXCLUDED.opportunity_score,
                 footer=EXCLUDED.footer, is_published=TRUE,
                 published_at=NOW(), updated_at=NOW()
             """,
             (
-                product_id, product["title"], f"{offer['discount_pct']:.0f}% de descuento",
-                price_display, image, product.get("product_url") or product.get("affiliate_url"),
-                offer["sale_price"], offer["cost_price"], offer["profit_amount"],
-                offer["profit_margin_pct"], opportunity_score or 0,
-                "Oferta Central · descuento para clientes", "#b6f23a",
+                product_id,
+                product["title"],
+                f"-{offer['discount_pct']:.0f}% OFF real en tienda",
+                price_display,
+                image,
+                product.get("product_url") or product.get("affiliate_url"),
+                offer["sale_price"],
+                opportunity_score or 0,
+                "Oferta verificada · precio real en tienda",
+                "#b6f23a",
             ),
         )
     conn.commit()
