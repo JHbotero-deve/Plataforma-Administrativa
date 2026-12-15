@@ -776,6 +776,10 @@
     .store-product-card .card-price { margin: auto 0 12px; padding-top: 8px; }
     .store-product-card .card-actions { margin-top: auto; }
     .store-product-card .badge { background: rgba(8,10,13,.84); backdrop-filter: blur(10px); }
+    .store-origin-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
+    .store-origin-pill { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .04em; background: rgba(255,255,255,.08); color: #eef3f0; border: 1px solid rgba(255,255,255,.14); }
+    .store-price-box { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: auto 0 12px; padding-top: 8px; }
+    .store-price-old { font-size: 12px; color: #96a0a8; text-decoration: line-through; }
 
     .empty {
       padding: 60px 30px;
@@ -1488,13 +1492,22 @@ function renderFeature(){
   document.querySelectorAll(".variant").forEach(b=>b.onclick=()=>{if(!media.querySelector("[data-gallery]"))media.innerHTML=imageGalleryMarkup(p,images,"feature-image",false);setGalleryImage(media.querySelector("[data-gallery]"),Number(b.dataset.imageIndex));document.querySelectorAll(".variant").forEach(x=>x.classList.remove("active"));b.classList.add("active")});
 }
 function card(p){
-  const own=isOwn(p), ext=externalUrl(p), price=p.price_display||money(p.sale_price??p.current_price,p.currency), images=imageImages(p), src=images[0]||"", discount=Number(p.discount_pct||0), original=Number(p.original_price||0);
-  let main;
-  if(own) main='<button class="btn primary wide add" data-id="'+esc(p.product_id||p.id)+'">Añadir · pagar con Wompi</button>';
-  else if(ext) main='<a class="btn primary wide" href="'+esc(ext)+'" target="_blank" rel="nofollow sponsored noopener">Comprar en '+esc(purchaseChannel(p))+'</a>';
-  else main='<a class="btn primary wide" href="'+productUrl(p)+'">Ver ficha</a>';
+  const own=isOwn(p), ext=externalUrl(p), channel=purchaseChannel(p),
+        price=p.price_display||money(p.sale_price??p.current_price,p.currency),
+        images=imageImages(p), discount=Number(p.discount_pct||0),
+        original=Number(p.original_price||p.compare_at_price||0);
+  let main="";
+  if(own){
+    main='<a class="btn primary" href="#" onclick="event.preventDefault();addToCart('+esc(String(p.product_id))+')">Agregar</a>';
+  }else if(ext){
+    main='<a class="btn primary" href="'+esc(ext)+'" target="_blank" rel="nofollow sponsored noopener" onclick="fetch(API+\'/affiliate/click\',{method:\'POST\',headers:{\'Content-Type\':\'application/json\'},body:JSON.stringify({product_id:'+Number(p.product_id)+'}),keepalive:true}).catch(()=>{})">Ir a '+esc(channel)+'</a>';
+  }else{
+    main='<a class="btn primary wide" href="'+productUrl(p)+'">Ver ficha</a>';
+  }
   const visual=modelMarkup(p,"card-model")||imageGalleryMarkup(p,images,"",true);
-  return '<article class="card store-product-card"><div class="card-media">'+visual+'<span class="badge">'+(modelSrc(p)?"MODELO 3D":discount>=40?Math.round(discount)+'% DTO':esc(p.platform||"Central"))+'</span></div><div class="card-body"><div class="category">'+esc(p.category||"Producto")+'</div><h3>'+esc(p.title)+'</h3><small>'+esc(p.subtitle||"Consulta los detalles en la ficha del producto")+'</small><small>Vendedor: '+esc(p.seller_name||"Por confirmar")+'</small><div class="card-price">'+esc(price)+'</div>'+(discount>=40&&original>0?'<small style="text-decoration:line-through;color:#888">Antes: '+esc(money(original,p.currency))+'</small>':'')+'<div class="card-actions">'+main+'<a class="btn" href="'+productUrl(p)+'">Ficha</a></div></div></article>'
+  const badgeText=modelSrc(p)?"MODELO 3D":(discount>=40?Math.round(discount)+"% OFF":esc(channel));
+  const oldPriceHtml=(original>0)?'<span class="store-price-old">'+esc(money(original,p.currency))+'</span>':'';
+  return '<article class="card store-product-card"><div class="card-media">'+visual+'<span class="badge">'+badgeText+'</span></div><div class="card-body"><div class="store-origin-row"><span class="category">'+esc(p.category||"Oferta")+'</span><span class="store-origin-pill">'+esc(channel)+'</span></div><h3>'+esc(p.title)+'</h3><small>'+esc(p.subtitle||"Oferta verificada · Compra directa en "+channel)+'</small><div class="store-price-box"><span class="card-price" style="margin:0;padding:0">'+esc(price)+'</span>'+oldPriceHtml+'</div><div class="card-actions">'+main+'<a class="btn" href="'+productUrl(p)+'">Ficha</a></div></div></article>';
 }
 function renderGrid(){
   const host=$("grid"),q=$("search").value.trim(),selected=$("category").value;
