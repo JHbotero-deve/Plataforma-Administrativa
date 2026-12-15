@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 import unittest
@@ -142,6 +143,49 @@ class ApiCatalogQualityTests(unittest.TestCase):
             self.assertFalse(api._telegram_polling_enabled())
         with patch.dict(os.environ, {"ENABLE_TELEGRAM_BOT": "true"}, clear=True):
             self.assertTrue(api._telegram_polling_enabled())
+
+    def test_telegram_webhook_requires_and_validates_secret(self):
+        class FakeRequest:
+            def __init__(self, secret, update):
+                self.headers = {"X-Telegram-Bot-Api-Secret-Token": secret}
+                self.update = update
+
+            async def json(self):
+                return self.update
+
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(api.HTTPException) as missing:
+                asyncio.run(api.telegram_webhook(FakeRequest("", {})))
+            self.assertEqual(missing.exception.status_code, 503)
+
+        environment = {"TELEGRAM_WEBHOOK_SECRET": "verified-secret", "TELEGRAM_BOT_TOKEN": "token"}
+        with patch.dict(os.environ, environment, clear=True):
+            with self.assertRaises(api.HTTPException) as rejected:
+                asyncio.run(api.telegram_webhook(FakeRequest("wrong-secret", {})))
+            self.assertEqual(rejected.exception.status_code, 403)
+
+            update = {"message": {"chat": {"id": 12345}, "text": "/buscar auriculares"}}
+            with patch.object(api, "_config_telegram", return_value=("token", "12345")), patch.object(api, "handle_telegram_update", return_value=True) as handler:
+                result = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+
+            self.assertEqual(result, {"status": "ok"})
+            handler.assert_called_once_with("token", "12345", "/buscar auriculares")
+
+    def test_pipeline_cron_requires_bearer_secret(self):
+        class FakeRequest:
+            def __init__(self, authorization):
+                self.headers = {"authorization": authorization}
+
+        with patch.dict(os.environ, {"CRON_SECRET": "cron-secret"}, clear=True):
+            with self.assertRaises(api.HTTPException) as rejected:
+                asyncio.run(api.pipeline_cron(FakeRequest("Bearer wrong-secret")))
+            self.assertEqual(rejected.exception.status_code, 401)
+
+            with patch.object(api, "run_pipeline", return_value=None) as pipeline:
+                result = asyncio.run(api.pipeline_cron(FakeRequest("Bearer cron-secret")))
+
+            self.assertEqual(result, {"status": "ok"})
+            pipeline.assert_called_once_with()
 
     def test_pipeline_metrics_does_not_report_a_synthetic_successful_run(self):
         connection, cursor = self._connection()

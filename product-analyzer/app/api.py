@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 from urllib.parse import quote, urlsplit
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -39,7 +39,7 @@ from product_sources import enrich_product
 from pricing import publish_catalog_product
 from wompi import router as wompi_router
 from notifications import _config as _config_telegram
-from telegram_alert import run_bot
+from telegram_alert import _handle as handle_telegram_update, run_bot
 from main import run_pipeline
 
 API_VERSION = "1.3.0"
@@ -287,12 +287,58 @@ def telegram_status():
         }
 
 
+@core_router.post("/telegram/webhook")
+async def telegram_webhook(request: Request):
+    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Webhook secreto no configurado")
+
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not supplied_secret or not secrets.compare_digest(supplied_secret, secret):
+        raise HTTPException(status_code=403, detail="Webhook no autorizado")
+
+    update = await request.json()
+    if not isinstance(update, dict):
+        raise HTTPException(status_code=400, detail="Actualización inválida")
+
+    message = update.get("message")
+    if not isinstance(message, dict):
+        return {"status": "ignored"}
+
+    chat = message.get("chat")
+    text = message.get("text")
+    if not isinstance(chat, dict) or not isinstance(text, str):
+        return {"status": "ignored"}
+
+    chat_id = chat.get("id")
+    if chat_id is None:
+        return {"status": "ignored"}
+
+    token, _ = _config_telegram()
+    if not token:
+        raise HTTPException(status_code=503, detail="Bot no configurado")
+
+    await asyncio.to_thread(handle_telegram_update, token, str(chat_id), text)
+    return {"status": "ok"}
+
+
 @core_router.post("/admin/inject", dependencies=[Depends(require_admin)])
 def admin_inject():
     raise HTTPException(
         status_code=410,
         detail="La búsqueda por APIs de marketplaces fue retirada. Usa la importación y el enriquecimiento URL-first.",
     )
+
+@core_router.post("/pipeline/cron")
+async def pipeline_cron(request: Request):
+    secret = os.getenv("CRON_SECRET", "").strip()
+    authorization = request.headers.get("authorization", "")
+    if not secret or authorization != f"Bearer {secret}":
+        raise HTTPException(status_code=401, detail="Cron no autorizado")
+
+    await asyncio.to_thread(run_pipeline)
+    return {"status": "ok"}
+
 
 @core_router.get("/pipeline/metrics", dependencies=[Depends(require_admin)])
 def pipeline_metrics():
