@@ -4,7 +4,8 @@
         ratio = price / category_avg_price
         market_score = max(0, min(100, (2 - ratio) * 50))
     if previous_price is not None and previous_price > price > 0:
-        verified_discount = min(1.0, (previous_price - price) / previous_price / 0.5)
+        prev_f = float(previous_price)
+        verified_discount = min(1.0, (prev_f - float(price)) / prev_f / 0.5)
         market_score += (100 - market_score) * verified_discount * 0.4
     return round(max(0, min(100, market_score)), 2)
 

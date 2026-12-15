@@ -177,3 +177,8 @@ def run_marketplace_ingestion(target_per_platform=8):
         for platform, item in results.items()
     ))
     return results
+
+
+def run_discounted_harvest_cycle(min_per_store=50):
+    from discount_harvester import harvest_discounted_products
+    return harvest_discounted_products(min_per_store=min_per_store)

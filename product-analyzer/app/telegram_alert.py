@@ -139,7 +139,12 @@ def _format_product(p):
 
     lines = [
         f"<b>{title}</b>",
-        f"Precio: {price if price is not None else 'N/D'} {currency}".strip(),
+        f"Precio: {('$ ' + f'{float(price):,.0f}' if currency == 'COP' else '$ ' + f'{float(price):,.2f}') + ' ' + currency if price is not None else 'N/D'}".strip(),
+        *(
+            [f"Descuento real: -{round((1.0 - float(price) / float(metadata['previous_price'])) * 100)}% (antes $ {float(metadata['previous_price']):,.0f} {currency})"]
+            if price is not None and metadata.get("previous_price") and float(metadata["previous_price"]) > float(price)
+            else []
+        ),
         f"Oportunidad: {_score_text(opportunity)}/100",
         (
             "Modelo: "
@@ -601,15 +606,77 @@ def _handle(token, chat_id, text):
     if command in ("/start", "/help"):
         return _send(token, chat_id, (
             "<b>Radar de Producto</b>\n\n"
+            "/ofertas [tienda] — ver productos con descuento real (amazon / aliexpress)\n"
+            "/inyectar [cantidad] — inyectar 50+ ofertas reales por tienda en COP\n"
             "/top — oportunidades con mayor score\n"
             "/buscar término — buscar en el catálogo ya importado\n"
             "/modelar — revalidar URLs públicas y puntuar el catálogo local\n"
             "/agregar URL — importar Amazon o AliExpress; admite datos manuales\n"
-            "/producto URL — alias de /agregar\n"
-            "Publicación — selecciona productos en Studio y usa «Publicar en Central»\n"
             "/estado — estado del catálogo\n"
             "/help — ayuda"
         ))
+
+    if command == "/ofertas":
+        store_filter = argument.strip().lower()
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                sql = """
+                    SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url,
+                           p.image_url, p.image_gallery, p.description, p.source_metadata,
+                           seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
+                           p.rating, p.reviews_count, p.sales_estimate,
+                           pl.name AS platform, c.name AS category,
+                           COALESCE(s.price_score, 0) AS price_score,
+                           COALESCE(s.demand_score, 0) AS demand_score,
+                           COALESCE(s.trend_score, 0) AS trend_score,
+                           COALESCE(s.opportunity_score, 0) AS opportunity_score
+                    FROM products p
+                    JOIN platforms pl ON pl.id = p.platform_id
+                    LEFT JOIN categories c ON c.id = p.category_id
+                    LEFT JOIN sellers seller ON seller.id = p.seller_id
+                    LEFT JOIN product_scores s ON s.product_id = p.id
+                    WHERE p.is_active = TRUE
+                      AND p.current_price > 0
+                      AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
+                """
+                params = []
+                if store_filter in ("amazon", "aliexpress"):
+                    sql += " AND pl.name = %s"
+                    params.append(store_filter)
+                sql += " ORDER BY COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, p.updated_at DESC LIMIT 15"
+                cur.execute(sql, params)
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        if not rows:
+            return _send(token, chat_id, "Aún no hay ofertas con descuento cargadas. Ejecuta /inyectar 50.")
+        _send(token, chat_id, f"<b>Ofertas con descuento real ({len(rows)} mostradas)</b>")
+        for idx, item in enumerate(rows, 1):
+            item["title"] = f"{idx}. {item['title']}"
+            _send_product(token, chat_id, item)
+        return True
+
+    if command == "/inyectar":
+        target = 50
+        if argument.strip().isdigit():
+            target = min(max(int(argument.strip()), 10), 150)
+        _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP...")
+        try:
+            from discount_harvester import harvest_discounted_products
+            res = harvest_discounted_products(min_per_store=target)
+            amz = res.get("amazon", {})
+            ali = res.get("aliexpress", {})
+            return _send(
+                token,
+                chat_id,
+                "<b>Inyección masiva completada</b>\n"
+                f"• <b>Amazon:</b> encontrados {amz.get('found', 0)} | inyectados {amz.get('injected', 0)} | publicados {amz.get('published', 0)}\n"
+                f"• <b>AliExpress:</b> encontrados {ali.get('found', 0)} | inyectados {ali.get('injected', 0)} | publicados {ali.get('published', 0)}\n"
+                "Usa /ofertas para ver los mayores descuentos.",
+            )
+        except Exception as exc:
+            return _send(token, chat_id, f"<b>Error en inyección:</b> {html.escape(str(exc)[:240])}")
 
     if command == "/top":
         limit = 25

@@ -62,20 +62,40 @@ def send_telegram_alert(product_info):
         return False
 
     title = html.escape(str(product_info.get("title") or "Producto")[:120])
-    price = html.escape(str(product_info.get("price", product_info.get("current_price", "N/D")))[:80])
+    raw_price = product_info.get("price", product_info.get("current_price"))
+    raw_prev = product_info.get("previous_price")
+    currency = html.escape(str(product_info.get("currency") or "COP").upper()[:12])
+    try:
+        p_num = float(raw_price)
+        price = f"$ {p_num:,.0f} {currency}" if currency == "COP" else f"$ {p_num:,.2f} {currency}"
+    except (TypeError, ValueError):
+        price = html.escape(str(raw_price or "N/D")[:80])
+    prev_line = None
+    try:
+        prev_num = float(raw_prev)
+        if prev_num > float(raw_price):
+            pct = round((1.0 - float(raw_price) / prev_num) * 100)
+            prev_fmt = f"$ {prev_num:,.0f} {currency}" if currency == "COP" else f"$ {prev_num:,.2f} {currency}"
+            prev_line = f"<b>Antes:</b> <s>{prev_fmt}</s> (-{pct}% OFF)"
+    except (TypeError, ValueError):
+        pass
     score = html.escape(str(product_info.get("score", product_info.get("opportunity_score", "N/D")))[:40])
     category = html.escape(str(product_info.get("category") or "N/D")[:100])
     platform = html.escape(str(product_info.get("platform") or "Central")[:80])
     url = _http_url(product_info.get("url") or product_info.get("product_url"))
 
     lines = [
-        "<b>Oportunidad detectada</b>",
+        "<b>Oportunidad con descuento detectada</b>",
         f"<b>Producto:</b> {title}",
-        f"<b>Precio:</b> {price}",
+        f"<b>Precio oferta:</b> {price}",
+    ]
+    if prev_line:
+        lines.append(prev_line)
+    lines.extend([
         f"<b>Score:</b> {score}/100",
         f"<b>Plataforma:</b> {platform}",
         f"<b>Categoría:</b> {category}",
-    ]
+    ])
     if product_info.get("discount") is not None:
         discount = html.escape(str(product_info["discount"])[:20])
         lines.append(f"<b>Descuento:</b> {discount}%")

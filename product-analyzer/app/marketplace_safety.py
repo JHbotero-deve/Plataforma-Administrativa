@@ -36,7 +36,7 @@ AMAZON_IMAGE_DOMAINS = {"media-amazon.com", "ssl-images-amazon.com", "images-ama
 ALIEXPRESS_IMAGE_DOMAINS = {"aliexpress-media.com", "alicdn.com"}
 IMAGE_PATH_RE = re.compile(r"\.(?:avif|gif|jpe?g|png|webp)(?:$|/)", re.I)
 PRODUCT_PATHS = (
-    "/dp/", "/gp/product/", "/gp/aw/d/",
+    "/dp/", "/gp/product/", "/gp/aw/d/", "/gp/aw/s", "/deals",
 )
 OFFICIAL_API_PATHS = {
     "creatorsapi.amazon": {"/catalog/v1/searchItems", "/catalog/v1/getItems"},
@@ -85,11 +85,11 @@ def _is_public_product_page(request):
     if _host_matches(host, AMAZON_IMAGE_DOMAINS | ALIEXPRESS_IMAGE_DOMAINS):
         return bool(IMAGE_PATH_RE.search(parsed.path))
     labels = host.split(".")
-    root_host = ".".join(labels[1:]) if len(labels) > 2 and labels[0] in {"www", "m", "smile"} else host
+    root_host = ".".join(labels[1:]) if len(labels) > 2 and labels[0] in {"www", "m", "smile", "es", "pt", "fr", "de", "it", "nl", "pl", "tr", "ru", "ko", "ja"} else host
     if root_host in AMAZON_PAGE_DOMAINS:
         return any(parsed.path.startswith(path) for path in PRODUCT_PATHS)
     if root_host in ALIEXPRESS_PAGE_DOMAINS:
-        return bool(re.match(r"^/item/\d+(?:\.html)?(?:/|$)", parsed.path, re.I))
+        return bool(re.match(r"^(?:/item/\d+|/w/wholesale-[^/]+)(?:\.html)?(?:/|$)", parsed.path, re.I))
     return False
 
 def _is_official_redirect_request(request):
