@@ -160,25 +160,7 @@ def run_pipeline():
                 continue
             score = score_product(conn, product_id, averages.get((row["category"], row["currency"]), 0))
             print(f"Producto {product_id} -> opportunity_score = {score}")
-            if score >= SCORE_THRESHOLD:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        SELECT p.title, p.current_price, p.product_url, pl.name AS platform
-                        FROM products p JOIN platforms pl ON pl.id = p.platform_id
-                        WHERE p.id = %s
-                    """, (product_id,))
-                    product = cur.fetchone()
-                if product:
-                    try:
-                        send_telegram_alert({
-                            "title": product["title"],
-                            "price": product["current_price"],
-                            "url": build_url(product["title"], product["product_url"]),
-                            "score": round(score, 1),
-                            "platform": product["platform"],
-                        })
-                    except Exception as exc:
-                        print(f"[notifications] no se pudo enviar la alerta; el análisis continúa: {type(exc).__name__}")
+            # Las alertas a Telegram se envían filtradas (>=40% OFF + afiliado) tras el harvester
     finally:
         conn.close()
 
@@ -195,6 +177,69 @@ def run_pipeline():
 
 
     _run_internal_high_revenue_harvest()
+    _broadcast_top_harvested_deals(limit=5)
+
+
+
+def _broadcast_top_harvested_deals(limit: int = 5):
+    """Autopublica en Telegram las mejores ofertas nuevas (>=40% OFF) con enlace de afiliado, sin repetir."""
+    conn = get_connection()
+    sent = 0
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.id,
+                       p.title,
+                       p.current_price,
+                       p.image_url,
+                       COALESCE(p.affiliate_url, pc.product_url, p.product_url) AS final_url,
+                       pl.name AS platform,
+                       COALESCE((p.source_metadata->>'previous_price')::numeric, 0) AS previous_price,
+                       COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) AS discount_pct,
+                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS commission_cop,
+                       COALESCE(s.opportunity_score, 85) AS opportunity_score
+                FROM published_cards pc
+                JOIN products p ON p.id = pc.product_id
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE pc.is_published = TRUE
+                  AND p.is_active = TRUE
+                  AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= 40
+                  AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
+                  AND (p.source_metadata->>'telegram_notified_at') IS NULL
+                ORDER BY commission_cop DESC, discount_pct DESC, pc.updated_at DESC
+                LIMIT %s
+            """, (limit,))
+            deals = cur.fetchall()
+
+            for deal in deals:
+                try:
+                    send_telegram_alert({
+                        "title": deal["title"],
+                        "price": deal["current_price"],
+                        "previous_price": deal["previous_price"],
+                        "discount_pct": round(float(deal["discount_pct"]), 0),
+                        "currency": "COP",
+                        "image_url": deal["image_url"],
+                        "url": build_url(deal["title"], deal["final_url"]),
+                        "score": round(float(deal["opportunity_score"]), 1),
+                        "platform": deal["platform"],
+                    })
+                    cur.execute("""
+                        UPDATE products
+                        SET source_metadata = COALESCE(source_metadata, '{}'::jsonb) ||
+                            jsonb_build_object('telegram_notified_at', NOW()::text)
+                        WHERE id = %s
+                    """, (deal["id"],))
+                    conn.commit()
+                    sent += 1
+                    time.sleep(1.5)
+                except Exception as exc:
+                    print(f"[telegram-autopost] error enviando producto {deal['id']}: {type(exc).__name__}: {exc}")
+        print(f"[telegram-autopost] ofertas nuevas (>=40% OFF) publicadas en Telegram: {sent}")
+    finally:
+        conn.close()
+
 
 def _run_pipeline_safely():
     try:
