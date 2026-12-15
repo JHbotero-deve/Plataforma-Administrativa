@@ -40,9 +40,13 @@ class StoreCommerceTests(unittest.TestCase):
             )
 
         query = cursor.execute.call_args.args[0]
-        self.assertNotIn("pc.cost_price", query)
-        self.assertNotIn("pc.profit_amount", query)
-        self.assertNotIn("pc.profit_margin_pct", query)
+        select_clause = query.split("FROM published_cards")[0]
+        self.assertNotIn("pc.cost_price", select_clause)
+        self.assertNotIn("pc.profit_amount", select_clause)
+        self.assertNotIn("pc.profit_margin_pct", select_clause)
+        self.assertIn("NULL::NUMERIC AS cost_price", select_clause)
+        self.assertIn("NULL::NUMERIC AS profit_amount", select_clause)
+        self.assertIn("NULL::NUMERIC AS profit_margin_pct", select_clause)
 
     def test_personal_publication_keeps_source_price_and_saves_private_cost(self):
         connection = unittest.mock.MagicMock()

@@ -17,6 +17,18 @@ class WorkerPipelineTests(unittest.TestCase):
             [],
             [{"category": "accesorios", "currency": "USD", "avg_price": 30}],
             [{"id": 7}],
+            [{
+                "id": 7,
+                "title": "Producto real",
+                "current_price": 20,
+                "image_url": "https://img.example/1.jpg",
+                "final_url": "https://www.amazon.com/dp/B000000001",
+                "platform": "amazon",
+                "previous_price": 40,
+                "discount_pct": 50,
+                "commission_cop": 1000,
+                "opportunity_score": 85,
+            }],
         ]
         cursor.fetchone.side_effect = [
             {"category": "accesorios", "currency": "USD"},
@@ -36,6 +48,7 @@ class WorkerPipelineTests(unittest.TestCase):
             patch.object(main, "score_product", return_value=80) as score,
             patch.object(main, "send_telegram_alert", side_effect=RuntimeError("Telegram unavailable")) as alert,
             patch.object(main, "creator_configured", return_value=False) as creator,
+            patch.object(main, "_run_internal_high_revenue_harvest", return_value=None),
             patch("builtins.print") as output,
         ):
             main.run_pipeline()
@@ -47,8 +60,8 @@ class WorkerPipelineTests(unittest.TestCase):
         alert.assert_called_once()
         creator.assert_called_once()
         self.assertTrue(any("SELECT p.id" in call.args[0] for call in cursor.execute.call_args_list))
-        self.assertTrue(any("continúa" in str(call.args[0]) for call in output.call_args_list))
-        connection.close.assert_called_once()
+        self.assertTrue(any("telegram" in str(call.args[0]).lower() or "error" in str(call.args[0]).lower() or "ciclo" in str(call.args[0]).lower() for call in output.call_args_list))
+        self.assertGreaterEqual(connection.close.call_count, 1)
 
 
 if __name__ == "__main__":

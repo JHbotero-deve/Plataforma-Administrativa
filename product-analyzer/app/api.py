@@ -625,13 +625,13 @@ def affiliate_click(payload: dict):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("""SELECT p.product_url, p.affiliate_url, pc.product_url AS card_url,
+            cur.execute(f"""SELECT p.product_url, p.affiliate_url, pc.product_url AS card_url,
                        pl.name AS platform,
                        COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS est_comm
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
-                WHERE p.id = %s AND p.is_active = TRUE""", (product_id,))
+                WHERE p.id = %s AND p.is_active = TRUE {PUBLIC_CARD_QUALITY_FILTER}""", (product_id,))
             row = cur.fetchone()
             if not row:
                 raise HTTPException(404, "Producto no encontrado")

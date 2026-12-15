@@ -7,10 +7,10 @@ from pricing import build_customer_offer, publish_catalog_product, publish_disco
 class CustomerOfferTests(unittest.TestCase):
     def test_builds_customer_price_with_forty_percent_discount(self):
         offer = build_customer_offer(50, 100)
-        self.assertEqual(offer["sale_price"], 60)
-        self.assertEqual(offer["discount_pct"], 40)
-        self.assertEqual(offer["profit_amount"], 10)
-        self.assertEqual(offer["profit_margin_pct"], 16.67)
+        self.assertEqual(offer["sale_price"], 50.0)
+        self.assertEqual(offer["reference_price"], 100.0)
+        self.assertEqual(offer["discount_pct"], 50.0)
+        self.assertEqual(offer["savings_amount"], 50.0)
 
     def test_rejects_offer_without_positive_margin(self):
         self.assertIsNone(build_customer_offer(70, 100))
@@ -26,8 +26,9 @@ class CustomerOfferTests(unittest.TestCase):
         offer = publish_discounted_offer(connection, 9, product, 82)
         query = connection.cursor.return_value.__enter__.return_value.execute.call_args
         self.assertIn("profit_margin_pct", query.args[0])
-        self.assertEqual(query.args[1][6:10], (60, 50, 10, 16.67))
-        self.assertEqual(offer["discount_pct"], 40)
+        self.assertEqual(query.args[1][6], 50.0)
+        self.assertEqual(query.args[1][7:10], (82, "Oferta verificada · precio real en tienda", "#b6f23a"))
+        self.assertEqual(offer["discount_pct"], 50.0)
         connection.commit.assert_called_once()
 
     def test_admin_exclusion_prevents_automatic_republication(self):
