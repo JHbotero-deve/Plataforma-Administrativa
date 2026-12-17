@@ -189,6 +189,17 @@ class ApiCatalogQualityTests(unittest.TestCase):
 
             with (
                 patch.object(api, "_config_telegram", return_value=("token", "12345")),
+                patch.object(api, "_claim_telegram_update", return_value=True),
+                patch.object(api, "_finish_telegram_update") as failed_finish,
+                patch.object(api, "handle_telegram_update", return_value=False),
+            ):
+                with self.assertRaises(api.HTTPException) as failed:
+                    asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+            self.assertEqual(failed.exception.status_code, 500)
+            failed_finish.assert_called_once_with(1, "RuntimeError")
+
+            with (
+                patch.object(api, "_config_telegram", return_value=("token", "12345")),
                 patch.object(api, "_claim_telegram_update", return_value=False) as duplicate_claim,
                 patch.object(api, "handle_telegram_update") as duplicate_handler,
             ):
