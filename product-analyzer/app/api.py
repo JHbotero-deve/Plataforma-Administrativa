@@ -39,7 +39,6 @@ from pricing import publish_catalog_product
 from wompi import router as wompi_router
 from notifications import _config as _config_telegram
 from telegram_alert import _allowed_chat, _handle as handle_telegram_update
-from main import run_pipeline
 
 API_VERSION = "1.3.0"
 
@@ -353,17 +352,6 @@ def admin_inject():
         status_code=410,
         detail="La búsqueda por APIs de marketplaces fue retirada. Usa la importación y el enriquecimiento URL-first.",
     )
-
-@core_router.post("/pipeline/cron")
-async def pipeline_cron(request: Request):
-    secret = os.getenv("CRON_SECRET", "").strip()
-    authorization = request.headers.get("authorization", "")
-    if not secret or authorization != f"Bearer {secret}":
-        raise HTTPException(status_code=401, detail="Cron no autorizado")
-
-    await asyncio.to_thread(run_pipeline)
-    return {"status": "ok"}
-
 
 @core_router.get("/pipeline/metrics", dependencies=[Depends(require_admin)])
 def pipeline_metrics():
