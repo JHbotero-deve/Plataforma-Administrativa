@@ -9,6 +9,12 @@ on:
       - "infra/gcp/**"
       - ".github/workflows/deploy-cloud-run.yml"
   workflow_dispatch:
+    inputs:
+      send_telegram_test:
+        description: "Send one Telegram test message after deployment"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -163,11 +169,29 @@ jobs:
           WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret --project="$PROJECT_ID")"
           echo "::add-mask::$BOT_TOKEN"
           echo "::add-mask::$WEBHOOK_SECRET"
+          ME_RESPONSE="$(curl --fail --silent --show-error "https://api.telegram.org/bot${BOT_TOKEN}/getMe")"
+          echo "$ME_RESPONSE" | jq -e '.ok == true' >/dev/null
+          BOT_USERNAME="$(echo "$ME_RESPONSE" | jq -r '.result.username')"
           RESPONSE="$(curl --fail --silent --show-error --request POST "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" \
             --data-urlencode "url=${API_URL}/api/v1/telegram/webhook" \
             --data-urlencode "secret_token=${WEBHOOK_SECRET}")"
           echo "$RESPONSE" | jq -e '.ok == true' >/dev/null
-          echo "Telegram webhook configured."
+          echo "Telegram bot authenticated (@$BOT_USERNAME) and webhook configured."
+
+      - name: Send Telegram test message
+        if: github.event_name == 'workflow_dispatch' && inputs.send_telegram_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          BOT_TOKEN="$(gcloud secrets versions access latest --secret=telegram-bot-token --project="$PROJECT_ID")"
+          CHAT_ID="$(gcloud secrets versions access latest --secret=telegram-chat-id --project="$PROJECT_ID")"
+          echo "::add-mask::$BOT_TOKEN"
+          echo "::add-mask::$CHAT_ID"
+          RESPONSE="$(curl --fail --silent --show-error --request POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=Prueba de despliegue: Central está conectado a Neon y el bot funciona mediante webhook.")"
+          echo "$RESPONSE" | jq -e '.ok == true' >/dev/null
+          echo "Telegram test message delivered."
 
       - name: Publish API URL for the Vercel cutover
         shell: bash
