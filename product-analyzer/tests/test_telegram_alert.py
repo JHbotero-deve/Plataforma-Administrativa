@@ -15,6 +15,15 @@ import url_import
 
 
 class TelegramPollingLockTests(unittest.TestCase):
+    def test_run_bot_does_not_clear_webhook_when_polling_is_disabled(self):
+        with (
+            patch.dict("os.environ", {"ENABLE_TELEGRAM_POLLING": "false"}, clear=True),
+            patch.object(telegram_alert, "_clear_webhook") as clear_webhook,
+            patch("builtins.print"),
+        ):
+            telegram_alert.run_bot()
+        clear_webhook.assert_not_called()
+
     def test_busy_lock_logs_owner_metadata_without_exposing_queries(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
