@@ -1,5 +1,6 @@
 import signal
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import schedule
 
@@ -24,6 +25,14 @@ def _run(name: str):
         print(f"[worker:{name}] error: {type(exc).__name__}: {str(exc)[:180]}")
 
 
+def _dispatch(executor, active, name: str):
+    current = active.get(name)
+    if current is not None and not current.done():
+        print(f"[worker:{name}] ya hay una ejecución activa; se omite el nuevo ciclo.")
+        return
+    active[name] = executor.submit(_run, name)
+
+
 def _wait_for_database():
     while True:
         try:
@@ -39,22 +48,24 @@ def run_worker():
     _stopping = False
     schedule.clear()
     _wait_for_database()
-    try:
-        seeded = seed_catalog()
-        print(
-            f"[worker] catálogo inicial: Amazon {seeded.get('amazon', 0)} | "
-            f"AliExpress {seeded.get('aliexpress', 0)} | propios {seeded.get('personal', 0)}"
-        )
-    except Exception as exc:
-        print(f"[worker] precarga omitida; el pipeline continuará: {type(exc).__name__}: {str(exc)[:180]}")
-    _run("pipeline")
-    _run("notifications")
-    schedule.every(15).minutes.do(_run, "pipeline")
-    schedule.every(1).minutes.do(_run, "notifications")
-    print("[worker] pipeline cada 15 minutos; notificaciones cada minuto.")
-    while not _stopping:
-        schedule.run_pending()
-        time.sleep(1)
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="central") as executor:
+        active = {}
+        schedule.every(15).minutes.do(_dispatch, executor, active, "pipeline")
+        schedule.every(1).minutes.do(_dispatch, executor, active, "notifications")
+        _dispatch(executor, active, "notifications")
+        try:
+            seeded = seed_catalog()
+            print(
+                f"[worker] catálogo inicial: Amazon {seeded.get('amazon', 0)} | "
+                f"AliExpress {seeded.get('aliexpress', 0)} | propios {seeded.get('personal', 0)}"
+            )
+        except Exception as exc:
+            print(f"[worker] precarga omitida; el pipeline continuará: {type(exc).__name__}: {str(exc)[:180]}")
+        _dispatch(executor, active, "pipeline")
+        print("[worker] pipeline cada 15 minutos; notificaciones cada minuto; ejecución independiente.")
+        while not _stopping:
+            schedule.run_pending()
+            time.sleep(1)
     schedule.clear()
 
 
