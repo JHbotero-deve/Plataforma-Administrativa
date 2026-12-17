@@ -143,6 +143,8 @@ jobs:
           assert not (frontend / "vercel.json").exists(), "Vercel config must live at repository root"
           assert not Path(".github/workflows/deploy-cloud-run.yml").exists(), "Cloud Run deployment workflow must be removed"
           assert not Path("infra/gcp").exists(), "Google Cloud infrastructure must be removed"
+          dockerignore = Path("product-analyzer/app/.dockerignore").read_text(encoding="utf-8")
+          assert ".vercel" in dockerignore and ".venv" in dockerignore, "Vercel build artifacts must be excluded from the daemon Docker context"
           print("Vercel frontend, FastAPI service, daemon worker and legacy infrastructure removal validated")
           PY
 
