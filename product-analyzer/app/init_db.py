@@ -1,34 +1,19 @@
+import hashlib
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg2
 
 
-SQL_FILES = [
-    "sql/001_schema.sql",
-    "sql/002_monetization.sql",
-    "sql/003_3d_models.sql",
-    "sql/004_wompi.sql",
-    "sql/005_source_metadata.sql",
-    "sql/007_tiktok_creator.sql",
-    "sql/008_catalog_lifecycle.sql",
-    "sql/009_published_cards.sql",
-    "sql/010_personal_products.sql",
-    "sql/011_store_commerce.sql",
-    "sql/012_seo_affiliate_cart_invoice.sql",
-    "sql/015_amazon_aliexpress_only.sql",
-    "sql/016_admin_publication_drafts.sql",
-    "sql/017_store_notifications.sql",
-    "sql/018_promotion_alerts.sql",
-    "sql/020_storefront_exclusions.sql",
-    "sql/021_marketplace_search_requests.sql",
-]
+SQL_DIR = Path(__file__).resolve().parent / "sql"
+MIGRATION_LOCK_KEY = 20261216
 
 
-def _postgres_dsn() -> str | None:
+def _postgres_dsn() -> str:
     db_url = (os.getenv("DATABASE_URL") or "").strip()
     if not db_url:
-        return None
+        raise RuntimeError("DATABASE_URL es obligatoria; configura la conexión directa de Neon.")
 
     for prefix in ("postgresql+psycopg://", "postgres+psycopg://"):
         if db_url.startswith(prefix):
@@ -40,31 +25,72 @@ def _postgres_dsn() -> str | None:
         raise RuntimeError("DATABASE_URL debe ser una URL PostgreSQL válida.")
     if parsed.hostname.lower() in {"un_host_publico", "localhost_placeholder"} or ":puerto" in db_url:
         raise RuntimeError("DATABASE_URL contiene un host o puerto de ejemplo.")
+    if "-pooler" in parsed.hostname.lower():
+        raise RuntimeError("Las migraciones requieren el endpoint directo de Neon, sin -pooler.")
     return db_url
 
 
+def _discover_migrations():
+    migrations = []
+    versions = set()
+    for path in sorted(SQL_DIR.glob("[0-9][0-9][0-9]_*.sql")):
+        version = int(path.name.split("_", 1)[0])
+        if version in versions:
+            raise RuntimeError(f"Versión de migración duplicada: {version}")
+        versions.add(version)
+        sql = path.read_text(encoding="utf-8")
+        checksum = hashlib.sha256(sql.encode("utf-8")).hexdigest()
+        migrations.append((version, path.name, sql, checksum))
+    return migrations
+
+
 def init_database():
-    db_url = _postgres_dsn()
-    conn = psycopg2.connect(db_url) if db_url else psycopg2.connect(
-        host=os.getenv("DB_HOST", "db"),
-        port=os.getenv("DB_PORT", "5432"),
-        dbname=os.getenv("DB_NAME", "productos_db"),
-        user=os.getenv("DB_USER", "productos_user"),
-        password=os.getenv("DB_PASSWORD", "productos_pass"),
-    )
+    conn = psycopg2.connect(_postgres_dsn())
+    locked = False
     try:
         with conn.cursor() as cursor:
-            for sql_file in SQL_FILES:
-                path_to_sql = os.path.join(os.path.dirname(__file__), sql_file)
-                print(f"Ejecutando {sql_file}...")
-                with open(path_to_sql, "r", encoding="utf-8") as file:
-                    cursor.execute(file.read())
+            cursor.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_KEY,))
+        locked = True
+
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    filename TEXT NOT NULL,
+                    checksum CHAR(64) NOT NULL,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
         conn.commit()
-        print("Base de datos inicializada correctamente")
+
+        for version, filename, sql, checksum in _discover_migrations():
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT checksum FROM schema_migrations WHERE version = %s", (version,))
+                applied = cursor.fetchone()
+                if applied:
+                    if applied[0].strip() != checksum:
+                        raise RuntimeError(f"La migración {filename} cambió después de aplicarse; se detuvo la inicialización.")
+                    continue
+                print(f"Ejecutando migración {filename}...")
+                cursor.execute(sql)
+                cursor.execute(
+                    "INSERT INTO schema_migrations (version, filename, checksum) VALUES (%s, %s, %s)",
+                    (version, filename, checksum),
+                )
+            conn.commit()
+
+        print("Migraciones de PostgreSQL completadas.")
     except Exception:
         conn.rollback()
         raise
     finally:
+        if locked:
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_KEY,))
+                conn.commit()
+            except Exception:
+                conn.rollback()
         conn.close()
 
 
