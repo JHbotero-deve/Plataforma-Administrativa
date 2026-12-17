@@ -45,18 +45,21 @@ resource "google_service_account" "runtime" {
   project      = var.project_id
   account_id   = "central-runtime"
   display_name = "Central Cloud Run runtime"
+  depends_on = [google_project_service.required]
 }
 
 resource "google_service_account" "scheduler" {
   project      = var.project_id
   account_id   = "central-scheduler"
   display_name = "Central Cloud Scheduler invoker"
+  depends_on = [google_project_service.required]
 }
 
 resource "google_service_account" "deployer" {
   project      = var.project_id
   account_id   = "central-github-deployer"
   display_name = "GitHub Actions deployer for Central"
+  depends_on = [google_project_service.required]
 }
 
 resource "google_iam_workload_identity_pool" "github" {
