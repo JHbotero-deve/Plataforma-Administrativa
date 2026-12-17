@@ -27,6 +27,7 @@ from admin_auth import (
 )
 from analysis import score_product
 from db import get_connection, upsert_product
+from init_db import init_database
 from notifications import send_telegram_alert
 from monetization import router as monetization_router
 from publications import ensure_draft_storage, router as publication_router
@@ -51,6 +52,7 @@ def _telegram_polling_enabled() -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    init_database()
     ensure_draft_storage()
     ensure_storefront_section_storage()
     ensure_commerce_storage()
