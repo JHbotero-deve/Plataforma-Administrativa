@@ -142,7 +142,10 @@ jobs:
           assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store must remain on Central"
           html = (frontend / "admin-login.html").read_text(encoding="utf-8")
           assert 'fetch("/api/v1/auth/login"' in html, "Login must use same-origin versioned API"
-          print("Admin routes, login, CSS and API proxy validated")
+          for name in ("tienda.html", "admin-login.html", "index.html"):
+              source = (frontend / name).read_text(encoding="utf-8").lower()
+              assert "railway" not in source, f"Legacy Railway reference remains in {name}"
+          print("Admin routes, login, CSS, Cloud Run API proxy and legacy-host removal validated")
           PY
 
       - name: Validate admin login JavaScript
