@@ -23,11 +23,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      PROJECT_ID: \${{ vars.GCP_PROJECT_ID }}
-      REGION: \${{ vars.GCP_REGION }}
-      WIF_PROVIDER: \${{ vars.GCP_WIF_PROVIDER }}
-      DEPLOYER_SERVICE_ACCOUNT: \${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
-      RUNTIME_SECRETS: \${{ vars.CENTRAL_RUNTIME_SECRETS }}
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      DEPLOYER_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+      RUNTIME_SECRETS: ${{ vars.CENTRAL_RUNTIME_SECRETS }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           for name in PROJECT_ID REGION WIF_PROVIDER DEPLOYER_SERVICE_ACCOUNT RUNTIME_SECRETS; do
-            if [[ -z "\${!name}" ]]; then
+            if [[ -z "${!name}" ]]; then
               echo "Missing GitHub repository variable: $name"
               exit 1
             fi
@@ -50,8 +50,8 @@ jobs:
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: \${{ env.WIF_PROVIDER }}
-          service_account: \${{ env.DEPLOYER_SERVICE_ACCOUNT }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SERVICE_ACCOUNT }}
 
       - name: Set up Google Cloud CLI
         uses: google-github-actions/setup-gcloud@v2
@@ -60,8 +60,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gcloud auth configure-docker "\${REGION}-docker.pkg.dev" --quiet
-          IMAGE="\${REGION}-docker.pkg.dev/\${PROJECT_ID}/central/central-api:\${GITHUB_SHA}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/central/central-api:${GITHUB_SHA}"
           docker build -f product-analyzer/app/Dockerfile -t "$IMAGE" product-analyzer/app
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
@@ -163,9 +163,9 @@ jobs:
           WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret --project="$PROJECT_ID")"
           echo "::add-mask::$BOT_TOKEN"
           echo "::add-mask::$WEBHOOK_SECRET"
-          RESPONSE="$(curl --fail --silent --show-error --request POST "https://api.telegram.org/bot\${BOT_TOKEN}/setWebhook" \
-            --data-urlencode "url=\${API_URL}/api/v1/telegram/webhook" \
-            --data-urlencode "secret_token=\${WEBHOOK_SECRET}")"
+          RESPONSE="$(curl --fail --silent --show-error --request POST "https://api.telegram.org/bot${BOT_TOKEN}/setWebhook" \
+            --data-urlencode "url=${API_URL}/api/v1/telegram/webhook" \
+            --data-urlencode "secret_token=${WEBHOOK_SECRET}")"
           echo "$RESPONSE" | jq -e '.ok == true' >/dev/null
           echo "Telegram webhook configured."
 
