@@ -26,6 +26,12 @@ jobs:
         with:
           node-version: 20
 
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Validate Terraform formatting
+        run: terraform fmt -check -recursive infra/gcp
+
       - name: Validate frontend JavaScript
         shell: bash
         run: |
