@@ -233,6 +233,68 @@ def telegram_status():
         }
 
 
+def _claim_telegram_update(update_id: int) -> bool:
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO telegram_webhook_updates (update_id)
+                VALUES (%s)
+                ON CONFLICT (update_id) DO UPDATE SET
+                    status = 'PROCESSING',
+                    attempts = telegram_webhook_updates.attempts + 1,
+                    received_at = NOW(),
+                    last_error = NULL
+                WHERE telegram_webhook_updates.status = 'FAILED'
+                   OR (
+                       telegram_webhook_updates.status = 'PROCESSING'
+                       AND telegram_webhook_updates.received_at < NOW() - INTERVAL '5 minutes'
+                   )
+                RETURNING update_id
+                """,
+                (update_id,),
+            )
+            claimed = cur.fetchone()
+        conn.commit()
+        return bool(claimed)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _finish_telegram_update(update_id: int, error: str | None = None) -> None:
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            if error:
+                cur.execute(
+                    """
+                    UPDATE telegram_webhook_updates
+                    SET status = 'FAILED', last_error = %s, processed_at = NULL
+                    WHERE update_id = %s
+                    """,
+                    (error[:120], update_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE telegram_webhook_updates
+                    SET status = 'DONE', last_error = NULL, processed_at = NOW()
+                    WHERE update_id = %s
+                    """,
+                    (update_id,),
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 @core_router.post("/telegram/webhook")
 async def telegram_webhook(request: Request):
     secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
@@ -246,6 +308,10 @@ async def telegram_webhook(request: Request):
     update = await request.json()
     if not isinstance(update, dict):
         raise HTTPException(status_code=400, detail="Actualización inválida")
+
+    update_id = update.get("update_id")
+    if not isinstance(update_id, int):
+        raise HTTPException(status_code=400, detail="Identificador de actualización inválido")
 
     message = update.get("message")
     if not isinstance(message, dict):
@@ -266,7 +332,16 @@ async def telegram_webhook(request: Request):
     if not _allowed_chat(chat_id):
         return {"status": "ignored"}
 
-    await asyncio.to_thread(handle_telegram_update, token, str(chat_id), text)
+    claimed = await asyncio.to_thread(_claim_telegram_update, update_id)
+    if not claimed:
+        return {"status": "duplicate"}
+
+    try:
+        await asyncio.to_thread(handle_telegram_update, token, str(chat_id), text)
+    except Exception as exc:
+        await asyncio.to_thread(_finish_telegram_update, update_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="No se pudo procesar la actualización de Telegram")
+    await asyncio.to_thread(_finish_telegram_update, update_id)
     return {"status": "ok"}
 
 
