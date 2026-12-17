@@ -34,51 +34,46 @@ Para ser elegible para análisis y publicación, una ficha necesita al menos tí
 
 ## Arquitectura de producción
 
+Central utiliza únicamente dos plataformas de infraestructura:
+
 | Componente | Plataforma | Responsabilidad |
 |---|---|---|
-| Frontend, panel y tienda | Vercel | Sitio estático y proxy Edge para /api/* |
-| API | Google Cloud Run | FastAPI, autenticación, catálogo, pedidos e integraciones |
-| Worker del catálogo | Cloud Run Jobs | Pipeline ejecutado cada 15 minutos |
-| Notificaciones | Cloud Run Jobs | Entrega de correo y Telegram cada minuto |
-| Programación | Cloud Scheduler | Invoca los jobs con identidad de servicio |
-| Base de datos | Neon | PostgreSQL de producción, rama production |
-| Bot de Telegram | Telegram webhook → Cloud Run | Recibe comandos por HTTPS; no usa long polling |
+| Frontend, panel y tienda | Vercel | Sitio estático y rutas públicas |
+| API | Vercel Services | FastAPI, autenticación, catálogo, pedidos, pagos e integraciones |
+| Worker | Vercel Daemons | Pipeline de catálogo cada 15 minutos y notificaciones cada minuto |
+| Programación | Vercel Daemon | Agenda persistente dentro del worker; no requiere un scheduler externo |
+| Base de datos | Neon | PostgreSQL para usuarios, catálogo, pedidos, tareas e historial |
+| Bot de Telegram | Vercel + Telegram | Webhook HTTPS hacia FastAPI |
 
-### Frontend: Vercel
+### Vercel
 
-El proyecto Vercel central-7ykr sirve product-analyzer/frontend. El archivo api/[...path].js reenvía las solicitudes al origen HTTPS definido en CENTRAL_API_URL. Configura esa variable en Preview y Production con la URL del servicio central-api de Cloud Run. Las rutas /api/v1/* se conservan y las rutas heredadas /api/* se normalizan a /api/v1/*.
+El proyecto `central-7ykr` despliega el frontend estático y la API FastAPI en el mismo dominio mediante Vercel Services. El archivo raíz `vercel.json` enruta `/api/*` al backend y el resto de rutas al frontend. No se utiliza un proxy hacia un servidor externo ni la variable `CENTRAL_API_URL` para conectar el frontend con la API.
 
-### Backend: Google Cloud Run
+Vercel Daemons ejecuta un único worker Python desde el Dockerfile existente. El worker recupera tareas y estados desde Neon, ejecuta el pipeline cada 15 minutos y procesa notificaciones pendientes cada minuto. Usa bloqueos advisory de PostgreSQL para evitar ejecuciones duplicadas y reintenta la conexión a Neon al iniciar.
 
-La API FastAPI se construye desde product-analyzer/app/Dockerfile y se despliega como servicio stateless central-api. DATABASE_URL apunta directamente a Neon, con sslmode=require y sin -pooler. Las credenciales y claves de integraciones se leen desde Secret Manager. La API no ejecuta ciclos de worker, entrega de notificaciones ni polling de Telegram dentro del proceso web.
+### Neon
 
-### Worker y notificaciones
+Neon es la única base de datos de la aplicación. La API y el worker utilizan `DATABASE_URL` con TLS. La configuración de producción debe apuntar al proyecto Central ya existente; no se crea otra base de datos ni se ejecutan migraciones en producción durante el despliegue del código.
 
-El contenedor usa product-analyzer/app/job_runner.py como punto de entrada de trabajos finitos. Cloud Scheduler inicia central-pipeline cada 15 minutos y central-notifications cada minuto. Los trabajos adquieren bloqueos advisory en PostgreSQL para evitar ejecuciones simultáneas duplicadas. No se necesita mantener un proceso worker encendido.
+### Telegram e integraciones
 
-### Telegram
+Telegram envía las actualizaciones a `/api/v1/telegram/webhook` en el dominio de Vercel. El backend valida el secreto del webhook, restringe el chat autorizado y registra los identificadores procesados en Neon. Las integraciones de Amazon, AliExpress, Wompi, correo y TikTok siguen ejecutándose desde la API o el worker según su flujo.
 
-El bot usa el endpoint /api/v1/telegram/webhook de la API. El despliegue configura setWebhook con TELEGRAM_WEBHOOK_SECRET y el token almacenado en Secret Manager. El endpoint valida la cabecera de Telegram y restringe los mensajes al chat configurado. El modo long polling queda deshabilitado por defecto para evitar que una instancia elimine accidentalmente el webhook.
+### Variables y despliegue
 
-### Secretos e identidad
+Los secretos se configuran como variables de entorno cifradas en Vercel; nunca se guardan en Git ni se imprimen en logs. Se requieren las credenciales de Neon, administración, autenticación, ingesta y las integraciones que estén habilitadas.
 
-Terraform en infra/gcp provisiona Artifact Registry, cuentas de servicio, Secret Manager y Workload Identity Federation. GitHub Actions despliega desde main sin claves JSON permanentes. No se guardan secretos en el repositorio.
+1. Configurar el proyecto Vercel con raíz del repositorio y framework Services.
+2. Configurar las variables de entorno de Preview y Production sin copiar secretos a los archivos del repositorio.
+3. Validar el build del frontend, FastAPI y la imagen del Daemon mediante Central CI.
+4. Probar en Preview el health, inicio de sesión, catálogo, pedidos, webhook y worker.
+5. Integrar a `main` solo después de aprobar CI, CodeQL y las pruebas funcionales.
+6. Validar en producción las ejecuciones del Daemon y la conexión a Neon.
 
-## Flujo de despliegue
+Vercel Services y Vercel Daemons son funciones de la propia plataforma Vercel. El Daemon está en beta pública y su uso genera consumo según CPU y memoria. El proyecto actual está en plan Hobby; ese plan no admite uso comercial. Antes de habilitar producción comercial debe revisarse el plan y el presupuesto de Vercel. No se actualiza el plan ni se habilita gasto automáticamente.
 
-1. Ejecutar Central CI y CodeQL; no aceptar cambios con checks pendientes o fallidos.
-2. Provisionar una sola vez los recursos de Google Cloud con infra/gcp.
-3. Cargar las credenciales requeridas en Secret Manager y definir las variables de GitHub Actions descritas en infra/gcp/README.md.
-4. Al integrar cambios en main, deploy-cloud-run.yml construye la imagen, despliega API y jobs, actualiza Cloud Scheduler y configura Telegram.
-5. Copiar la URL de Cloud Run a CENTRAL_API_URL en Vercel Preview y Production y volver a desplegar el frontend.
-6. Validar /api/v1/health, inicio de sesión, catálogo, pedidos, webhook de Telegram y ejecuciones de los dos jobs.
+La migración no importa registros históricos. Las tablas operativas de Neon estaban vacías en la comprobación anterior; cualquier recuperación de datos debe planificarse y validarse por separado.
 
-## GitHub Actions y validación
-
-Central CI valida el frontend, compila Python, ejecuta las pruebas unitarias y construye la imagen Docker. CodeQL realiza el análisis de seguridad. deploy-cloud-run.yml solo despliega desde main y requiere las variables de infraestructura y referencias a Secret Manager.
-
-Un deployment READY no demuestra por sí solo que la aplicación funcione. La migración se considera terminada cuando la API conecta a Neon, Vercel la consume sin un proxy externo, Telegram procesa mensajes por webhook y ambos jobs completan ejecuciones correctas. Las tablas operativas de Neon estaban vacías en la comprobación anterior; no se han importado registros históricos.
- 
 ## Importación de un producto con datos reales
 
 Desde el panel o un CLI autorizado se pueden aportar título, categoría, precio, moneda, imagen principal, galería, descripción y métricas solo cuando la fuente las confirma. Para importación CLI se usan `scripts/importar-url-central.py` y `scripts/importar-lote-central.py`; primero validar lotes con `--dry-run`. El endpoint autenticado es `/api/v1/products/import-cli` y su variante batch.
