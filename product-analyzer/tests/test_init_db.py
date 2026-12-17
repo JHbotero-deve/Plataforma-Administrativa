@@ -11,12 +11,18 @@ class MigrationDiscoveryTests(unittest.TestCase):
         versions = [migration[0] for migration in migrations]
         self.assertEqual(versions, sorted(versions))
         self.assertIn(19, versions)
-        self.assertIn(22, versions)
+        self.assertIn(23, versions)
 
     def test_affiliate_clicks_migration_supports_both_call_paths(self):
         migration = next(item[2] for item in init_db._discover_migrations() if item[0] == 22)
         for column in ("platform", "target_url", "user_id", "converted", "commission_earned"):
             self.assertIn(column, migration)
+
+    def test_telegram_webhook_migration_adds_idempotency_storage(self):
+        migration = next(item[2] for item in init_db._discover_migrations() if item[0] == 23)
+        self.assertIn("CREATE TABLE IF NOT EXISTS telegram_webhook_updates", migration)
+        self.assertIn("update_id BIGINT PRIMARY KEY", migration)
+        self.assertIn("status IN ('PROCESSING', 'DONE', 'FAILED')", migration)
 
     def test_database_url_is_required(self):
         with patch.dict(os.environ, {"DATABASE_URL": ""}):
