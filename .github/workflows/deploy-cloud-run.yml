@@ -1,0 +1,177 @@
+name: Deploy Central to Google Cloud Run
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "product-analyzer/app/**"
+      - "product-analyzer/frontend/**"
+      - "infra/gcp/**"
+      - ".github/workflows/deploy-cloud-run.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: central-cloud-run-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: \${{ vars.GCP_PROJECT_ID }}
+      REGION: \${{ vars.GCP_REGION }}
+      WIF_PROVIDER: \${{ vars.GCP_WIF_PROVIDER }}
+      DEPLOYER_SERVICE_ACCOUNT: \${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+      RUNTIME_SECRETS: \${{ vars.CENTRAL_RUNTIME_SECRETS }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Validate deployment configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in PROJECT_ID REGION WIF_PROVIDER DEPLOYER_SERVICE_ACCOUNT RUNTIME_SECRETS; do
+            if [[ -z "\${!name}" ]]; then
+              echo "Missing GitHub repository variable: $name"
+              exit 1
+            fi
+          done
+          if [[ "$RUNTIME_SECRETS" != *"DATABASE_URL="* || "$RUNTIME_SECRETS" != *"TELEGRAM_BOT_TOKEN="* || "$RUNTIME_SECRETS" != *"TELEGRAM_WEBHOOK_SECRET="* ]]; then
+            echo "CENTRAL_RUNTIME_SECRETS must map DATABASE_URL, TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: \${{ env.WIF_PROVIDER }}
+          service_account: \${{ env.DEPLOYER_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push application image
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "\${REGION}-docker.pkg.dev" --quiet
+          IMAGE="\${REGION}-docker.pkg.dev/\${PROJECT_ID}/central/central-api:\${GITHUB_SHA}"
+          docker build -f product-analyzer/app/Dockerfile -t "$IMAGE" product-analyzer/app
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy stateless API
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud run deploy central-api \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --image "$IMAGE" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8000 \
+            --timeout 900 \
+            --memory 2Gi \
+            --cpu 2 \
+            --concurrency 20 \
+            --min 0 \
+            --max 5 \
+            --service-account "central-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
+            --set-env-vars "ENABLE_BACKGROUND_WORKER=false,ENABLE_TELEGRAM_BOT=false,ENABLE_TELEGRAM_POLLING=false,PUBLIC_STORE_URL=https://central-7ykr.vercel.app,ALLOWED_ORIGINS=https://central-7ykr.vercel.app" \
+            --set-secrets "$RUNTIME_SECRETS"
+          gcloud run services add-iam-policy-binding central-api \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --member "allUsers" \
+            --role "roles/run.invoker"
+
+      - name: Deploy scheduled worker jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for JOB in central-pipeline central-notifications; do
+            if [[ "$JOB" == "central-pipeline" ]]; then
+              MODE="pipeline"
+            else
+              MODE="notifications"
+            fi
+            gcloud run jobs deploy "$JOB" \
+              --project "$PROJECT_ID" \
+              --region "$REGION" \
+              --image "$IMAGE" \
+              --command python \
+              --args "-u,job_runner.py,$MODE" \
+              --tasks 1 \
+              --parallelism 1 \
+              --max-retries 1 \
+              --task-timeout 3600s \
+              --service-account "central-runtime@$PROJECT_ID.iam.gserviceaccount.com" \
+              --set-env-vars "ENABLE_BACKGROUND_WORKER=false,ENABLE_TELEGRAM_BOT=false,ENABLE_TELEGRAM_POLLING=false,PUBLIC_STORE_URL=https://central-7ykr.vercel.app" \
+              --set-secrets "$RUNTIME_SECRETS"
+          done
+
+      - name: Schedule pipeline and notification jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          SCHEDULER_SA="central-scheduler@$PROJECT_ID.iam.gserviceaccount.com"
+          for JOB in central-pipeline central-notifications; do
+            if [[ "$JOB" == "central-pipeline" ]]; then
+              SCHEDULE="*/15 * * * *"
+            else
+              SCHEDULE="* * * * *"
+            fi
+            URI="https://run.googleapis.com/v2/projects/$PROJECT_ID/locations/$REGION/jobs/$JOB:run"
+            if gcloud scheduler jobs describe "$JOB" --location "$REGION" --project "$PROJECT_ID" >/dev/null 2>&1; then
+              gcloud scheduler jobs update http "$JOB" \
+                --project "$PROJECT_ID" \
+                --location "$REGION" \
+                --schedule "$SCHEDULE" \
+                --time-zone "America/Bogota" \
+                --uri "$URI" \
+                --http-method POST \
+                --oauth-service-account-email "$SCHEDULER_SA" \
+                --message-body "{}" \
+                --attempt-deadline 320s
+            else
+              gcloud scheduler jobs create http "$JOB" \
+                --project "$PROJECT_ID" \
+                --location "$REGION" \
+                --schedule "$SCHEDULE" \
+                --time-zone "America/Bogota" \
+                --uri "$URI" \
+                --http-method POST \
+                --oauth-service-account-email "$SCHEDULER_SA" \
+                --message-body "{}" \
+                --attempt-deadline 320s
+            fi
+          done
+
+      - name: Configure Telegram webhook
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_URL="$(gcloud run services describe central-api --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+          BOT_TOKEN="$(gcloud secrets versions access latest --secret=telegram-bot-token --project="$PROJECT_ID")"
+          WEBHOOK_SECRET="$(gcloud secrets versions access latest --secret=telegram-webhook-secret --project="$PROJECT_ID")"
+          echo "::add-mask::$BOT_TOKEN"
+          echo "::add-mask::$WEBHOOK_SECRET"
+          RESPONSE="$(curl --fail --silent --show-error --request POST "https://api.telegram.org/bot\${BOT_TOKEN}/setWebhook" \
+            --data-urlencode "url=\${API_URL}/api/v1/telegram/webhook" \
+            --data-urlencode "secret_token=\${WEBHOOK_SECRET}")"
+          echo "$RESPONSE" | jq -e '.ok == true' >/dev/null
+          echo "Telegram webhook configured."
+
+      - name: Publish API URL for the Vercel cutover
+        shell: bash
+        run: |
+          API_URL="$(gcloud run services describe central-api --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+          echo "Cloud Run API URL: $API_URL"
+          echo "After this workflow, set CENTRAL_API_URL to this URL in Vercel Preview and Production, then redeploy the frontend."
