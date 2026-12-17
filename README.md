@@ -34,56 +34,51 @@ Para ser elegible para análisis y publicación, una ficha necesita al menos tí
 
 ## Arquitectura de producción
 
-| Componente | Plataforma | Configuración de producción |
+| Componente | Plataforma | Responsabilidad |
 |---|---|---|
-| Frontend estático, panel y tienda | Vercel | Proyecto `central-7ykr`; código en `product-analyzer/frontend` |
-| API FastAPI | Railway | Proyecto `happy-recreation`, servicio `gracious-renewal`, raíz `/product-analyzer/app`, Dockerfile `Dockerfile`, puerto 8000 |
-| Worker del catálogo | Railway | Servicio `central-worker`, raíz `product-analyzer/app`, comando `python -u main.py` |
-| Bot de Telegram | Railway | Servicio `central-telegram`, raíz `product-analyzer/app`, arranque `python -u -c "from telegram_alert import run_bot; run_bot()"` |
-| Base de datos | Neon | Proyecto `Central`, rama `production`, conexión directa por `DATABASE_URL` |
-| Integraciones adicionales | Railway | Wompi, correo, TikTok y otros servicios según variables configuradas |
+| Frontend, panel y tienda | Vercel | Sitio estático y proxy Edge para /api/* |
+| API | Google Cloud Run | FastAPI, autenticación, catálogo, pedidos e integraciones |
+| Worker del catálogo | Cloud Run Jobs | Pipeline ejecutado cada 15 minutos |
+| Notificaciones | Cloud Run Jobs | Entrega de correo y Telegram cada minuto |
+| Programación | Cloud Scheduler | Invoca los jobs con identidad de servicio |
+| Base de datos | Neon | PostgreSQL de producción, rama production |
+| Bot de Telegram | Telegram webhook → Cloud Run | Recibe comandos por HTTPS; no usa long polling |
 
 ### Frontend: Vercel
 
-El repositorio conectado es `JHbotero-deve/Plataforma-Administrativa` y la rama de producción es `main`. La raíz del proyecto Vercel debe ser `product-analyzer/frontend`; el frontend es estático y sus rutas se definen en `product-analyzer/frontend/vercel.json`.
+El proyecto Vercel central-7ykr sirve product-analyzer/frontend. El archivo api/[...path].js reenvía las solicitudes al origen HTTPS definido en CENTRAL_API_URL. Configura esa variable en Preview y Production con la URL del servicio central-api de Cloud Run. Las rutas /api/v1/* se conservan y las rutas heredadas /api/* se normalizan a /api/v1/*.
 
-El archivo `vercel.json` reescribe `/api/v1/*` hacia `https://gracious-renewal-production-76df.up.railway.app/api/v1/*` y `/api/*` hacia la API versionada. También conserva las rutas `/tienda`, `/catalogo`, `/tarjetas`, `/producto/:slug` y `/headphones/`. Los HTML principales usan políticas de revalidación para evitar servir páginas obsoletas.
+### Backend: Google Cloud Run
 
-Después de cada push, verificar que el deployment READY tenga el mismo SHA de GitHub `main` y que `central-7ykr.vercel.app` esté asignado a ese deployment. Un deployment READY con solo el alias técnico `central-7ykr-git-main-*` no demuestra que el dominio principal se haya actualizado.
+La API FastAPI se construye desde product-analyzer/app/Dockerfile y se despliega como servicio stateless central-api. DATABASE_URL apunta directamente a Neon, con sslmode=require y sin -pooler. Las credenciales y claves de integraciones se leen desde Secret Manager. La API no ejecuta ciclos de worker, entrega de notificaciones ni polling de Telegram dentro del proceso web.
 
-### Backend: Railway
+### Worker y notificaciones
 
-Los servicios de API, worker y Telegram apuntan al mismo repositorio y rama `main`. La API se construye desde `product-analyzer/app/Dockerfile`, arranca Uvicorn en el puerto indicado por `PORT` y expone el health check `/api/v1/health`. El worker arranca `main.py`; Telegram arranca `run_bot()`.
+El contenedor usa product-analyzer/app/job_runner.py como punto de entrada de trabajos finitos. Cloud Scheduler inicia central-pipeline cada 15 minutos y central-notifications cada minuto. Los trabajos adquieren bloqueos advisory en PostgreSQL para evitar ejecuciones simultáneas duplicadas. No se necesita mantener un proceso worker encendido.
 
-Los servicios deben permanecer en el proyecto `happy-recreation`, entorno `production`. La API debe usar el dominio `gracious-renewal-production-76df.up.railway.app`, que es el destino del proxy de Vercel. El worker procesa tareas y el bot es un proceso independiente. Neon PostgreSQL en la rama `production` es la fuente única de persistencia del catálogo; Railway conserva únicamente los servicios de ejecución.
+### Telegram
 
-Variables críticas por servicio:
+El bot usa el endpoint /api/v1/telegram/webhook de la API. El despliegue configura setWebhook con TELEGRAM_WEBHOOK_SECRET y el token almacenado en Secret Manager. El endpoint valida la cabecera de Telegram y restringe los mensajes al chat configurado. El modo long polling queda deshabilitado por defecto para evitar que una instancia elimine accidentalmente el webhook.
 
-- API: `DATABASE_URL`, `CENTRAL_AUTH_SECRET`, credenciales del administrador, `CENTRAL_INGEST_API_KEY`, `PUBLIC_STORE_URL` y variables de integraciones que estén habilitadas.
-- Worker: `DATABASE_URL` y las variables de tareas/integraciones realmente activas.
-- Telegram: `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CENTRAL_API_URL` y `CENTRAL_INGEST_API_KEY`.
-- Vercel: al ser estático y usar rewrite al backend, no necesita copiar secretos de PostgreSQL ni claves privadas del backend.
+### Secretos e identidad
 
-Los valores secretos permanecen en las variables de entorno de Railway/Vercel. `DATABASE_URL` debe apuntar al endpoint directo de Neon (sin `-pooler`) y usar `sslmode=require`. Nunca se suben secretos al repositorio ni se imprimen en logs.
+Terraform en infra/gcp provisiona Artifact Registry, cuentas de servicio, Secret Manager y Workload Identity Federation. GitHub Actions despliega desde main sin claves JSON permanentes. No se guardan secretos en el repositorio.
 
-## Flujo de despliegue por push
+## Flujo de despliegue
 
-1. Hacer cambios en el repositorio y ejecutar las pruebas aplicables.
-2. Confirmar que el commit llega a `main` y guardar su SHA.
-3. GitHub Actions ejecuta `Central CI` y `CodeQL Advanced` para ese SHA.
-4. Vercel construye el frontend desde `product-analyzer/frontend` y crea un deployment de producción.
-5. Railway actualiza API, worker y Telegram desde `main`, cada uno con su raíz y comando correspondientes.
-6. Verificar que Vercel y los tres servicios de Railway declaren exactamente el SHA del commit de `main`.
-7. Verificar HTTP 200 en `/tienda`, `/headphones/` y `/api/v1/health`; el health debe responder `status: ok` y `database: ok`.
-8. Consultar `/api/v1/products`, `/api/v1/publications` y `/api/v1/storefront/sections`. Una página 200 no equivale a un catálogo publicado: las tarjetas requieren publicaciones con datos e imágenes reales.
-9. Verificar que el alias `central-7ykr.vercel.app` apunte al nuevo deployment. Si el deployment quedó solo con alias de rama, asignar el dominio principal al deployment correcto desde Vercel.
+1. Ejecutar Central CI y CodeQL; no aceptar cambios con checks pendientes o fallidos.
+2. Provisionar una sola vez los recursos de Google Cloud con infra/gcp.
+3. Cargar las credenciales requeridas en Secret Manager y definir las variables de GitHub Actions descritas en infra/gcp/README.md.
+4. Al integrar cambios en main, deploy-cloud-run.yml construye la imagen, despliega API y jobs, actualiza Cloud Scheduler y configura Telegram.
+5. Copiar la URL de Cloud Run a CENTRAL_API_URL en Vercel Preview y Production y volver a desplegar el frontend.
+6. Validar /api/v1/health, inicio de sesión, catálogo, pedidos, webhook de Telegram y ejecuciones de los dos jobs.
 
 ## GitHub Actions y validación
 
-El workflow `Central CI` valida sintaxis JavaScript del panel y la tienda, compila el showcase Headphones, comprueba sus archivos estáticos, valida las rutas de Vercel, compila Python, ejecuta las pruebas y construye la imagen Docker del backend. `CodeQL Advanced` realiza el análisis de seguridad.
+Central CI valida el frontend, compila Python, ejecuta las pruebas unitarias y construye la imagen Docker. CodeQL realiza el análisis de seguridad. deploy-cloud-run.yml solo despliega desde main y requiere las variables de infraestructura y referencias a Secret Manager.
 
-No se debe considerar terminado un cambio cuando una etapa falla o queda omitida. El estado de Railway `SUCCESS` y de Vercel `READY` se revisa por separado; también se compara el SHA desplegado. La rama `main` debe protegerse en GitHub para exigir los checks aprobados antes de aceptar cambios.
-
+Un deployment READY no demuestra por sí solo que la aplicación funcione. La migración se considera terminada cuando la API conecta a Neon, Vercel la consume sin un proxy externo, Telegram procesa mensajes por webhook y ambos jobs completan ejecuciones correctas. Las tablas operativas de Neon estaban vacías en la comprobación anterior; no se han importado registros históricos.
+ 
 ## Importación de un producto con datos reales
 
 Desde el panel o un CLI autorizado se pueden aportar título, categoría, precio, moneda, imagen principal, galería, descripción y métricas solo cuando la fuente las confirma. Para importación CLI se usan `scripts/importar-url-central.py` y `scripts/importar-lote-central.py`; primero validar lotes con `--dry-run`. El endpoint autenticado es `/api/v1/products/import-cli` y su variante batch.
