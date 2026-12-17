@@ -25,20 +25,26 @@ class MigrationDiscoveryTests(unittest.TestCase):
         self.assertIn("status IN ('PROCESSING', 'DONE', 'FAILED')", migration)
 
     def test_database_url_is_required(self):
-        with patch.dict(os.environ, {"DATABASE_URL": ""}):
+        with patch.dict(os.environ, {"DATABASE_URL": "", "DATABASE_URL_UNPOOLED": ""}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "DATABASE_URL es obligatoria"):
                 init_db._postgres_dsn()
 
     def test_migrations_reject_pooled_neon_endpoint(self):
         url = "postgresql://user:pass@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=require"
-        with patch.dict(os.environ, {"DATABASE_URL": url}):
+        with patch.dict(os.environ, {"DATABASE_URL": url, "DATABASE_URL_UNPOOLED": ""}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "endpoint directo"):
                 init_db._postgres_dsn()
 
     def test_direct_neon_endpoint_is_accepted(self):
         url = "postgresql://user:pass@ep-example.region.aws.neon.tech/neondb?sslmode=require"
-        with patch.dict(os.environ, {"DATABASE_URL": url}):
+        with patch.dict(os.environ, {"DATABASE_URL": url, "DATABASE_URL_UNPOOLED": ""}, clear=True):
             self.assertEqual(init_db._postgres_dsn(), url)
+
+    def test_unpooled_neon_url_is_preferred_for_migrations(self):
+        pooled = "postgresql://user:pass@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=require"
+        direct = "postgresql://user:pass@ep-example.region.aws.neon.tech/neondb?sslmode=require"
+        with patch.dict(os.environ, {"DATABASE_URL": pooled, "DATABASE_URL_UNPOOLED": direct}, clear=True):
+            self.assertEqual(init_db._postgres_dsn(), direct)
 
 
 if __name__ == "__main__":
