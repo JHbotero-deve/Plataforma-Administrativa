@@ -48,10 +48,12 @@ jobs:
               exit 1
             fi
           done
-          if [[ "$RUNTIME_SECRETS" != *"DATABASE_URL="* || "$RUNTIME_SECRETS" != *"TELEGRAM_BOT_TOKEN="* || "$RUNTIME_SECRETS" != *"TELEGRAM_WEBHOOK_SECRET="* ]]; then
-            echo "CENTRAL_RUNTIME_SECRETS must map DATABASE_URL, TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET."
-            exit 1
-          fi
+          for key in DATABASE_URL CENTRAL_ADMIN_EMAIL CENTRAL_ADMIN_PASSWORD CENTRAL_AUTH_SECRET CENTRAL_INGEST_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_WEBHOOK_SECRET; do
+            if [[ "$RUNTIME_SECRETS" != *"$key="* ]]; then
+              echo "CENTRAL_RUNTIME_SECRETS is missing mapping for $key."
+              exit 1
+            fi
+          done
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
