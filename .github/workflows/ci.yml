@@ -133,8 +133,11 @@ jobs:
           assert (frontend / "central.css").is_file(), "Shared admin stylesheet missing"
           assert (frontend / "admin-login.html").is_file(), "Admin login missing"
           rewrites = cfg.get("rewrites", [])
-          api_v1 = next((r for r in rewrites if r.get("source") == "/api/v1/:path*"), None)
-          assert api_v1 and api_v1["destination"].endswith("/api/v1/:path*"), "Versioned API proxy must not duplicate /v1"
+          proxy = frontend / "api" / "[...path].js"
+          assert proxy.is_file(), "Vercel Edge API proxy is missing"
+          proxy_code = proxy.read_text(encoding="utf-8")
+          assert "CENTRAL_API_URL" in proxy_code and '"/api/v1"' in proxy_code, "API proxy must target the configured Cloud Run origin"
+          assert not any("railway" in str(rule).lower() for rule in rewrites), "Legacy Railway API rewrite remains"
           assert any(r.get("source") == "/" and r.get("destination") == "/index.html" for r in rewrites), "Root must serve admin panel"
           assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store must remain on Central"
           html = (frontend / "admin-login.html").read_text(encoding="utf-8")
