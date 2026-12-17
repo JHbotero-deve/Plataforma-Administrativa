@@ -43,7 +43,7 @@ class VercelWorkerTests(unittest.TestCase):
         ):
             vercel_worker.run_worker()
 
-        self.assertEqual([args for _, *args in executor.submitted], [("notifications",), ("pipeline",)])
+        self.assertEqual([tuple(args) for _, *args in executor.submitted], [("notifications",), ("pipeline",)])
         self.assertEqual(every.call_args_list, [call(15), call(1)])
         self.assertEqual(every.return_value.minutes.do.call_count, 2)
 
