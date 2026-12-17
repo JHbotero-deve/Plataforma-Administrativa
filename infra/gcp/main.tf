@@ -77,7 +77,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repository" = "assertion.repository"
     "attribute.ref"        = "assertion.ref"
   }
-  attribute_condition = "assertion.repository == \"\${var.github_repository}\" && assertion.ref == \"refs/heads/main\""
+  attribute_condition = "assertion.repository == \"${var.github_repository}\" && assertion.ref == \"refs/heads/main\""
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
@@ -86,7 +86,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 resource "google_service_account_iam_member" "github_deployer" {
   service_account_id = google_service_account.deployer.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/\${google_iam_workload_identity_pool.github.name}/attribute.repository/\${var.github_repository}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_repository}"
 }
 
 resource "google_project_iam_member" "deployer_roles" {
@@ -98,25 +98,25 @@ resource "google_project_iam_member" "deployer_roles" {
   ])
   project = var.project_id
   role    = each.value
-  member  = "serviceAccount:\${google_service_account.deployer.email}"
+  member  = "serviceAccount:${google_service_account.deployer.email}"
 }
 
 resource "google_service_account_iam_member" "deployer_runtime_act_as" {
   service_account_id = google_service_account.runtime.name
   role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:\${google_service_account.deployer.email}"
+  member             = "serviceAccount:${google_service_account.deployer.email}"
 }
 
 resource "google_service_account_iam_member" "deployer_scheduler_act_as" {
   service_account_id = google_service_account.scheduler.name
   role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:\${google_service_account.deployer.email}"
+  member             = "serviceAccount:${google_service_account.deployer.email}"
 }
 
 resource "google_project_iam_member" "scheduler_invokes_jobs" {
   project = var.project_id
   role    = "roles/run.invoker"
-  member  = "serviceAccount:\${google_service_account.scheduler.email}"
+  member  = "serviceAccount:${google_service_account.scheduler.email}"
 }
 
 resource "google_secret_manager_secret" "runtime" {
@@ -134,7 +134,7 @@ resource "google_secret_manager_secret_iam_member" "runtime_access" {
   project   = var.project_id
   secret_id = each.value.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:\${google_service_account.runtime.email}"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
 resource "google_secret_manager_secret_iam_member" "deployer_telegram_access" {
@@ -145,5 +145,5 @@ resource "google_secret_manager_secret_iam_member" "deployer_telegram_access" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.runtime[each.value].secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:\${google_service_account.deployer.email}"
+  member    = "serviceAccount:${google_service_account.deployer.email}"
 }
