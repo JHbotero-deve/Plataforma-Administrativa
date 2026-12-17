@@ -40,7 +40,7 @@ Para ser elegible para análisis y publicación, una ficha necesita al menos tí
 | API FastAPI | Railway | Proyecto `happy-recreation`, servicio `gracious-renewal`, raíz `/product-analyzer/app`, Dockerfile `Dockerfile`, puerto 8000 |
 | Worker del catálogo | Railway | Servicio `central-worker`, raíz `product-analyzer/app`, comando `python -u main.py` |
 | Bot de Telegram | Railway | Servicio `central-telegram`, raíz `product-analyzer/app`, arranque `python -u -c "from telegram_alert import run_bot; run_bot()"` |
-| Base de datos | Railway | PostgreSQL; conexión por `DATABASE_URL` |
+| Base de datos | Neon | Proyecto `Central`, rama `production`, conexión directa por `DATABASE_URL` |
 | Integraciones adicionales | Railway | Wompi, correo, TikTok y otros servicios según variables configuradas |
 
 ### Frontend: Vercel
@@ -55,16 +55,16 @@ Después de cada push, verificar que el deployment READY tenga el mismo SHA de G
 
 Los servicios de API, worker y Telegram apuntan al mismo repositorio y rama `main`. La API se construye desde `product-analyzer/app/Dockerfile`, arranca Uvicorn en el puerto indicado por `PORT` y expone el health check `/api/v1/health`. El worker arranca `main.py`; Telegram arranca `run_bot()`.
 
-Los servicios deben permanecer en el proyecto `happy-recreation`, entorno `production`. La API debe usar el dominio `gracious-renewal-production-76df.up.railway.app`, que es el destino del proxy de Vercel. El worker procesa tareas y el bot es un proceso independiente. PostgreSQL es la fuente de persistencia del catálogo.
+Los servicios deben permanecer en el proyecto `happy-recreation`, entorno `production`. La API debe usar el dominio `gracious-renewal-production-76df.up.railway.app`, que es el destino del proxy de Vercel. El worker procesa tareas y el bot es un proceso independiente. Neon PostgreSQL en la rama `production` es la fuente única de persistencia del catálogo; Railway conserva únicamente los servicios de ejecución.
 
 Variables críticas por servicio:
 
 - API: `DATABASE_URL`, `CENTRAL_AUTH_SECRET`, credenciales del administrador, `CENTRAL_INGEST_API_KEY`, `PUBLIC_STORE_URL` y variables de integraciones que estén habilitadas.
 - Worker: `DATABASE_URL` y las variables de tareas/integraciones realmente activas.
-- Telegram: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CENTRAL_API_URL` y `CENTRAL_INGEST_API_KEY`.
+- Telegram: `DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CENTRAL_API_URL` y `CENTRAL_INGEST_API_KEY`.
 - Vercel: al ser estático y usar rewrite al backend, no necesita copiar secretos de PostgreSQL ni claves privadas del backend.
 
-Los valores secretos permanecen en las variables de entorno de Railway/Vercel. Nunca se suben al repositorio ni se imprimen en logs.
+Los valores secretos permanecen en las variables de entorno de Railway/Vercel. `DATABASE_URL` debe apuntar al endpoint directo de Neon (sin `-pooler`) y usar `sslmode=require`. Nunca se suben secretos al repositorio ni se imprimen en logs.
 
 ## Flujo de despliegue por push
 
