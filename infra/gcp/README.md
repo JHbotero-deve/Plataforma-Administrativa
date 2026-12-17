@@ -17,7 +17,13 @@ Copia el ejemplo y asigna el ID real del proyecto:
 
     cp infra/gcp/terraform.tfvars.example infra/gcp/terraform.tfvars
 
-Autentícate localmente con Google Cloud y provisiona la infraestructura:
+Antes de crear recursos, comprueba el estado de facturación del proyecto existente:
+
+    gcloud billing projects describe amplified-hull-517705-t5 --format="value(billingEnabled)"
+
+Si devuelve false, detente. No habilites facturación ni vincules una cuenta de pago sin autorización expresa. Antes de aplicar Terraform, revisa los precios vigentes de Cloud Run, Artifact Registry, Secret Manager y Cloud Scheduler y configura un presupuesto/alertas de facturación en Google Cloud.
+
+Autentícate localmente con Google Cloud y valida el plan:
 
     gcloud auth application-default login
     terraform -chdir=infra/gcp init
