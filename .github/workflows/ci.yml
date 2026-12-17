@@ -26,6 +26,12 @@ jobs:
         with:
           node-version: 20
 
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Validate Terraform formatting
+        run: terraform fmt -check -recursive infra/gcp
+
       - name: Validate frontend JavaScript
         shell: bash
         run: |
@@ -127,13 +133,19 @@ jobs:
           assert (frontend / "central.css").is_file(), "Shared admin stylesheet missing"
           assert (frontend / "admin-login.html").is_file(), "Admin login missing"
           rewrites = cfg.get("rewrites", [])
-          api_v1 = next((r for r in rewrites if r.get("source") == "/api/v1/:path*"), None)
-          assert api_v1 and api_v1["destination"].endswith("/api/v1/:path*"), "Versioned API proxy must not duplicate /v1"
+          proxy = frontend / "api" / "[...path].js"
+          assert proxy.is_file(), "Vercel Edge API proxy is missing"
+          proxy_code = proxy.read_text(encoding="utf-8")
+          assert "CENTRAL_API_URL" in proxy_code and '"/api/v1"' in proxy_code, "API proxy must target the configured Cloud Run origin"
+          assert not any("railway" in str(rule).lower() for rule in rewrites), "Legacy Railway API rewrite remains"
           assert any(r.get("source") == "/" and r.get("destination") == "/index.html" for r in rewrites), "Root must serve admin panel"
           assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store must remain on Central"
           html = (frontend / "admin-login.html").read_text(encoding="utf-8")
           assert 'fetch("/api/v1/auth/login"' in html, "Login must use same-origin versioned API"
-          print("Admin routes, login, CSS and API proxy validated")
+          for name in ("tienda.html", "admin-login.html", "index.html"):
+              source = (frontend / name).read_text(encoding="utf-8").lower()
+              assert "railway" not in source, f"Legacy Railway reference remains in {name}"
+          print("Admin routes, login, CSS, Cloud Run API proxy and legacy-host removal validated")
           PY
 
       - name: Validate admin login JavaScript
@@ -178,11 +190,14 @@ jobs:
         shell: bash
         run: |
           python -m compileall -q product-analyzer/app
+          node --input-type=module --check < 'product-analyzer/frontend/api/[...path].js'
 
       - name: Test product discovery and enrichment
         shell: bash
         run: |
           python -m pip install requests psycopg2-binary schedule fastapi==0.115.0 cryptography==46.0.3 httpx
+          PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_init_db.py'
+          PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_job_runner.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_product_sources.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_aliexpress_oauth.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_pricing.py'

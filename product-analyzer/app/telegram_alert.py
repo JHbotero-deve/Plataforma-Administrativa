@@ -9,6 +9,7 @@ import requests
 
 from analysis import score_product
 from db import get_connection, upsert_product
+from init_db import init_database
 from url_import import detect_platform, import_url
 from product_sources import ALLOWED_CATEGORIES, enrich_product, enrich_pending_products, _is_placeholder_title, _is_placeholder_image_url
 
@@ -33,8 +34,8 @@ def _token():
 def _allowed_chat(chat_id):
     configured = _env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")
     if not configured or configured in {"*", "auto", "0"}:
-        return True
-    return str(chat_id) == str(configured).strip() or str(chat_id) == "6008260829"
+        return False
+    return str(chat_id) == str(configured).strip()
 
 
 def _send(token, chat_id, text, reply_markup=None):
@@ -948,6 +949,10 @@ def _acquire_polling_lock():
 
 
 def run_bot():
+    polling_enabled = os.getenv("ENABLE_TELEGRAM_POLLING", "false").strip().lower() in ("true", "1", "yes")
+    if not polling_enabled:
+        print("[telegram-bot] long polling deshabilitado; usa el webhook de la API.")
+        return
     token = _token()
     if not token:
         print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_BOT_TOKEN.")
@@ -955,6 +960,14 @@ def run_bot():
     if not (_env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")):
         print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_CHAT_ID.")
         return
+
+    while True:
+        try:
+            init_database()
+            break
+        except Exception as exc:
+            print(f"[telegram-bot] base de datos no disponible; nuevo intento en 30 s: {type(exc).__name__}")
+            time.sleep(30)
 
     lock_conn = None
     while lock_conn is None:

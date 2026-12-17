@@ -35,39 +35,28 @@ La URL es la entrada principal y la página pública se consulta primero. El enr
 
 ## Despliegue frontend — Vercel
 
-- Proyecto: `central-7ykr`.
-- Repositorio: `JHbotero-deve/Plataforma-Administrativa`.
-- Rama de producción: `main`.
-- Root Directory del proyecto: `product-analyzer/frontend`.
-- Configuración de rutas y rewrites: `frontend/vercel.json`.
-- Proxy API: `https://gracious-renewal-production-76df.up.railway.app/api/v1/*`.
-- Rutas relevantes: `/`, `/tienda`, `/producto/:slug` y `/headphones/`.
+El proyecto central-7ykr sirve product-analyzer/frontend. El proxy Edge product-analyzer/frontend/api/[...path].js reenvía todas las rutas API a CENTRAL_API_URL. Esta variable debe contener el origen HTTPS del servicio central-api de Cloud Run, tanto en Preview como en Production.
 
-El HTML estático no necesita secretos de base de datos. Después de cada push verificar que el SHA del deployment coincida con `main` y que el dominio `central-7ykr.vercel.app` esté asignado al deployment nuevo, no a una versión anterior.
+## Despliegue backend — Google Cloud Run
 
-## Despliegue backend — Railway
+La API FastAPI se ejecuta como servicio stateless central-api. Se construye con product-analyzer/app/Dockerfile y conecta a Neon mediante DATABASE_URL directa, sin -pooler y con sslmode=require. Los secretos se suministran desde Secret Manager.
 
-Proyecto: `happy-recreation`, entorno `production`.
+El worker se ejecuta como Cloud Run Jobs mediante job_runner.py. Cloud Scheduler programa el pipeline cada 15 minutos y el envío de notificaciones cada minuto. Cada job usa un bloqueo advisory para evitar ejecuciones simultáneas. No se mantiene un worker permanente.
 
-| Servicio | Carpeta raíz | Build | Start | Health |
-|---|---|---|---|---|
-| `gracious-renewal` (API) | `/product-analyzer/app` | Dockerfile `Dockerfile` | Uvicorn, puerto `PORT` | `/api/v1/health` |
-| `central-worker` | `product-analyzer/app` | Railpack | `python -u main.py` | Proceso continuo |
-| `central-telegram` | `product-analyzer/app` | Railpack | `python -u -c "from telegram_alert import run_bot; run_bot()"` | Proceso continuo |
+Telegram recibe actualizaciones por el endpoint /api/v1/telegram/webhook. El workflow configura el webhook usando el token y el secreto almacenados en Secret Manager. El proceso de long polling queda deshabilitado por defecto.
 
-PostgreSQL es la base primaria. La API recibe tráfico desde Vercel; el worker procesa tareas del catálogo; Telegram funciona como interfaz de consulta y notificación, no como dependencia de la API.
-
-Variables de entorno críticas: `DATABASE_URL` en API y worker; `CENTRAL_AUTH_SECRET` y credenciales admin en API; `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CENTRAL_API_URL` y `CENTRAL_INGEST_API_KEY` en Telegram. Los secretos se configuran directamente en Railway.
+La infraestructura base se define en infra/gcp. Ejecuta Terraform una sola vez, carga las versiones de secretos y configura las variables del repositorio que requiere deploy-cloud-run.yml. El workflow despliega únicamente desde main. Los pasos completos están en infra/gcp/README.md.
 
 ## Validación de producción
 
-- GitHub `main`, Vercel y los servicios Railway deben apuntar al mismo SHA.
-- Vercel debe estar `READY`; los servicios de Railway deben estar `SUCCESS` y en estado `online`.
-- `GET /api/v1/health` debe devolver `status: ok` y `database: ok`.
-- `/tienda` y `/headphones/` deben responder HTTP 200.
-- Revisar cantidades de `/api/v1/products`, `/api/v1/publications` y `/api/v1/storefront/sections`.
-- Una tienda con cero publicaciones no muestra tarjetas; un catálogo con imagen nula no puede mostrar foto. No usar datos ficticios para ocultar esos vacíos.
-- Revisar logs de API, worker y Telegram después del despliegue.
+- GET /api/v1/health debe devolver status=ok y database=ok.
+- El frontend debe llamar a la API mediante CENTRAL_API_URL y no debe contener URLs de alojamiento antiguas.
+- El login administrativo debe funcionar desde el dominio de Vercel.
+- Telegram debe aceptar únicamente el chat configurado y procesar mensajes mediante webhook.
+- central-pipeline debe completar una ejecución programada cada 15 minutos.
+- central-notifications debe completar una ejecución programada cada minuto.
+- Revisar logs de Cloud Run, Cloud Run Jobs y Cloud Scheduler.
+- Las tablas operativas de Neon estaban vacías en la comprobación anterior; el despliegue no importa datos históricos.
 
 ## Desarrollo local
 

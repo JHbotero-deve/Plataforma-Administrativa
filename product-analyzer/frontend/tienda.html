@@ -1547,7 +1547,7 @@ function renderCart(){
 }
 async function load(){
   try{const response=await fetch(API+"/storefront/sections",{cache:"no-store"});if(response.ok){const data=await response.json();if(Array.isArray(data)&&data.length)sectionSettings=data}}catch(error){}
-  const endpoints=[API+"/publications?limit=5000","https://gracious-renewal-production-76df.up.railway.app/api/v1/publications?limit=5000"];
+  const endpoints=[API+"/publications?limit=5000"];
   for(const endpoint of endpoints)try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);
     const r=await fetch(endpoint,{cache:"no-store",signal:controller.signal});clearTimeout(timer);

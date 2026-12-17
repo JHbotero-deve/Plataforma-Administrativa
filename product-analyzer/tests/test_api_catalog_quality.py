@@ -138,11 +138,20 @@ class ApiCatalogQualityTests(unittest.TestCase):
 
 
 
-    def test_telegram_polling_is_opt_in_for_the_api_service(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(api._telegram_polling_enabled())
-        with patch.dict(os.environ, {"ENABLE_TELEGRAM_BOT": "true"}, clear=True):
-            self.assertTrue(api._telegram_polling_enabled())
+    def test_api_lifespan_does_not_start_persistent_background_tasks(self):
+        async def check_lifespan():
+            with (
+                patch.object(api, "init_database"),
+                patch.object(api, "ensure_draft_storage"),
+                patch.object(api, "ensure_storefront_section_storage"),
+                patch.object(api, "ensure_commerce_storage"),
+                patch.object(api.asyncio, "create_task") as create_task,
+            ):
+                lifespan = api.lifespan(api.app)
+                await lifespan.__aenter__()
+                await lifespan.__aexit__(None, None, None)
+                create_task.assert_not_called()
+        asyncio.run(check_lifespan())
 
     def test_telegram_webhook_requires_and_validates_secret(self):
         class FakeRequest:
@@ -158,18 +167,51 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 asyncio.run(api.telegram_webhook(FakeRequest("", {})))
             self.assertEqual(missing.exception.status_code, 503)
 
-        environment = {"TELEGRAM_WEBHOOK_SECRET": "verified-secret", "TELEGRAM_BOT_TOKEN": "token"}
+        environment = {"TELEGRAM_WEBHOOK_SECRET": "verified-secret", "TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "12345"}
         with patch.dict(os.environ, environment, clear=True):
             with self.assertRaises(api.HTTPException) as rejected:
                 asyncio.run(api.telegram_webhook(FakeRequest("wrong-secret", {})))
             self.assertEqual(rejected.exception.status_code, 403)
 
-            update = {"message": {"chat": {"id": 12345}, "text": "/buscar auriculares"}}
-            with patch.object(api, "_config_telegram", return_value=("token", "12345")), patch.object(api, "handle_telegram_update", return_value=True) as handler:
+            update = {"update_id": 1, "message": {"chat": {"id": 12345}, "text": "/buscar auriculares"}}
+            with (
+                patch.object(api, "_config_telegram", return_value=("token", "12345")),
+                patch.object(api, "_claim_telegram_update", return_value=True) as claim,
+                patch.object(api, "_finish_telegram_update") as finish,
+                patch.object(api, "handle_telegram_update", return_value=True) as handler,
+            ):
                 result = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
 
             self.assertEqual(result, {"status": "ok"})
+            claim.assert_called_once_with(1)
             handler.assert_called_once_with("token", "12345", "/buscar auriculares")
+            finish.assert_called_once_with(1)
+
+            with (
+                patch.object(api, "_config_telegram", return_value=("token", "12345")),
+                patch.object(api, "_claim_telegram_update", return_value=True),
+                patch.object(api, "_finish_telegram_update") as failed_finish,
+                patch.object(api, "handle_telegram_update", return_value=False),
+            ):
+                with self.assertRaises(api.HTTPException) as failed:
+                    asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+            self.assertEqual(failed.exception.status_code, 500)
+            failed_finish.assert_called_once_with(1, "RuntimeError")
+
+            with (
+                patch.object(api, "_config_telegram", return_value=("token", "12345")),
+                patch.object(api, "_claim_telegram_update", return_value=False) as duplicate_claim,
+                patch.object(api, "handle_telegram_update") as duplicate_handler,
+            ):
+                duplicate = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+            self.assertEqual(duplicate, {"status": "duplicate"})
+            duplicate_claim.assert_called_once_with(1)
+            duplicate_handler.assert_not_called()
+
+            with patch.object(api, "_allowed_chat", return_value=False), patch.object(api, "handle_telegram_update") as blocked_handler:
+                blocked = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+            self.assertEqual(blocked, {"status": "ignored"})
+            blocked_handler.assert_not_called()
 
     def test_pipeline_cron_requires_bearer_secret(self):
         class FakeRequest:

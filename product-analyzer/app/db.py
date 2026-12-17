@@ -15,7 +15,7 @@ from psycopg2.extras import Json, RealDictCursor
 def _database_url() -> str:
     db_url = (os.getenv("DATABASE_URL") or "").strip()
     if not db_url:
-        raise RuntimeError("DATABASE_URL es obligatoria; Central usa PostgreSQL de Railway como unica base de datos.")
+        raise RuntimeError("DATABASE_URL es obligatoria; Central usa PostgreSQL de Neon.")
 
     for prefix in ("postgresql+psycopg://", "postgres+psycopg://"):
         if db_url.startswith(prefix):
@@ -24,9 +24,9 @@ def _database_url() -> str:
 
     parsed = urlsplit(db_url)
     if not parsed.scheme.startswith("postgres") or not parsed.hostname:
-        raise RuntimeError("DATABASE_URL no es una URL PostgreSQL válida. Configura Railway con la referencia ${{Postgres.DATABASE_URL}}.")
+        raise RuntimeError("DATABASE_URL no es una URL PostgreSQL válida. Configura DATABASE_URL con la cadena directa de Neon y sslmode=require.")
     if parsed.hostname.lower() in {"un_host_publico", "localhost_placeholder"} or ":puerto" in db_url:
-        raise RuntimeError("DATABASE_URL contiene un host/puerto de ejemplo. Configura la referencia ${{Postgres.DATABASE_URL}} en Railway.")
+        raise RuntimeError("DATABASE_URL contiene un host/puerto de ejemplo. Configura DATABASE_URL con la cadena directa de Neon y sslmode=require.")
     return db_url
 
 

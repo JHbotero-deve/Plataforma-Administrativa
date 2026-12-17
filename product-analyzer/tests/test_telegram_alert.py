@@ -15,6 +15,22 @@ import url_import
 
 
 class TelegramPollingLockTests(unittest.TestCase):
+    def test_chat_allowlist_requires_one_explicit_chat(self):
+        with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "12345"}, clear=True):
+            self.assertTrue(telegram_alert._allowed_chat("12345"))
+            self.assertFalse(telegram_alert._allowed_chat("99999"))
+        with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "*"}, clear=True):
+            self.assertFalse(telegram_alert._allowed_chat("12345"))
+
+    def test_run_bot_does_not_clear_webhook_when_polling_is_disabled(self):
+        with (
+            patch.dict("os.environ", {"ENABLE_TELEGRAM_POLLING": "false"}, clear=True),
+            patch.object(telegram_alert, "_clear_webhook") as clear_webhook,
+            patch("builtins.print"),
+        ):
+            telegram_alert.run_bot()
+        clear_webhook.assert_not_called()
+
     def test_busy_lock_logs_owner_metadata_without_exposing_queries(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value

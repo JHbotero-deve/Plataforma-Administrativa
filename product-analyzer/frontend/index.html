@@ -1917,7 +1917,7 @@
           updateOfflineStatus();
         }
       }
-      const requireSession = error => { if (error?.status === 401) { clearOfflineAdminCache(); $("publicationMessage").innerHTML = 'Sesión administrativa requerida. <a href="/admin-login.html">Inicia sesión con tu contraseña</a>; no necesitas la clave interna de Railway.'; return true } return false };
+      const requireSession = error => { if (error?.status === 401) { clearOfflineAdminCache(); $("publicationMessage").innerHTML = 'Sesión administrativa requerida. <a href="/admin-login.html">Inicia sesión con tu contraseña</a>; no necesitas claves técnicas ni tokens de infraestructura.'; return true } return false };
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const money = (v, c) => { if (v == null || Number.isNaN(Number(v))) return "—"; const n = Number(v); const cur = String(c || "COP").toUpperCase(); if (cur === "USD" || cur === "US$" || cur === "$") { const cop = n * 3329.61; return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(cop) + " COP"; } try { return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n) + " COP" } catch { return n.toLocaleString("es-CO") + " COP" } };
       const date = v => v ? new Date(v).toLocaleString("es-CO") : "—";
