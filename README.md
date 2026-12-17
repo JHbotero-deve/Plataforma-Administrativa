@@ -49,7 +49,7 @@ Central utiliza únicamente dos plataformas de infraestructura:
 
 El proyecto `central-7ykr` despliega el frontend estático y la API FastAPI en el mismo dominio mediante Vercel Services. El archivo raíz `vercel.json` enruta `/api/*` al backend y el resto de rutas al frontend. No se utiliza un proxy hacia un servidor externo ni la variable `CENTRAL_API_URL` para conectar el frontend con la API.
 
-Vercel Daemons ejecuta un único worker Python desde el Dockerfile existente. El worker recupera tareas y estados desde Neon, ejecuta el pipeline cada 15 minutos y procesa notificaciones pendientes cada minuto. Usa bloqueos advisory de PostgreSQL para evitar ejecuciones duplicadas y reintenta la conexión a Neon al iniciar.
+Vercel Daemons ejecuta un único worker Python desde el Dockerfile existente. El worker recupera tareas y estados desde Neon. Ejecuta el pipeline cada 15 minutos y procesa notificaciones pendientes cada minuto en hilos independientes, de modo que un análisis largo no retrase los avisos. Usa bloqueos advisory de PostgreSQL para evitar ejecuciones duplicadas y reintenta la conexión a Neon al iniciar.
 
 ### Neon
 
