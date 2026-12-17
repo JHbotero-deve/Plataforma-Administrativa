@@ -26,12 +26,6 @@ jobs:
         with:
           node-version: 20
 
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
-
-      - name: Validate Terraform formatting
-        run: terraform fmt -check -recursive infra/gcp
-
       - name: Validate frontend JavaScript
         shell: bash
         run: |
@@ -119,33 +113,37 @@ jobs:
             exit 1
           fi
 
-      - name: Validate admin routes and API proxy
+      - name: Validate Vercel Services and Daemon routing
         shell: bash
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
-          cfg_path = Path("product-analyzer/frontend/vercel.json")
-          assert cfg_path.exists(), "vercel.json configuration file missing"
-          cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-          frontend = Path("product-analyzer/frontend")
-          assert (frontend / "index.html").is_file(), "Admin panel missing"
-          assert (frontend / "central.css").is_file(), "Shared admin stylesheet missing"
-          assert (frontend / "admin-login.html").is_file(), "Admin login missing"
+          cfg = json.loads(Path("vercel.json").read_text(encoding="utf-8"))
+          services = cfg.get("services", {})
+          assert services.get("frontend", {}).get("root") == "product-analyzer/frontend/", "Frontend service root is incorrect"
+          backend = services.get("backend", {})
+          assert backend.get("root") == "product-analyzer/app/", "FastAPI service root is incorrect"
+          assert backend.get("framework") == "fastapi" and backend.get("entrypoint") == "api:app", "FastAPI service entrypoint is incorrect"
+          daemon = cfg.get("daemons", {}).get("central-worker", {})
+          assert daemon.get("root") == "product-analyzer/app/", "Worker daemon root is incorrect"
+          assert daemon.get("entrypoint") == "Dockerfile", "Worker daemon must use the backend image"
+          assert daemon.get("command") == ["python", "-u", "vercel_worker.py"], "Worker daemon command is incorrect"
+          assert daemon.get("instances", {}).get("iad1") == 1, "Exactly one worker instance must be configured"
           rewrites = cfg.get("rewrites", [])
-          proxy = frontend / "api" / "[...path].js"
-          assert proxy.is_file(), "Vercel Edge API proxy is missing"
-          proxy_code = proxy.read_text(encoding="utf-8")
-          assert "CENTRAL_API_URL" in proxy_code and '"/api/v1"' in proxy_code, "API proxy must target the configured Cloud Run origin"
-          assert not any("railway" in str(rule).lower() for rule in rewrites), "Legacy Railway API rewrite remains"
-          assert any(r.get("source") == "/" and r.get("destination") == "/index.html" for r in rewrites), "Root must serve admin panel"
-          assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store must remain on Central"
-          html = (frontend / "admin-login.html").read_text(encoding="utf-8")
-          assert 'fetch("/api/v1/auth/login"' in html, "Login must use same-origin versioned API"
-          for name in ("tienda.html", "admin-login.html", "index.html"):
-              source = (frontend / name).read_text(encoding="utf-8").lower()
-              assert "railway" not in source, f"Legacy Railway reference remains in {name}"
-          print("Admin routes, login, CSS, Cloud Run API proxy and legacy-host removal validated")
+          assert any(r.get("source") == "/api/(.*)" and r.get("destination", {}).get("service") == "backend" for r in rewrites), "API requests must route to FastAPI"
+          assert any(r.get("source") == "/(.*)" and r.get("destination", {}).get("service") == "frontend" for r in rewrites), "Frontend catch-all route is missing"
+          assert any(r.get("source") == "/admin" and r.get("destination", {}).get("path") == "/index.html" for r in rewrites), "Admin route must serve index.html"
+          assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store route is missing"
+          frontend = Path("product-analyzer/frontend")
+          for name in ("index.html", "central.css", "admin-login.html", "tienda.html"):
+              assert (frontend / name).is_file(), f"Frontend asset missing: {name}"
+              assert "railway" not in (frontend / name).read_text(encoding="utf-8").lower(), f"Legacy Railway reference remains in {name}"
+          assert not (frontend / "api" / "[...path].js").exists(), "External API proxy must be removed"
+          assert not (frontend / "vercel.json").exists(), "Vercel config must live at repository root"
+          assert not Path(".github/workflows/deploy-cloud-run.yml").exists(), "Cloud Run deployment workflow must be removed"
+          assert not Path("infra/gcp").exists(), "Google Cloud infrastructure must be removed"
+          print("Vercel frontend, FastAPI service, daemon worker and legacy infrastructure removal validated")
           PY
 
       - name: Validate admin login JavaScript
@@ -190,7 +188,6 @@ jobs:
         shell: bash
         run: |
           python -m compileall -q product-analyzer/app
-          node --input-type=module --check < 'product-analyzer/frontend/api/[...path].js'
 
       - name: Test product discovery and enrichment
         shell: bash
@@ -198,6 +195,7 @@ jobs:
           python -m pip install requests psycopg2-binary schedule fastapi==0.115.0 cryptography==46.0.3 httpx
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_init_db.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_job_runner.py'
+          PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_vercel_worker.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_product_sources.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_aliexpress_oauth.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_pricing.py'

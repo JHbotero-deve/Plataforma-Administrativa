@@ -1,7 +1,6 @@
 import os
 import time
 
-import schedule
 
 from analysis import score_product
 from db import get_connection
@@ -9,7 +8,6 @@ from init_db import init_database
 from notifications import send_telegram_alert
 from pricing import publish_catalog_product
 from product_sources import enrich_pending_products
-from seed_catalog import seed_catalog
 from tiktok_creator import creator_configured, sync_showcase
 
 SCORE_THRESHOLD = float(os.getenv("SCORE_THRESHOLD", "50"))
@@ -239,38 +237,3 @@ def _broadcast_top_harvested_deals(limit: int = 5):
         print(f"[telegram-autopost] ofertas nuevas (>=40% OFF) publicadas en Telegram: {sent}")
     finally:
         conn.close()
-
-
-def _run_pipeline_safely():
-    try:
-        run_pipeline()
-    except Exception as exc:
-        print(f"[worker] ciclo fallido; el servicio permanece activo: {type(exc).__name__}: {str(exc)[:180]}")
-
-
-def run_worker():
-    print("Esperando a que la base de datos esté lista...")
-    while True:
-        try:
-            init_database()
-            break
-        except Exception as exc:
-            print(f"[worker] base de datos no disponible; nuevo intento en 30 s: {type(exc).__name__}")
-            time.sleep(30)
-    try:
-        seeded = seed_catalog()
-        print(
-            f"== Catálogo inicial: Amazon {seeded['amazon']} | "
-            f"AliExpress por URL {seeded['aliexpress']} | Propios {seeded['personal']} =="
-        )
-    except Exception as exc:
-        print(f"[worker] no se pudo precargar el catálogo; continúa el procesamiento: {type(exc).__name__}")
-    _run_pipeline_safely()
-    schedule.every(15).minutes.do(_run_pipeline_safely)
-    while True:
-        schedule.run_pending()
-        time.sleep(10)
-
-
-if __name__ == "__main__":
-    run_worker()

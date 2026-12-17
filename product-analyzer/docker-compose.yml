@@ -9,7 +9,7 @@ services:
       PYTHONUNBUFFERED: "1"
     volumes:
       - ./app:/app
-    command: ["python", "main.py"]
+    command: ["python", "-u", "vercel_worker.py"]
 
   api:
     build: ./app

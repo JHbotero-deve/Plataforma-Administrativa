@@ -33,29 +33,26 @@ Los campos que no se recibieron se mantienen vacíos. Un registro URL-only puede
 
 La URL es la entrada principal y la página pública se consulta primero. El enriquecedor extrae metadatos HTML/Open Graph/JSON-LD y resuelve enlaces cortos validando cada redirección. Si faltan campos esenciales, puede usar como respaldo una API oficial de detalle del mismo producto cuando exista una integración implementada y esté configurada; actualmente existe ese respaldo para AliExpress. La API es opcional: no se exige para importar, no sustituye la URL y su ausencia o fallo no detiene el proceso. Si ninguna fuente entrega los datos requeridos, el producto queda parcial y se informan los campos faltantes. No se evaden login, CAPTCHA ni controles de acceso.
 
-## Despliegue frontend — Vercel
+## Despliegue — Vercel + Neon
 
-El proyecto central-7ykr sirve product-analyzer/frontend. El proxy Edge product-analyzer/frontend/api/[...path].js reenvía todas las rutas API a CENTRAL_API_URL. Esta variable debe contener el origen HTTPS del servicio central-api de Cloud Run, tanto en Preview como en Production.
+El proyecto Vercel `central-7ykr` se configura con raíz en el repositorio y framework Services. El archivo raíz `vercel.json` define dos servicios: frontend estático desde `frontend/` y API FastAPI desde `app/`. Las rutas `/api/*` llegan directamente a FastAPI en el mismo dominio; no hay proxy externo ni URL de backend independiente.
 
-## Despliegue backend — Google Cloud Run
+El mismo archivo declara el Daemon `central-worker`, construido con `app/Dockerfile` y ejecutado con `python -u vercel_worker.py`. Mantiene una instancia en `iad1`, reintenta la conexión a Neon y recupera el procesamiento tras reinicios. El pipeline corre cada 15 minutos y las notificaciones pendientes cada minuto. Los trabajos usan bloqueos advisory en PostgreSQL para evitar ejecuciones simultáneas.
 
-La API FastAPI se ejecuta como servicio stateless central-api. Se construye con product-analyzer/app/Dockerfile y conecta a Neon mediante DATABASE_URL directa, sin -pooler y con sslmode=require. Los secretos se suministran desde Secret Manager.
+Neon es la única base de datos. La API usa `DATABASE_URL` para consultas y el worker/migraciones prefieren `DATABASE_URL_UNPOOLED` para conexiones directas con TLS. Los secretos de administración, autenticación, Telegram, Wompi, correo, Amazon, AliExpress y TikTok se configuran en Vercel según las integraciones habilitadas; no se guardan en el repositorio.
 
-El worker se ejecuta como Cloud Run Jobs mediante job_runner.py. Cloud Scheduler programa el pipeline cada 15 minutos y el envío de notificaciones cada minuto. Cada job usa un bloqueo advisory para evitar ejecuciones simultáneas. No se mantiene un worker permanente.
+Telegram utiliza el webhook `/api/v1/telegram/webhook` del backend FastAPI. El endpoint valida el secreto de Telegram, restringe el chat autorizado y registra idempotencia en Neon. No se ejecuta long polling.
 
-Telegram recibe actualizaciones por el endpoint /api/v1/telegram/webhook. El workflow configura el webhook usando el token y el secreto almacenados en Secret Manager. El proceso de long polling queda deshabilitado por defecto.
+Vercel Services y Daemons son funciones beta de Vercel; Daemons puede generar consumo por CPU y memoria. El proyecto conectado está actualmente en Hobby, que solo permite uso personal/no comercial. Para producción comercial debe revisarse el cambio a Pro y el presupuesto antes de habilitar el Daemon. No se cambia el plan ni se inicia gasto automáticamente.
 
-La infraestructura base se define en infra/gcp. Ejecuta Terraform una sola vez, carga las versiones de secretos y configura las variables del repositorio que requiere deploy-cloud-run.yml. El workflow despliega únicamente desde main. Los pasos completos están en infra/gcp/README.md.
+## Validación
 
-## Validación de producción
-
-- GET /api/v1/health debe devolver status=ok y database=ok.
-- El frontend debe llamar a la API mediante CENTRAL_API_URL y no debe contener URLs de alojamiento antiguas.
+- `GET /api/v1/health` debe devolver `status=ok` y `database=ok`.
+- El frontend debe resolver `/api/v1/*` mediante el servicio FastAPI del mismo proyecto Vercel.
 - El login administrativo debe funcionar desde el dominio de Vercel.
 - Telegram debe aceptar únicamente el chat configurado y procesar mensajes mediante webhook.
-- central-pipeline debe completar una ejecución programada cada 15 minutos.
-- central-notifications debe completar una ejecución programada cada minuto.
-- Revisar logs de Cloud Run, Cloud Run Jobs y Cloud Scheduler.
+- El Daemon debe ejecutar el pipeline cada 15 minutos y las notificaciones cada minuto.
+- El worker debe recuperarse tras reinicios sin duplicar ejecuciones gracias a los bloqueos advisory.
 - Las tablas operativas de Neon estaban vacías en la comprobación anterior; el despliegue no importa datos históricos.
 
 ## Desarrollo local

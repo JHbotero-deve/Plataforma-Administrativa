@@ -15,13 +15,15 @@
 ## Infraestructura
 
 - GitHub: `JHbotero-deve/Plataforma-Administrativa`, rama `main`.
-- Frontend estático: Vercel, proyecto `central-7ykr`, raíz `product-analyzer/frontend`.
-- API: Google Cloud Run, servicio `central-api`, imagen construida desde `product-analyzer/app/Dockerfile`.
-- Worker de catálogo: Google Cloud Run Job `central-pipeline`, programado cada 15 minutos por Cloud Scheduler.
-- Notificaciones: Google Cloud Run Job `central-notifications`, programado cada minuto por Cloud Scheduler.
-- Bot: Telegram webhook HTTPS hacia `/api/v1/telegram/webhook` en Cloud Run; no usa long polling.
-- Persistencia: Neon PostgreSQL, rama `production`, endpoint directo con TLS.
-- Secretos: Google Secret Manager. El frontend consume la API por el proxy Edge de Vercel usando `CENTRAL_API_URL`.
+- Frontend y API: Vercel, proyecto `central-7ykr`, configurado como Vercel Services.
+- Backend: FastAPI en el servicio Vercel `backend`, desde `product-analyzer/app`.
+- Worker: Vercel Daemon `central-worker`, construido con `product-analyzer/app/Dockerfile`.
+- Programación: el worker ejecuta el pipeline cada 15 minutos y las notificaciones cada minuto.
+- Bot: Telegram webhook HTTPS hacia `/api/v1/telegram/webhook` en el dominio de Vercel.
+- Persistencia: Neon PostgreSQL, rama `production`, endpoint pooled para consultas y endpoint directo sin `-pooler` para migraciones y bloqueos, ambos con TLS.
+- Secretos: variables de entorno cifradas de Vercel; no se utiliza Secret Manager ni otro proveedor de infraestructura.
+
+El archivo raíz `vercel.json` contiene las rutas de los servicios y la configuración del Daemon. Vercel debe tener como raíz el repositorio completo y framework Services. La API y el frontend comparten dominio, por lo que el navegador consume `/api/v1/*` sin proxy ni `CENTRAL_API_URL`.
 
 ## Flujo de catálogo esperado
 
@@ -53,14 +55,14 @@ Datos mínimos para mostrar una tarjeta: título real, precio positivo, imagen H
 3. Consultar `/api/v1/publications?limit=5000`. Este endpoint entrega tarjetas publicadas; no es el contador del catálogo.
 4. Si hay productos pero no publicaciones, revisar `source_metadata.missing_fields`, `enrichment_status`, imagen, precio, título y URL. Revisar los logs del worker.
 5. Si publicaciones devuelve productos pero la tienda está vacía, revisar en el navegador Network/Console, la ruta `/api/v1/publications`, el deployment de Vercel y el caché del navegador. Confirmar que `image_url` y `image_gallery` contienen URLs HTTPS accesibles y que la interfaz no esté descartando dominios de CDN de marketplace. Las imágenes remotas se cargan directamente en el navegador desde URLs HTTPS; Central no expone un proxy de servidor que reciba URLs arbitrarias. Si una imagen no carga, revisar Network/Console, la URL, la respuesta del CDN y sus reglas de hotlink. Los modelos 3D externos requieren que su servidor permita CORS; si no lo permite, alojar el archivo en almacenamiento propio.
-6. Si el health falla, revisar primero logs de Cloud Run `central-api` y conexión a Neon. No cambiar variables secretas sin evidencia.
-7. Si el worker no enriquece, revisar ejecuciones y logs de Cloud Run Job `central-pipeline` y confirmar que el deployment contiene la versión actual de `product_sources.py` y `main.py`. Distinguir si falló la lectura de URL, el respaldo opcional de API o la validación de campos; un fallo de API no debe impedir procesar la URL.
+6. Si el health falla, revisar primero los logs del servicio FastAPI en Vercel y la conexión a Neon. No cambiar variables secretas sin evidencia.
+7. Si el worker no enriquece, revisar el estado y los logs del Daemon `central-worker` y confirmar que el deployment contiene la versión actual de `product_sources.py` y `main.py`. Distinguir si falló la lectura de URL, el respaldo opcional de API o la validación de campos; un fallo de API no debe impedir procesar la URL.
 8. Si un enlace corto no se resuelve, revisar el destino de cada redirección y el estado parcial. No desactivar la lista de dominios permitidos ni permitir hosts arbitrarios.
 9. En Telegram, `/estado` distingue total registrado, activos, inactivos, vencidos y registros con URL. `/buscar término` necesita un término; `/buscar` sin argumento solo devuelve el uso. `/modelar` primero informa que inició, revalida hasta 20 URLs pendientes y luego reporta los productos puntuados y los errores.
 
 ## Comprobaciones antes de publicar un cambio
 
-- Comparar el SHA de GitHub `main` con el SHA de Vercel, Cloud Run API y Cloud Run Jobs.
+- Comparar el SHA de GitHub `main` con el deployment de Vercel y el Daemon.
 - Ejecutar Central CI y CodeQL; no aceptar fallos ni checks omitidos.
 - Probar URLs cortas y largas de ambos marketplaces con respuestas HTTP/JSON-LD simuladas.
 - Probar redirecciones fuera de dominios permitidos, ciclos, login, HTML sin metadatos y respuestas de error.
@@ -68,7 +70,7 @@ Datos mínimos para mostrar una tarjeta: título real, precio positivo, imagen H
 - Probar el respaldo de detalle de AliExpress con respuesta válida, respuesta incompleta y error de credenciales.
 - Probar que los campos aportados manualmente no sean sobrescritos por metadatos de menor calidad.
 - Confirmar que una ficha sin precio o imagen no se publique y que una ficha válida sin descuento sí pueda aparecer al precio de origen.
-- Verificar en producción health, catálogo, publicaciones, tienda y showcase 3D.
+- Verificar en producción health, catálogo, publicaciones, tienda, showcase 3D y el ciclo de ejecución del Daemon.
 
 ## Límites de seguridad
 
