@@ -337,7 +337,9 @@ async def telegram_webhook(request: Request):
         return {"status": "duplicate"}
 
     try:
-        await asyncio.to_thread(handle_telegram_update, token, str(chat_id), text)
+        handled = await asyncio.to_thread(handle_telegram_update, token, str(chat_id), text)
+        if handled is False:
+            raise RuntimeError("El controlador de Telegram no pudo completar la actualización")
     except Exception as exc:
         await asyncio.to_thread(_finish_telegram_update, update_id, type(exc).__name__)
         raise HTTPException(status_code=500, detail="No se pudo procesar la actualización de Telegram")
