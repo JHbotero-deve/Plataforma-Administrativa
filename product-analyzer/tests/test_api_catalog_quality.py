@@ -164,12 +164,29 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 asyncio.run(api.telegram_webhook(FakeRequest("wrong-secret", {})))
             self.assertEqual(rejected.exception.status_code, 403)
 
-            update = {"message": {"chat": {"id": 12345}, "text": "/buscar auriculares"}}
-            with patch.object(api, "_config_telegram", return_value=("token", "12345")), patch.object(api, "handle_telegram_update", return_value=True) as handler:
+            update = {"update_id": 1, "message": {"chat": {"id": 12345}, "text": "/buscar auriculares"}}
+            with (
+                patch.object(api, "_config_telegram", return_value=("token", "12345")),
+                patch.object(api, "_claim_telegram_update", return_value=True) as claim,
+                patch.object(api, "_finish_telegram_update") as finish,
+                patch.object(api, "handle_telegram_update", return_value=True) as handler,
+            ):
                 result = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
 
             self.assertEqual(result, {"status": "ok"})
+            claim.assert_called_once_with(1)
             handler.assert_called_once_with("token", "12345", "/buscar auriculares")
+            finish.assert_called_once_with(1)
+
+            with (
+                patch.object(api, "_config_telegram", return_value=("token", "12345")),
+                patch.object(api, "_claim_telegram_update", return_value=False) as duplicate_claim,
+                patch.object(api, "handle_telegram_update") as duplicate_handler,
+            ):
+                duplicate = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+            self.assertEqual(duplicate, {"status": "duplicate"})
+            duplicate_claim.assert_called_once_with(1)
+            duplicate_handler.assert_not_called()
 
             with patch.object(api, "_allowed_chat", return_value=False), patch.object(api, "handle_telegram_update") as blocked_handler:
                 blocked = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
