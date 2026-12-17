@@ -53,7 +53,7 @@ Vercel Daemons ejecuta un único worker Python desde el Dockerfile existente. El
 
 ### Neon
 
-Neon es la única base de datos de la aplicación. La API y el worker utilizan `DATABASE_URL` con TLS. La configuración de producción debe apuntar al proyecto Central ya existente; no se crea otra base de datos ni se ejecutan migraciones en producción durante el despliegue del código.
+Neon es la única base de datos de la aplicación. La API utiliza `DATABASE_URL` con TLS; migraciones y bloqueos advisory usan `DATABASE_URL_UNPOOLED` para mantener conexiones directas a Neon. La configuración de producción debe apuntar al proyecto Central ya existente; no se crea otra base de datos ni se ejecutan migraciones en producción durante el despliegue del código.
 
 ### Telegram e integraciones
 
