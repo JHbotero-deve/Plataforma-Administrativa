@@ -20,7 +20,7 @@
 - Worker: Vercel Daemon `central-worker`, construido con `product-analyzer/app/Dockerfile`.
 - Programación: el worker ejecuta el pipeline cada 15 minutos y las notificaciones cada minuto.
 - Bot: Telegram webhook HTTPS hacia `/api/v1/telegram/webhook` en el dominio de Vercel.
-- Persistencia: Neon PostgreSQL, rama `production`, endpoint directo con TLS.
+- Persistencia: Neon PostgreSQL, rama `production`, endpoint pooled para consultas y endpoint directo sin `-pooler` para migraciones y bloqueos, ambos con TLS.
 - Secretos: variables de entorno cifradas de Vercel; no se utiliza Secret Manager ni otro proveedor de infraestructura.
 
 El archivo raíz `vercel.json` contiene las rutas de los servicios y la configuración del Daemon. Vercel debe tener como raíz el repositorio completo y framework Services. La API y el frontend comparten dominio, por lo que el navegador consume `/api/v1/*` sin proxy ni `CENTRAL_API_URL`.
