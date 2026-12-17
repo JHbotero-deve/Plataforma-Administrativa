@@ -55,9 +55,9 @@ Proyecto: `happy-recreation`, entorno `production`.
 | `central-worker` | `product-analyzer/app` | Railpack | `python -u main.py` | Proceso continuo |
 | `central-telegram` | `product-analyzer/app` | Railpack | `python -u -c "from telegram_alert import run_bot; run_bot()"` | Proceso continuo |
 
-PostgreSQL es la base primaria. La API recibe tráfico desde Vercel; el worker procesa tareas del catálogo; Telegram funciona como interfaz de consulta y notificación, no como dependencia de la API.
+Neon PostgreSQL es la base primaria de producción (proyecto `Central`, rama `production`). Railway conserva únicamente los procesos de ejecución: API, worker y Telegram. Los tres servicios usan la misma `DATABASE_URL` de Neon; no deben conservar referencias `${{Postgres.DATABASE_URL}}` de Railway. La API recibe tráfico desde Vercel; el worker procesa tareas del catálogo; Telegram funciona como interfaz de consulta y notificación, no como dependencia de la API.
 
-Variables de entorno críticas: `DATABASE_URL` en API y worker; `CENTRAL_AUTH_SECRET` y credenciales admin en API; `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CENTRAL_API_URL` y `CENTRAL_INGEST_API_KEY` en Telegram. Los secretos se configuran directamente en Railway.
+Variables de entorno críticas: `DATABASE_URL` en API, worker y Telegram; `CENTRAL_AUTH_SECRET` y credenciales admin en API; `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CENTRAL_API_URL` y `CENTRAL_INGEST_API_KEY` en Telegram. Usa el endpoint directo de Neon (hostname sin `-pooler`) y `sslmode=require`, porque el worker ejecuta migraciones con bloqueo advisory de sesión. Los secretos se configuran directamente en Railway.
 
 ## Validación de producción
 
