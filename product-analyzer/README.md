@@ -37,7 +37,7 @@ La URL es la entrada principal y la página pública se consulta primero. El enr
 
 El proyecto Vercel `central-7ykr` se configura con raíz en el repositorio y framework Services. El archivo raíz `vercel.json` define dos servicios: frontend estático desde `frontend/` y API FastAPI desde `app/`. Las rutas `/api/*` llegan directamente a FastAPI en el mismo dominio; no hay proxy externo ni URL de backend independiente.
 
-El mismo archivo declara el Daemon `central-worker`, construido con `app/Dockerfile` y ejecutado con `python -u vercel_worker.py`. Mantiene una instancia en `iad1`, reintenta la conexión a Neon y recupera el procesamiento tras reinicios. El pipeline corre cada 15 minutos y las notificaciones pendientes cada minuto. Los trabajos usan bloqueos advisory en PostgreSQL para evitar ejecuciones simultáneas.
+El mismo archivo declara el Daemon `central-worker`, construido con `app/Dockerfile` y ejecutado con `python -u vercel_worker.py`. Mantiene una instancia en `iad1`, reintenta la conexión a Neon y recupera el procesamiento tras reinicios. El pipeline corre cada 15 minutos y las notificaciones pendientes cada minuto en hilos independientes. Los trabajos usan bloqueos advisory en PostgreSQL para evitar ejecuciones duplicadas.
 
 Neon es la única base de datos. La API usa `DATABASE_URL` para consultas y el worker/migraciones prefieren `DATABASE_URL_UNPOOLED` para conexiones directas con TLS. Los secretos de administración, autenticación, Telegram, Wompi, correo, Amazon, AliExpress y TikTok se configuran en Vercel según las integraciones habilitadas; no se guardan en el repositorio.
 
