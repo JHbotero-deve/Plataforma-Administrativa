@@ -11,7 +11,7 @@ MIGRATION_LOCK_KEY = 20261216
 
 
 def _postgres_dsn() -> str:
-    db_url = (os.getenv("DATABASE_URL") or "").strip()
+    db_url = (os.getenv("DATABASE_URL_UNPOOLED") or os.getenv("DATABASE_URL") or "").strip()
     if not db_url:
         raise RuntimeError("DATABASE_URL es obligatoria; configura la conexión directa de Neon.")
 
