@@ -158,7 +158,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 asyncio.run(api.telegram_webhook(FakeRequest("", {})))
             self.assertEqual(missing.exception.status_code, 503)
 
-        environment = {"TELEGRAM_WEBHOOK_SECRET": "verified-secret", "TELEGRAM_BOT_TOKEN": "token"}
+        environment = {"TELEGRAM_WEBHOOK_SECRET": "verified-secret", "TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "12345"}
         with patch.dict(os.environ, environment, clear=True):
             with self.assertRaises(api.HTTPException) as rejected:
                 asyncio.run(api.telegram_webhook(FakeRequest("wrong-secret", {})))
@@ -170,6 +170,11 @@ class ApiCatalogQualityTests(unittest.TestCase):
 
             self.assertEqual(result, {"status": "ok"})
             handler.assert_called_once_with("token", "12345", "/buscar auriculares")
+
+            with patch.object(api, "_allowed_chat", return_value=False), patch.object(api, "handle_telegram_update") as blocked_handler:
+                blocked = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+            self.assertEqual(blocked, {"status": "ignored"})
+            blocked_handler.assert_not_called()
 
     def test_pipeline_cron_requires_bearer_secret(self):
         class FakeRequest:
