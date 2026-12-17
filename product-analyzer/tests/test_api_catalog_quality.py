@@ -138,11 +138,20 @@ class ApiCatalogQualityTests(unittest.TestCase):
 
 
 
-    def test_telegram_polling_is_opt_in_for_the_api_service(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(api._telegram_polling_enabled())
-        with patch.dict(os.environ, {"ENABLE_TELEGRAM_BOT": "true"}, clear=True):
-            self.assertTrue(api._telegram_polling_enabled())
+    def test_api_lifespan_does_not_start_persistent_background_tasks(self):
+        async def check_lifespan():
+            with (
+                patch.object(api, "init_database"),
+                patch.object(api, "ensure_draft_storage"),
+                patch.object(api, "ensure_storefront_section_storage"),
+                patch.object(api, "ensure_commerce_storage"),
+                patch.object(api.asyncio, "create_task") as create_task,
+            ):
+                lifespan = api.lifespan(api.app)
+                await lifespan.__aenter__()
+                await lifespan.__aexit__(None, None, None)
+                create_task.assert_not_called()
+        asyncio.run(check_lifespan())
 
     def test_telegram_webhook_requires_and_validates_secret(self):
         class FakeRequest:
