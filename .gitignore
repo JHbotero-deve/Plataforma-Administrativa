@@ -39,3 +39,9 @@ out/
 .vercel/
 .vercel
 .env*
+
+# Terraform state and local configuration
+**/.terraform/
+*.tfstate
+*.tfstate.*
+infra/gcp/terraform.tfvars
