@@ -9,6 +9,7 @@ import requests
 
 from analysis import score_product
 from db import get_connection, upsert_product
+from init_db import init_database
 from url_import import detect_platform, import_url
 from product_sources import ALLOWED_CATEGORIES, enrich_product, enrich_pending_products, _is_placeholder_title, _is_placeholder_image_url
 
@@ -955,6 +956,14 @@ def run_bot():
     if not (_env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")):
         print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_CHAT_ID.")
         return
+
+    while True:
+        try:
+            init_database()
+            break
+        except Exception as exc:
+            print(f"[telegram-bot] base de datos no disponible; nuevo intento en 30 s: {type(exc).__name__}")
+            time.sleep(30)
 
     lock_conn = None
     while lock_conn is None:
