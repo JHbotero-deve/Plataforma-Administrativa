@@ -28,7 +28,7 @@ def run_job(name: str) -> bool:
             result = process_pending_notifications(limit=100)
             print(
                 "[job:notifications] "
-                f"sent={result.get('sent', 0)} failed={result.get('failed', 0)}"
+                f"sent={result.get('delivered', 0)} failed={result.get('failed', 0)}"
             )
         return True
     finally:
