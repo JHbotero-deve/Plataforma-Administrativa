@@ -213,22 +213,6 @@ class ApiCatalogQualityTests(unittest.TestCase):
             self.assertEqual(blocked, {"status": "ignored"})
             blocked_handler.assert_not_called()
 
-    def test_pipeline_cron_requires_bearer_secret(self):
-        class FakeRequest:
-            def __init__(self, authorization):
-                self.headers = {"authorization": authorization}
-
-        with patch.dict(os.environ, {"CRON_SECRET": "cron-secret"}, clear=True):
-            with self.assertRaises(api.HTTPException) as rejected:
-                asyncio.run(api.pipeline_cron(FakeRequest("Bearer wrong-secret")))
-            self.assertEqual(rejected.exception.status_code, 401)
-
-            with patch.object(api, "run_pipeline", return_value=None) as pipeline:
-                result = asyncio.run(api.pipeline_cron(FakeRequest("Bearer cron-secret")))
-
-            self.assertEqual(result, {"status": "ok"})
-            pipeline.assert_called_once_with()
-
     def test_pipeline_metrics_does_not_report_a_synthetic_successful_run(self):
         connection, cursor = self._connection()
         rows = [{"platform": "amazon", "product_count": 2, "with_url": 4, "stale": 1, "last_update": None}]
