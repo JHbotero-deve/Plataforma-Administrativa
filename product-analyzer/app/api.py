@@ -3,7 +3,6 @@ Central Product Analyzer REST API.
 """
 
 import asyncio
-import logging
 import os
 import secrets
 import time
@@ -43,7 +42,6 @@ from telegram_alert import _allowed_chat, _handle as handle_telegram_update
 from main import run_pipeline
 
 API_VERSION = "1.3.0"
-logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
