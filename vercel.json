@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "frontend": {"root": "product-analyzer/frontend/"},
-    "backend": {"root": "product-analyzer/app/", "framework": "fastapi", "entrypoint": "api:app", "maxDuration": 300}
+    "backend": {"root": "product-analyzer/app/", "framework": "fastapi", "entrypoint": "api:app"}
   },
   "daemons": {
     "central-worker": {
