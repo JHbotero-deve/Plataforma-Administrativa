@@ -33,22 +33,17 @@ from monetization import router as monetization_router
 from publications import ensure_draft_storage, router as publication_router
 from storefront_sections import PUBLIC_CARD_QUALITY_FILTER, ensure_storefront_section_storage, router as storefront_sections_router
 from store_orders import ensure_commerce_storage, router as store_orders_router
-from store_notifications import process_pending_notifications
 from tiktok_api import router as tiktok_creator_router
 from url_import import import_url
 from product_sources import enrich_product
 from pricing import publish_catalog_product
 from wompi import router as wompi_router
 from notifications import _config as _config_telegram
-from telegram_alert import _handle as handle_telegram_update, run_bot
+from telegram_alert import _allowed_chat, _handle as handle_telegram_update
 from main import run_pipeline
 
 API_VERSION = "1.3.0"
 logger = logging.getLogger(__name__)
-
-def _telegram_polling_enabled() -> bool:
-    return os.getenv("ENABLE_TELEGRAM_BOT", "false").strip().lower() in ("true", "1", "yes")
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -56,27 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ensure_draft_storage()
     ensure_storefront_section_storage()
     ensure_commerce_storage()
-
-    tasks: list[asyncio.Task[None]] = [
-        asyncio.create_task(notification_delivery_loop()),
-    ]
-
-    token, _ = _config_telegram()
-    if token and _telegram_polling_enabled():
-        tasks.append(asyncio.create_task(telegram_bot_delivery_loop()))
-
-    if os.getenv("ENABLE_BACKGROUND_WORKER", "false").strip().lower() in ("true", "1", "yes"):
-        tasks.append(asyncio.create_task(catalog_pipeline_delivery_loop()))
-
-    try:
-        yield
-    finally:
-        for task in tasks:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+    yield
 
 
 app = FastAPI(
@@ -85,35 +60,6 @@ app = FastAPI(
     version=API_VERSION,
     lifespan=lifespan,
 )
-
-
-async def telegram_bot_delivery_loop():
-    try:
-        await asyncio.to_thread(run_bot)
-    except Exception:
-        logger.exception("Telegram bot background task failed")
-
-
-async def catalog_pipeline_delivery_loop():
-    while True:
-        try:
-            await asyncio.to_thread(run_pipeline)
-        except Exception:
-            logger.exception("Catalog background pipeline cycle failed")
-        await asyncio.sleep(7200)
-
-
-async def notification_delivery_loop():
-    while True:
-        try:
-            result = await asyncio.to_thread(process_pending_notifications)
-            if result["failed"]:
-                logger.warning(
-                    "Store notifications retried: %s failed", result["failed"]
-                )
-        except Exception:
-            logger.exception("Store notification delivery cycle failed")
-        await asyncio.sleep(30)
 
 
 app.include_router(monetization_router, prefix="/api/v1")
@@ -316,9 +262,11 @@ async def telegram_webhook(request: Request):
     if chat_id is None:
         return {"status": "ignored"}
 
-    token, _ = _config_telegram()
-    if not token:
-        raise HTTPException(status_code=503, detail="Bot no configurado")
+    token, configured_chat = _config_telegram()
+    if not token or not configured_chat:
+        raise HTTPException(status_code=503, detail="Bot o chat autorizado no configurado")
+    if not _allowed_chat(chat_id):
+        return {"status": "ignored"}
 
     await asyncio.to_thread(handle_telegram_update, token, str(chat_id), text)
     return {"status": "ok"}
