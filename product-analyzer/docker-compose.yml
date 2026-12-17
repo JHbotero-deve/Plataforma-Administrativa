@@ -1,39 +1,8 @@
 services:
-  db:
-    image: postgres:16
-    container_name: productos_db
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: productos_user
-      POSTGRES_PASSWORD: productos_pass
-      POSTGRES_DB: productos_db
-    ports:
-      - "5435:5432"
-    volumes:
-      - db_data:/var/lib/postgresql/data
-      - ./app/sql:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U productos_user -d productos_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
-  adminer:
-    image: adminer
-    container_name: productos_adminer
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    depends_on:
-      - db
-
   app:
     build: ./app
     container_name: productos_app
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -46,9 +15,6 @@ services:
     build: ./app
     container_name: productos_telegram
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -61,9 +27,6 @@ services:
     build: ./app
     container_name: productos_api
     restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
     env_file:
       - .env
     environment:
@@ -86,6 +49,3 @@ services:
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-
-volumes:
-  db_data:
