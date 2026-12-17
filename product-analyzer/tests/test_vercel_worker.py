@@ -1,7 +1,24 @@
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 import vercel_worker
+
+
+class ImmediateExecutor:
+    def __init__(self, *args, **kwargs):
+        self.submitted = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def submit(self, fn, *args):
+        self.submitted.append((fn, *args))
+        future = MagicMock()
+        future.done.return_value = True
+        return future
 
 
 class VercelWorkerTests(unittest.TestCase):
@@ -9,14 +26,16 @@ class VercelWorkerTests(unittest.TestCase):
         vercel_worker._stopping = False
         vercel_worker.schedule.clear()
 
-    def test_worker_runs_pipeline_and_notifications_then_schedules_both(self):
+    def test_worker_dispatches_both_jobs_and_schedules_independent_intervals(self):
+        executor = ImmediateExecutor()
+
         def stop_after_first_tick(_):
             vercel_worker._stopping = True
 
         with (
             patch.object(vercel_worker, "_wait_for_database"),
             patch.object(vercel_worker, "seed_catalog", return_value={"amazon": 1, "aliexpress": 2, "personal": 0}),
-            patch.object(vercel_worker, "_run") as run,
+            patch.object(vercel_worker, "ThreadPoolExecutor", return_value=executor),
             patch.object(vercel_worker.schedule, "every") as every,
             patch.object(vercel_worker.schedule, "run_pending"),
             patch.object(vercel_worker.time, "sleep", side_effect=stop_after_first_tick),
@@ -24,9 +43,18 @@ class VercelWorkerTests(unittest.TestCase):
         ):
             vercel_worker.run_worker()
 
-        run.assert_has_calls([call("pipeline"), call("notifications")])
+        self.assertEqual([tuple(args) for _, *args in executor.submitted], [("notifications",), ("pipeline",)])
         self.assertEqual(every.call_args_list, [call(15), call(1)])
         self.assertEqual(every.return_value.minutes.do.call_count, 2)
+
+    def test_dispatch_skips_a_job_that_is_still_running(self):
+        executor = MagicMock()
+        future = MagicMock()
+        future.done.return_value = False
+        active = {"pipeline": future}
+        with patch("builtins.print"):
+            vercel_worker._dispatch(executor, active, "pipeline")
+        executor.submit.assert_not_called()
 
     def test_worker_retries_neon_until_initialization_succeeds(self):
         with (
