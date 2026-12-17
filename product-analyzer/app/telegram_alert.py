@@ -949,6 +949,10 @@ def _acquire_polling_lock():
 
 
 def run_bot():
+    polling_enabled = os.getenv("ENABLE_TELEGRAM_POLLING", "false").strip().lower() in ("true", "1", "yes")
+    if not polling_enabled:
+        print("[telegram-bot] long polling deshabilitado; usa el webhook de la API.")
+        return
     token = _token()
     if not token:
         print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_BOT_TOKEN.")
