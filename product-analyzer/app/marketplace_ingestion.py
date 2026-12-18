@@ -79,7 +79,7 @@ def _persist_verified(product, category, min_discount_pct=40):
 
 
 def search_and_import(query, limit=8, min_discount_pct=40):
-    """Busca en ambos marketplaces; solo guarda y puntúa datos verificados por URL."""
+    """Busca ambos marketplaces e inyecta/publica solo ofertas verificadas con descuento mínimo."""
     query = " ".join(str(query or "").split())[:120]
     if not query:
         return {"products": [], "errors": ["Escribe un término de búsqueda."]}
@@ -206,6 +206,6 @@ def run_marketplace_ingestion(target_per_platform=8, min_discount_pct=40):
     return results
 
 
-def run_discounted_harvest_cycle(min_per_store=50):
+def run_discounted_harvest_cycle(min_per_store=8):
     from discount_harvester import harvest_discounted_products
     return harvest_discounted_products(min_per_store=min_per_store)
