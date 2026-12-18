@@ -306,6 +306,7 @@ async def telegram_webhook(request: Request):
 
     supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
     if not supplied_secret or not secrets.compare_digest(supplied_secret.encode("utf-8"), secret.encode("utf-8")):
+        print(f"[telegram-webhook] 403 secret_len={len(secret)} supplied_len={len(supplied_secret)}")
         raise HTTPException(status_code=403, detail="Webhook no autorizado")
 
     update = await request.json()

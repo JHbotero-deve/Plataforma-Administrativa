@@ -14,14 +14,14 @@
   <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
   <style>
     :root {
-      --bg: #a4ccf5;
+      --bg: #090e0d;
       --panel: #0d1015;
       --panel2: #11151c;
       --line: #252a31;
-      --text: #353434;
+      --text: #eef4f2;
       --muted: #989ba1;
       --dim: #5e636b;
-      --accent: #dff7ef;
+      --accent: #b6f23a;
       --accent2: #00c987;
       --good: #49d17d;
       --danger: #ff6874
@@ -58,6 +58,7 @@
       text-decoration: none;
       color: inherit
     }
+    
 
     .shell {
       width: min(1380px, calc(100% - 48px));
@@ -1332,14 +1333,14 @@
       .store-product-card .card-actions .btn{white-space:normal}
     }
 </style>
-</head>
+<style id="btn-fix">.hero-actions,.card-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:#101815;color:#eef4f2;font-size:12px;font-weight:700;white-space:nowrap}.btn.primary{background:#00e89b;border-color:#00e89b;color:#032117}.btn:hover{border-color:#00e89b}.card-actions .btn{flex:1 1 130px;min-height:38px;padding:0 12px;font-size:11px}</style></head>
 
 <body>
 <div class="announcement">DESCUBRE PRODUCTOS DESTACADOS <span>|</span> Ofertas seleccionadas en Central</div>
 <div class="shell">
 <header class="topbar">
   <a class="brand" href="/tienda"><span class="mark">C</span><span><b>CENTRAL</b><small>Commerce OS</small></span></a>
-  <div class="top-actions"><a class="top-btn" href="https://t.me/CentralApp_bot" target="_blank" rel="noopener noreferrer">Telegram</a>
+  <div class="top-actions">
     <label class="language-control" for="storeLanguage"><span class="sr-only">Idioma de la tienda</span><select class="top-btn language-select" id="storeLanguage" aria-label="Idioma de la tienda"><option value="es">ES</option><option value="en">EN</option><option value="pt">PT</option></select></label>
     <button class="top-btn primary" id="cartTop">Carrito · <span id="cartCountTop">0</span></button>
   </div>
@@ -1410,7 +1411,7 @@
 
 <script>
 (()=>{"use strict";
-const API="/api", $=id=>document.getElementById(id);
+const API="/api/v1", $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=(v,c="COP")=>{if(v==null||v==="")return"Consultar";try{return new Intl.NumberFormat("es-CO",{style:"currency",currency:String(c).toUpperCase()==="USD"?"USD":"COP",maximumFractionDigits:0}).format(Number(v))}catch{return String(v)}};
 const slug=p=>p.slug||String(p.title||"producto").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
@@ -1529,7 +1530,7 @@ function renderGrid(){
   const sections=sectionSettings.filter(section=>section.category_names?.length||section.slug==="ofertas-destacadas");
   host.className="catalog-sections";
   host.innerHTML=sections.map(section=>{
-    const source=section.slug==="ofertas-destacadas"?products:products.filter(product=>section.category_names.includes(product.category));
+    const source=section.slug==="ofertas-destacadas"?products:products.filter(product=>section.category_names.map(x=>x.toLowerCase()).includes(String(product.category||"").toLowerCase()));
     const items=source.slice(0,Number(section.target_count)||100);
     return '<section class="catalog-section"><div class="catalog-section-head"><h2>'+esc(section.title)+'</h2><span>'+items.length+' / '+Number(section.target_count||100)+' productos</span></div><div class="section-grid">'+(items.length?items.map(card).join(""):'<div class="empty">La sección se completará cuando haya productos que cumplan los criterios de publicación.</div>')+'</div></section>';
   }).join("");
@@ -1547,15 +1548,15 @@ function renderCart(){
 }
 async function load(){
   try{const response=await fetch(API+"/storefront/sections",{cache:"no-store"});if(response.ok){const data=await response.json();if(Array.isArray(data)&&data.length)sectionSettings=data}}catch(error){}
-  const endpoints=[API+"/publications?limit=5000"];
+  const endpoints=[API+"/publications?limit=5000",API+"/publications?limit=100"];
   for(const endpoint of endpoints)try{
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     const r=await fetch(endpoint,{cache:"no-store",signal:controller.signal});clearTimeout(timer);
     if(!r.ok)throw Error("HTTP "+r.status);
     const d=await r.json();const list=Array.isArray(d)?d:(d&&[d.items,d.publications,d.data].find(Array.isArray));
     if(!list)throw Error("formato de publicaciones inválido");
     products=list;heroIndex=0;localStorage.setItem("central_products_cache",JSON.stringify(products));localStorage.setItem("central_products_cache_saved_at",String(Date.now()));cleanCart();setCategories();applyFilter();if(location.hash==="#cart")openCart();return;
-  }catch(e){}
+  }catch(e){const el=$("err");if(el)el.textContent="No se pudieron cargar las publicaciones: "+(e&&e.message||e)}
   if(products.length){cleanCart();setCategories();applyFilter();if(location.hash==="#cart")openCart();return}
   $("grid").innerHTML='<div class="empty"><b>Catálogo vacío</b>Central está lista para recibir productos publicados.</div>';renderFeature();renderHeroCarousel();
 }
