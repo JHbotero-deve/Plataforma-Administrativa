@@ -45,6 +45,24 @@ Telegram utiliza el webhook `/api/v1/telegram/webhook` del backend FastAPI. El e
 
 Vercel Services y Daemons son funciones beta de Vercel; Daemons puede generar consumo por CPU y memoria. El proyecto conectado está actualmente en Hobby, que solo permite uso personal/no comercial. Para producción comercial debe revisarse el cambio a Pro y el presupuesto antes de habilitar el Daemon. No se cambia el plan ni se inicia gasto automáticamente.
 
+## Descubrimiento continuo y rentabilidad de afiliados
+
+El worker ejecuta descubrimiento cada 15 minutos mediante Amazon Creators API y AliExpress Affiliate API. La configuración inicial consulta 12 términos comerciales y apunta a 40 candidatos por marketplace y ciclo; el límite configurable es 50 por proveedor. El volumen efectivo depende de cuotas, permisos, resultados únicos y disponibilidad de las APIs. No se garantiza una multiplicación de 1.000 veces ni se deben insertar productos ficticios para alcanzar una cifra.
+
+Solo se guarda y publica un producto cuando su URL pública confirma título, precio, moneda, imagen y categoría, y la ficha queda marcada como completa y revalidada. Los registros parciales se conservan para recuperación, pero no se presentan como oportunidades verificadas. La ingesta masiva y el comando Telegram /inyectar usan el mismo flujo de APIs oficiales; no se generan valoraciones, reseñas ni ventas artificiales mediante scraping.
+
+Para AliExpress, la tasa de comisión procede del campo entregado por la Affiliate API. La estimación se calcula en la moneda original del producto y no se convierte ni se etiqueta como COP sin una tasa de cambio comprobada. La tasa estimada no equivale a comisión ganada: el ingreso real solo se confirma con una conversión válida y la atribución aceptada por el programa.
+
+Umbrales iniciales configurables:
+- `MARKETPLACE_DISCOVERY_TARGET_PER_PLATFORM=40`
+- `PROMOTION_MIN_DISCOUNT_PCT=15`
+- `PROMOTION_MIN_30D_VOLUME=30`
+- `PROMOTION_MIN_EVALUATION=80`
+- `PROMOTION_MIN_COMMISSION=3`
+- `PROMOTION_MIN_SCORE=60`
+
+El worker registra candidatos recibidos, duplicados, fichas verificadas, productos publicados y errores por proveedor. Para medir rentabilidad real también se deben conciliar clics, conversiones aprobadas, comisiones pagadas, devoluciones y costos de infraestructura. No se debe optimizar por cantidad de productos, descuentos o clics aislados.
+
 ## Validación
 
 - `GET /api/v1/health` debe devolver `status=ok` y `database=ok`.
