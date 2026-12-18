@@ -57,6 +57,38 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertTrue(any(error.startswith("aliexpress:") for error in result["errors"]))
         persist.assert_called_once()
 
+    def test_automatic_discovery_deduplicates_products_across_queries(self):
+        verified = {
+            **self.candidate,
+            "source_metadata": {
+                "enrichment_status": "complete",
+                "catalog_refresh_verified": True,
+            },
+        }
+        enrich_calls = []
+
+        def candidates(platform, query, category, limit):
+            return [self.candidate] if platform == "amazon" else []
+
+        def enrich(product, force=False):
+            enrich_calls.append(dict(product))
+            return verified
+
+        with (
+            patch.object(marketplace_ingestion, "_search_candidates", side_effect=candidates),
+            patch.object(marketplace_ingestion, "enrich_product", side_effect=enrich),
+            patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5)) as persist,
+        ):
+            result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=8)
+
+        self.assertEqual(result["amazon"]["verified_and_saved"], 1)
+        self.assertEqual(result["amazon"]["duplicates_skipped"], 3)
+        self.assertEqual(result["aliexpress"]["verified_and_saved"], 0)
+        self.assertEqual(len(enrich_calls), 1)
+        self.assertEqual(enrich_calls[0]["source_metadata"]["discovery_query"], "auriculares bluetooth")
+        persist.assert_called_once()
+
+
     def test_persistence_guard_rejects_unverified_page_before_database_access(self):
         partial = {
             **self.candidate,
