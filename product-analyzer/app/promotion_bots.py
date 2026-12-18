@@ -332,7 +332,7 @@ def _category_average(conn, category, currency, price):
     return float((row or {}).get("average") or price)
 
 
-def _search_bucket(category, keyword, page_no=1, review=True, minimum_discount=None):
+def _search_bucket(category, keyword, page_no=1, review=True, minimum_discount=None, limit=50):
     if minimum_discount is None:
         minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or _env("PROMOTION_MIN_DISCOUNT") or 15.0) or 15.0
     payload = aliexpress_api_request(
@@ -340,7 +340,7 @@ def _search_bucket(category, keyword, page_no=1, review=True, minimum_discount=N
         {
             "keywords": keyword,
             "page_no": str(max(1, int(page_no))),
-            "page_size": "50",
+            "page_size": str(max(1, min(50, int(limit)))),
             "sort": "LAST_VOLUME_DESC",
             "target_currency": "USD",
             "target_language": "ES",
