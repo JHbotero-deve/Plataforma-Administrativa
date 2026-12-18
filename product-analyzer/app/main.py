@@ -54,7 +54,7 @@ def expire_catalog():
 def _run_marketplace_discovery():
     try:
         from marketplace_ingestion import run_marketplace_ingestion
-        target = os.getenv("MARKETPLACE_DISCOVERY_TARGET_PER_PLATFORM", "8")
+        target = os.getenv("MARKETPLACE_DISCOVERY_TARGET_PER_PLATFORM", "40")
         results = run_marketplace_ingestion(target_per_platform=target)
         for platform, result in (results or {}).items():
             print(
