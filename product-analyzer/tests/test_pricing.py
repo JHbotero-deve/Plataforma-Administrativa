@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock
 
-from pricing import build_customer_offer, publish_catalog_product, publish_discounted_offer
+from pricing import build_customer_offer, estimate_affiliate_commission, publish_catalog_product, publish_discounted_offer
 
 
 class CustomerOfferTests(unittest.TestCase):
@@ -155,6 +155,18 @@ class CustomerOfferTests(unittest.TestCase):
         })
         self.assertEqual(result["publication_type"], "catalog")
 
+
+    def test_commission_requires_the_real_marketplace_rate(self):
+        self.assertIsNone(estimate_affiliate_commission(100, platform="aliexpress"))
+        self.assertEqual(estimate_affiliate_commission(100, platform="aliexpress", commission_rate=8), 8.0)
+
+    def test_commission_accepts_fractional_api_rate(self):
+        self.assertEqual(estimate_affiliate_commission(100, commission_rate=0.08), 8.0)
+
+    def test_customer_offer_accepts_a_real_discount_below_forty_percent(self):
+        offer = build_customer_offer(80, 100, min_discount_pct=15, commission_rate=8)
+        self.assertEqual(offer["discount_pct"], 20.0)
+        self.assertEqual(offer["estimated_commission"], 6.4)
 
 if __name__ == "__main__":
     unittest.main()
