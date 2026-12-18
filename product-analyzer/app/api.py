@@ -195,27 +195,15 @@ def sync_amazon_store(limit: int = Query(20, ge=1, le=20)):
     )
 
 
-def _ensure_telegram_webhook(token):
+def _telegram_webhook_info(token):
     base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").strip().rstrip("/")
     webhook_url = f"{base_url}/api/v1/telegram/webhook"
-    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret):
-        return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "TELEGRAM_WEBHOOK_SECRET debe usar solo letras, números, guion o guion bajo."}
     try:
-        setup = requests.post(
-            f"https://api.telegram.org/bot{token}/setWebhook",
-            json={"url": webhook_url, "secret_token": secret, "allowed_updates": ["message"]},
-            timeout=8,
-        )
-        setup_payload = setup.json()
-        if not setup.ok or not isinstance(setup_payload, dict) or setup_payload.get("ok") is not True:
-            description = setup_payload.get("description") if isinstance(setup_payload, dict) else None
-            return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": str(description or f"Telegram HTTP {setup.status_code}")[:240]}
-        info_response = requests.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=5)
-        info_payload = info_response.json()
-        if not info_response.ok or not isinstance(info_payload, dict) or info_payload.get("ok") is not True:
-            return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No se pudo verificar getWebhookInfo."}
-        info = info_payload.get("result") or {}
+        response = requests.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=5)
+        payload = response.json()
+        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
+            return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No se pudo consultar getWebhookInfo."}
+        info = payload.get("result") or {}
         return {
             "configured": info.get("url") == webhook_url,
             "url_matches": info.get("url") == webhook_url,
@@ -225,6 +213,27 @@ def _ensure_telegram_webhook(token):
         }
     except (requests.RequestException, ValueError, TypeError):
         return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No fue posible comunicarse con la API de Telegram."}
+
+
+def _set_telegram_webhook(token):
+    base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").strip().rstrip("/")
+    webhook_url = f"{base_url}/api/v1/telegram/webhook"
+    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret):
+        return {"configured": False, "setup_error": "TELEGRAM_WEBHOOK_SECRET debe usar solo letras, números, guion o guion bajo."}
+    try:
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/setWebhook",
+            json={"url": webhook_url, "secret_token": secret, "allowed_updates": ["message"]},
+            timeout=8,
+        )
+        payload = response.json()
+        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
+            description = payload.get("description") if isinstance(payload, dict) else None
+            return {"configured": False, "setup_error": str(description or f"Telegram HTTP {response.status_code}")[:240]}
+        return _telegram_webhook_info(token)
+    except (requests.RequestException, ValueError, TypeError):
+        return {"configured": False, "setup_error": "No fue posible comunicarse con la API de Telegram."}
 
 
 @core_router.get("/telegram/status")
@@ -248,7 +257,7 @@ def telegram_status():
         data = payload.get("result") or {} if connected else {}
         if not isinstance(data, dict):
             data = {}
-        webhook = _ensure_telegram_webhook(token) if connected else {"configured": False}
+        webhook = _telegram_webhook_info(token) if connected else {"configured": False}
         return {
             "configured": bool(private_chat_id or alert_chat_id),
             "connected": bool(connected),
@@ -272,6 +281,14 @@ def telegram_status():
             "username": None,
             "webhook_configured": False,
         }
+
+
+@core_router.post("/telegram/webhook/setup", dependencies=[Depends(require_admin)])
+def telegram_webhook_setup():
+    token, _ = _config_telegram()
+    if not token:
+        return {"configured": False, "setup_error": "TELEGRAM_BOT_TOKEN no está configurado."}
+    return _set_telegram_webhook(token)
 
 
 def _claim_telegram_update(update_id: int) -> bool:
