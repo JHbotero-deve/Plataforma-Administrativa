@@ -59,5 +59,10 @@ class OpportunityScoreTests(unittest.TestCase):
         self.assertEqual(params[2], 100.0)
 
 
+    def test_verified_affiliate_rate_improves_revenue_demand_score(self):
+        base = compute_demand_score(4.5, 100, 100)
+        with_commission = compute_demand_score(4.5, 100, 100, 8)
+        self.assertGreater(with_commission, base)
+
 if __name__ == "__main__":
     unittest.main()
