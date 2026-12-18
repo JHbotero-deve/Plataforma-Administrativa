@@ -134,6 +134,22 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertIn("/agregar URL", send.call_args.args[2])
 
+    def test_inyectar_uses_official_discovery_and_broadcasts_published_offers(self):
+        send = MagicMock(return_value=True)
+        result_data = {
+            "amazon": {"received": 4, "verified_and_saved": 2, "status": "completed"},
+            "aliexpress": {"received": 3, "verified_and_saved": 1, "status": "completed"},
+        }
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=result_data) as discovery,
+            patch("main._broadcast_top_harvested_deals") as broadcast,
+            patch.object(telegram_alert, "_send", send),
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/inyectar 5"))
+        discovery.assert_called_once_with(target_per_platform=5, min_discount_pct=40)
+        broadcast.assert_called_once_with(limit=8)
+        self.assertIn("publicados 2", send.call_args_list[-1].args[2])
+
     def test_search_command_uses_external_discovery_and_publishes_verified_offers(self):
         send = MagicMock(return_value=True)
         imported = {"products": [{"id": 42, "published": True}], "errors": []}
