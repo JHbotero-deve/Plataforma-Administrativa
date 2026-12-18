@@ -1,4 +1,4 @@
-"""Descubrimiento e inyección interna priorizada por ingreso de afiliación (>= 40% OFF real en COP)."""
+﻿"""Descubrimiento e inyección interna priorizada por ingreso de afiliación (>= 40% OFF real en COP)."""
 
 import html as html_lib
 import re
@@ -9,7 +9,15 @@ import requests
 from affiliate_links import build_affiliate_url
 from analysis import score_product
 from db import get_connection, upsert_product
-from app.competitive_hook import assess_harvester_product
+try:
+    from app.competitive_hook import assess_harvester_product
+except ModuleNotFoundError:
+    import sys
+    from pathlib import Path
+    _app_dir = str(Path(__file__).resolve().parent)
+    if _app_dir not in sys.path:
+        sys.path.insert(0, _app_dir)
+    from competitive_hook import assess_harvester_product
 from pricing import (
     MIN_CUSTOMER_DISCOUNT_PCT,
     estimate_affiliate_commission,
@@ -353,3 +361,4 @@ def harvest_discounted_products(min_per_store=80):
     finally:
         conn.close()
     return summary
+

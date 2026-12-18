@@ -1,4 +1,4 @@
-import html
+﻿import html
 import math
 import os
 import re
@@ -707,6 +707,11 @@ def _handle(token, chat_id, text):
             target = min(max(int(argument.strip()), 10), 150)
         _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP...")
         try:
+            import sys
+            from pathlib import Path
+            _pkg_root = str(Path(__file__).resolve().parent.parent)
+            if _pkg_root not in sys.path:
+                sys.path.insert(0, _pkg_root)
             from discount_harvester import harvest_discounted_products
             res = harvest_discounted_products(min_per_store=target)
             amz = res.get("amazon", {})
