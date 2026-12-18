@@ -754,7 +754,7 @@ def _handle(token, chat_id, text):
             local_products = _search_products("", limit=8)
             if not local_products:
                 return _send(token, chat_id, "No hay productos publicados en el catálogo.")
-            if not _send(token, chat_id, f"<b>Productos del catálogo ({len(local_products)})</b>"):
+            if not _send(token, chat_id, f"<b>Resultados del catálogo ({len(local_products)})</b>"):
                 return False
             for index, product in enumerate(local_products, 1):
                 product["title"] = f"{index}. {product['title']}"
