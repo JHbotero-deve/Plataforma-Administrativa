@@ -260,7 +260,7 @@ def _promotion_score(discount, volume, quality, commission):
 
 
 def _review_product(product):
-    minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or 15.0) or 15.0
+    minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or _env("PROMOTION_MIN_DISCOUNT") or 15.0) or 15.0
     minimum_volume = _number(_env("PROMOTION_MIN_30D_VOLUME") or 30)
     minimum_quality = _number(_env("PROMOTION_MIN_EVALUATION") or 80)
     minimum_commission = _number(_env("PROMOTION_MIN_COMMISSION") or 3.0) # Buenas ganancias / comisión
