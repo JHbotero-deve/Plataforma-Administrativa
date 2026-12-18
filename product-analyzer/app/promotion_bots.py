@@ -235,6 +235,8 @@ def _normalize_product(raw, category):
             "evaluation_rate_pct": round(quality, 2),
             "last_30_days_volume": int(volume),
             "commission_rate_pct": round(commission, 2),
+            "estimated_commission": round(sale_price * commission / 100, 2) if commission > 0 else None,
+            "commission_currency": currency,
             "promo_code": promo_code[:60] or None,
             "seller_name": seller_name,
             "seller_id": shop_id or None,
@@ -258,13 +260,15 @@ def _promotion_score(discount, volume, quality, commission):
 
 
 def _review_product(product):
-    minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or 15.0)
+    minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or 15.0) or 15.0
     minimum_volume = _number(_env("PROMOTION_MIN_30D_VOLUME") or 30)
     minimum_quality = _number(_env("PROMOTION_MIN_EVALUATION") or 80)
     minimum_commission = _number(_env("PROMOTION_MIN_COMMISSION") or 3.0) # Buenas ganancias / comisión
     minimum_score = _number(_env("PROMOTION_MIN_SCORE") or 60)
     original_price = _number(product.get("original_price"))
     sale_price = _number(product.get("price"))
+    if original_price is not None and sale_price is not None and original_price <= sale_price:
+        return False
     return (
         sale_price is not None
         and sale_price > 0
