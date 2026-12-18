@@ -32,10 +32,20 @@ def _token():
 
 
 def _allowed_chat(chat_id):
-    configured = _env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")
-    if not configured or configured in {"*", "auto", "0"}:
-        return False
-    return str(chat_id) == str(configured).strip()
+    configured = (
+        _env("TELEGRAM_CHAT_ID"),
+        _env("TELEGRAM_ALERT_CHAT_ID"),
+        _env("TELEGRAM_ALLOWED_CHAT_IDS"),
+        _env("CHAT_ID"),
+    )
+    allowed = {
+        item.strip()
+        for value in configured
+        if value and value not in {"*", "auto", "0"}
+        for item in value.split(",")
+        if item.strip()
+    }
+    return str(chat_id).strip() in allowed
 
 
 def _send(token, chat_id, text, reply_markup=None):
