@@ -660,7 +660,8 @@ def affiliate_click(payload: dict):
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
-                WHERE p.id = %s AND p.is_active = TRUE {PUBLIC_CARD_QUALITY_FILTER}""", (product_id,))
+                WHERE p.id = %s AND p.is_active = TRUE {PUBLIC_CARD_QUALITY_FILTER}
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])""", (product_id,))
             row = cur.fetchone()
             if not row:
                 raise HTTPException(404, "Producto no encontrado")
@@ -699,8 +700,12 @@ def public_sitemap():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT pc.product_id,pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER}
-                AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])")
+            cur.execute(f"""SELECT pc.product_id,pc.title
+                FROM published_cards pc
+                JOIN products p ON p.id=pc.product_id
+                WHERE pc.is_published=TRUE AND p.is_active=TRUE
+                {PUBLIC_CARD_QUALITY_FILTER}
+                AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])""")
             rows = cur.fetchall()
     finally:
         conn.close()
