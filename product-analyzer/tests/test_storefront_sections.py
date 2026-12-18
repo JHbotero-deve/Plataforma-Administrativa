@@ -26,14 +26,14 @@ class StorefrontSectionTests(unittest.TestCase):
         self.assertIn('loading="eager" fetchpriority="high"', html)
         self.assertIn('loading="lazy"', html)
 
-    def test_public_cards_require_verified_category_and_reject_api_provenance(self):
+    def test_public_cards_allow_harvested_feeds_with_basic_integrity(self):
         import storefront_sections
         quality_filter = storefront_sections.PUBLIC_CARD_QUALITY_FILTER
-        self.assertIn("'aliexpress_affiliate_api'", quality_filter)
-        self.assertIn("field_sources'->>'title' IN ('public_product_page', 'user')", quality_filter)
-        self.assertNotIn("field_sources'->>'title' IN ('public_product_page', 'aliexpress_affiliate_api', 'user')", quality_filter)
-        self.assertIn("field_sources'->>'category'", quality_filter)
-        self.assertIn("'category'", quality_filter)
+        self.assertIn("p.current_price > 0", quality_filter)
+        self.assertIn("pc.sale_price > 0", quality_filter)
+        self.assertIn("catalog_status", quality_filter)
+        self.assertIn("example.com", quality_filter)
+        self.assertNotIn("field_sources'->>'title' IN ('public_product_page', 'user')", quality_filter)
 
     def test_target_count_accepts_only_integers_between_one_hundred_and_five_hundred(self):
         self.assertEqual(normalize_target_count(100), 100)
@@ -56,11 +56,11 @@ class StorefrontSectionTests(unittest.TestCase):
             result = storefront_sections.get_storefront_sections()
         queries = [call.args[0] for call in cursor.execute.call_args_list[1:]]
         self.assertEqual(len(result), 2)
-        self.assertTrue(all("catalog_status" in query and "missing_fields" in query for query in queries))
+        self.assertTrue(all("catalog_status" in query and "pc.sale_price > 0" in query for query in queries))
         self.assertFalse(any("profit_margin_pct" in query for query in queries))
         connection.close.assert_called_once()
 
 
-
 if __name__ == "__main__":
     unittest.main()
+
