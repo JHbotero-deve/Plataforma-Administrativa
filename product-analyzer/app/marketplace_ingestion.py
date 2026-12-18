@@ -1,6 +1,7 @@
 """Descubre candidatos mediante APIs oficiales y verifica cada URL públicamente."""
 import logging
 import math
+from datetime import datetime, timezone
 
 from amazon_creators import search_products as search_amazon
 from analysis import score_product
@@ -34,11 +35,16 @@ def _limit(value, default=8):
         return default
 
 
-def _search_candidates(platform, query, category, limit):
+def _discovery_page(now=None):
+    current = now or datetime.now(timezone.utc)
+    return int(current.timestamp() // 900) % 10 + 1
+
+
+def _search_candidates(platform, query, category, limit, page=1):
     if platform == "amazon":
-        return search_amazon(query, category, limit=limit, page=1) or []
+        return search_amazon(query, category, limit=limit, page=page) or []
     if platform == "aliexpress":
-        return _search_bucket(category, query, page_no=1, review=False, minimum_discount=0)[:limit]
+        return _search_bucket(category, query, page_no=page, review=False, minimum_discount=0)[:limit]
     raise ValueError("Marketplace no admitido.")
 
 
@@ -148,8 +154,9 @@ def _is_provider_auth_error(error):
 def run_marketplace_ingestion(target_per_platform=8):
     """Ciclo de descubrimiento independiente: una API fallida no detiene la otra."""
     target = _limit(target_per_platform)
+    page = _discovery_page()
     results = {}
-    for platform in ("amazon", "aliexpress"):
+    for platform in ("amazon", "aliexpress"): 
         received = 0
         verified = 0
         pending = 0
@@ -164,7 +171,7 @@ def run_marketplace_ingestion(target_per_platform=8):
             queries_left = len(DISCOVERY_QUERIES) - query_index
             per_query = min(10, max(1, math.ceil(remaining / queries_left)))
             try:
-                candidates = _search_candidates(platform, query, category, per_query)
+                candidates = _search_candidates(platform, query, category, per_query, page=page)
             except Exception as exc:
                 errors.append(f"{category}: {type(exc).__name__}: {str(exc)[:160]}")
                 if _is_provider_auth_error(exc):
@@ -187,6 +194,7 @@ def run_marketplace_ingestion(target_per_platform=8):
                 candidate["category"] = category
                 metadata = dict(candidate.get("source_metadata") or {})
                 metadata["discovery_query"] = query
+                metadata["discovery_page"] = page
                 metadata["discovery_provider"] = (
                     "amazon_creators_api" if platform == "amazon" else "aliexpress_affiliate_api"
                 )
@@ -205,6 +213,7 @@ def run_marketplace_ingestion(target_per_platform=8):
                     errors.append(f"{category}/{candidate.get('external_id')}: {type(exc).__name__}: {str(exc)[:160]}")
         configuration_error = any(_is_provider_auth_error(error) for error in errors)
         results[platform] = {
+            "page": page,
             "received": received,
             "verified_and_saved": verified,
             "published": published,
@@ -214,7 +223,7 @@ def run_marketplace_ingestion(target_per_platform=8):
             "status": "configuration_error" if configuration_error else ("completed" if received else ("error" if errors else "empty")),
         }
     print("[marketplace-discovery] " + " | ".join(
-        f"{platform}: recibidos={item['received']} verificados={item['verified_and_saved']} "
+        f"{platform}: página={item['page']} recibidos={item['received']} verificados={item['verified_and_saved']} "
         f"pendientes={item['pending_public_verification']} estado={item['status']}"
         for platform, item in results.items()
     ))
