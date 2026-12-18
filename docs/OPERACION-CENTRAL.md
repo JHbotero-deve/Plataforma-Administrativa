@@ -88,7 +88,7 @@ No subir claves, cookies, tokens ni credenciales al repositorio. No imprimir sec
 
 ## Automatización de ofertas de Telegram
 
-- El worker de Vercel ejecuta el trabajo independiente `discovery` al iniciar y después cada 2 horas. El trabajo usa bloqueo asesor de Neon para evitar dos ejecuciones simultáneas.
+- El worker de Vercel ejecuta el trabajo independiente `discovery` cada 2 horas; las búsquedas manuales por Telegram pueden ejecutarlo inmediatamente. El trabajo usa bloqueo asesor de Neon para evitar dos ejecuciones simultáneas.
 - La búsqueda externa usa los conectores/API oficiales de Amazon y AliExpress y valida cada URL pública antes de guardar.
 - Solo se inyectan y publican productos con título, precio, moneda, imagen y URL verificados, y descuento calculado desde precio actual y precio anterior de al menos 40%. No se usan ratings, reseñas ni ventas sintéticas.
 - `/buscar término` busca en ambos marketplaces, guarda y publica las ofertas elegibles en Central y envía las nuevas ofertas al canal de Telegram configurado. `/inyectar [cantidad]` ejecuta manualmente el mismo flujo por categoría y tienda.
