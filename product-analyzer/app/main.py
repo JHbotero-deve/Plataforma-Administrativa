@@ -199,13 +199,16 @@ def run_pipeline():
     print("== Ciclo completo ==")
 
 
-    _run_internal_high_revenue_harvest()
     _broadcast_top_harvested_deals(limit=5)
 
 
 
 def _broadcast_top_harvested_deals(limit: int = 5):
-    """Autopublica en Telegram las mejores ofertas nuevas (>=40% OFF) con enlace de afiliado, sin repetir."""
+    """Notifica ofertas AliExpress con descuento y comisión informados por la API oficial."""
+    try:
+        min_discount = float(os.getenv("PROMOTION_MIN_DISCOUNT_PCT", "15"))
+    except ValueError:
+        min_discount = 15.0
     conn = get_connection()
     sent = 0
     try:
@@ -220,20 +223,23 @@ def _broadcast_top_harvested_deals(limit: int = 5):
                        pl.name AS platform,
                        COALESCE((p.source_metadata->>'previous_price')::numeric, 0) AS previous_price,
                        COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) AS discount_pct,
-                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS commission_cop,
-                       COALESCE(s.opportunity_score, 85) AS opportunity_score
+                       COALESCE((p.source_metadata->>'commission_rate_pct')::numeric, 0) AS commission_rate_pct,
+                       COALESCE(p.sales_estimate, 0) AS sales_estimate,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE pc.is_published = TRUE
                   AND p.is_active = TRUE
-                  AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= 40
-                  AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
+                  AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= %s
+                  AND COALESCE((p.source_metadata->>'commission_rate_pct')::numeric, 0) > 0
+                  AND p.source_metadata->'field_sources'->>'commission_rate' = 'affiliate_api'
+                  AND p.affiliate_url IS NOT NULL AND p.affiliate_url <> ''
                   AND (p.source_metadata->>'telegram_notified_at') IS NULL
-                ORDER BY commission_cop DESC, discount_pct DESC, pc.updated_at DESC
+                ORDER BY commission_rate_pct DESC, sales_estimate DESC, opportunity_score DESC, pc.updated_at DESC
                 LIMIT %s
-            """, (limit,))
+            """, (min_discount, limit))
             deals = cur.fetchall()
 
             for deal in deals:
@@ -263,6 +269,6 @@ def _broadcast_top_harvested_deals(limit: int = 5):
                     time.sleep(1.5)
                 except Exception as exc:
                     print(f"[telegram-autopost] error enviando producto {deal['id']}: {type(exc).__name__}: {exc}")
-        print(f"[telegram-autopost] ofertas nuevas (>=40% OFF) publicadas en Telegram: {sent}")
+        print(f"[telegram-autopost] ofertas AliExpress verificadas (descuento mínimo {min_discount:g}%) enviadas: {sent}")
     finally:
         conn.close()
