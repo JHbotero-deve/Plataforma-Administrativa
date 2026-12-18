@@ -1,62 +1,63 @@
-"""Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
+"""Validación de ofertas y estimación de comisión usando la tasa real del afiliado."""
 import math
-from affiliate_links import build_affiliate_url
+import os
 from affiliate_links import build_affiliate_url
 from product_sources import _is_placeholder_image_url, _is_placeholder_title
 
-MIN_CUSTOMER_DISCOUNT_PCT = 40.0
-
-# Tasas de comisión referenciales por categoría para priorización interna de ingresos por afiliación
-CATEGORY_COMMISSION_RATES = {
-    "tecnologia": 0.05,
-    "hogar": 0.07,
-    "deportes": 0.07,
-    "moda": 0.08,
-    "belleza": 0.08,
-    "herramientas": 0.06,
-}
+try:
+    MIN_CUSTOMER_DISCOUNT_PCT = float(os.getenv("PROMOTION_MIN_DISCOUNT_PCT", "15"))
+except ValueError:
+    MIN_CUSTOMER_DISCOUNT_PCT = 15.0
+if not 0 < MIN_CUSTOMER_DISCOUNT_PCT < 98:
+    MIN_CUSTOMER_DISCOUNT_PCT = 15.0
 
 
-def estimate_affiliate_commission(current_price, category=None, platform=None):
-    """Calcula el ingreso interno estimado por conversión según precio y categoría."""
+def _commission_rate_percent(value):
+    try:
+        rate = float(str(value).strip().replace("%", ""))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(rate) or rate <= 0:
+        return None
+    if rate <= 1:
+        rate *= 100
+    return rate if rate <= 100 else None
+
+
+def estimate_affiliate_commission(current_price, category=None, platform=None, commission_rate=None):
+    """Calcula comisión solo cuando el marketplace entrega una tasa real."""
     try:
         price = float(current_price)
     except (TypeError, ValueError):
-        return 0.0
-    if price <= 0 or not math.isfinite(price):
-        return 0.0
-    cat_key = str(category or "").strip().lower()
-    rate = CATEGORY_COMMISSION_RATES.get(cat_key, 0.06)
-    if str(platform or "").strip().lower() == "aliexpress":
-        rate = max(rate, 0.075)
-    return round(price * rate, 2)
+        return None
+    rate = _commission_rate_percent(commission_rate)
+    if not math.isfinite(price) or price <= 0 or rate is None:
+        return None
+    return round(price * rate / 100, 2)
 
 
-def build_customer_offer(current_price, reference_price=None, min_discount_pct=MIN_CUSTOMER_DISCOUNT_PCT, category=None, platform=None):
-    """Valida que el producto tenga en la tienda un descuento real >= 40% sin alterar su precio real."""
+def build_customer_offer(current_price, reference_price=None, min_discount_pct=MIN_CUSTOMER_DISCOUNT_PCT, category=None, platform=None, commission_rate=None):
     try:
         sale_price = float(current_price)
         reference = float(reference_price)
         min_disc = float(min_discount_pct)
     except (TypeError, ValueError):
         return None
-
     if not all(math.isfinite(value) for value in (sale_price, reference, min_disc)):
         return None
-    if sale_price <= 0 or reference <= 0 or sale_price >= reference:
+    if sale_price <= 0 or reference <= 0 or sale_price >= reference or min_disc <= 0 or min_disc >= 98:
         return None
-
     real_discount_pct = round((reference - sale_price) / reference * 100.0, 2)
-    if real_discount_pct < min_disc or real_discount_pct >= 98.0:
+    if real_discount_pct < min_disc or real_discount_pct >= 98:
         return None
-
-    est_comm = estimate_affiliate_commission(sale_price, category=category, platform=platform)
+    rate = _commission_rate_percent(commission_rate)
     return {
         "sale_price": round(sale_price, 2),
         "reference_price": round(reference, 2),
         "discount_pct": real_discount_pct,
         "savings_amount": round(reference - sale_price, 2),
-        "estimated_commission": est_comm,
+        "commission_rate_pct": rate,
+        "estimated_commission": estimate_affiliate_commission(sale_price, commission_rate=rate),
     }
 
 
@@ -66,19 +67,20 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
         exclusion = cur.fetchone()
     if exclusion and exclusion.get("storefront_excluded") is True:
         return None
-
     price = product.get("current_price")
     if price is None:
         price = product.get("price")
     prev_price = product.get("previous_price")
     if prev_price is None:
         prev_price = product.get("original_price")
-
+    metadata = product.get("source_metadata") or {}
+    commission_rate = product.get("commission_rate") or metadata.get("commission_rate_pct")
     offer = build_customer_offer(
         price,
         prev_price,
         category=product.get("category"),
         platform=product.get("platform"),
+        commission_rate=commission_rate,
     )
     image = product.get("image_url") or product.get("image")
     if not offer or not product.get("title") or not image:
@@ -89,10 +91,8 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
             )
         conn.commit()
         return None
-
     with conn.cursor() as cur:
         cur.execute("UPDATE products SET is_active = TRUE WHERE id = %s", (product_id,))
-
     currency = str(product.get("currency") or "COP").upper()
     price_display = f"$ {offer['sale_price']:,.0f} {currency}" if currency == "COP" else f"{offer['sale_price']:,.2f} {currency}"
     with conn.cursor() as cur:
