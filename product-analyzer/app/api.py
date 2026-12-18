@@ -654,8 +654,7 @@ def affiliate_click(payload: dict):
     try:
         with conn.cursor() as cur:
             cur.execute(f"""SELECT p.product_url, p.affiliate_url, pc.product_url AS card_url,
-                       pl.name AS platform,
-                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS est_comm
+                       pl.name AS platform
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
@@ -679,7 +678,6 @@ def affiliate_click(payload: dict):
                 "product_id": product_id,
                 "platform": row["platform"],
                 "url": target_url,
-                "estimated_commission_cop": float(row["est_comm"] or 0),
                 "tracking": True,
             }
     finally:
