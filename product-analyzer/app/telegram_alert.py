@@ -1,4 +1,13 @@
-﻿import html
+﻿from pathlib import Path as _Path
+import sys as _sys
+
+_APP_DIR = _Path(__file__).resolve().parent
+_PA_ROOT = _APP_DIR.parent
+for _entry in (str(_PA_ROOT), str(_APP_DIR)):
+    if _entry not in _sys.path:
+        _sys.path.insert(0, _entry)
+
+import html
 import math
 import os
 import re
@@ -1045,3 +1054,4 @@ def run_bot():
     finally:
         lock_conn.close()
         
+
