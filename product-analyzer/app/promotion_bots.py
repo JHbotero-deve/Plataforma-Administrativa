@@ -263,7 +263,7 @@ def _review_product(product):
     minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or _env("PROMOTION_MIN_DISCOUNT") or 15.0) or 15.0
     minimum_volume = _number(_env("PROMOTION_MIN_30D_VOLUME") or 30)
     minimum_quality = _number(_env("PROMOTION_MIN_EVALUATION") or 80)
-    minimum_commission = _number(_env("PROMOTION_MIN_COMMISSION") or 3.0) # Buenas ganancias / comisión
+    minimum_commission = max(3.0, _number(_env("PROMOTION_MIN_COMMISSION") or 3.0) or 3.0) # Buenas ganancias / comisión
     minimum_score = _number(_env("PROMOTION_MIN_SCORE") or 60)
     original_price = _number(product.get("original_price"))
     sale_price = _number(product.get("price"))
