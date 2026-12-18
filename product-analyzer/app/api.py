@@ -441,7 +441,7 @@ def intelligence_overview():
             cur.execute("""
                 SELECT
                     COUNT(*) AS active_products,
-                    SUM(CASE WHEN COALESCE(sales_estimate, 0) > 0 THEN 1 ELSE 0 END) AS products_with_demand,
+                    SUM(CASE WHEN COALESCE(sales_estimate, 0) > 0 AND source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user', 'affiliate_api') THEN 1 ELSE 0 END) AS products_with_demand,
                     SUM(CASE WHEN COALESCE(s.opportunity_score, 0) >= 70 THEN 1 ELSE 0 END) AS high_opportunity,
                     AVG(COALESCE(s.opportunity_score, 0)) AS avg_opportunity,
                     SUM(CASE WHEN catalog_expires_at <= NOW() + INTERVAL '24 hours' THEN 1 ELSE 0 END) AS expiring_24h
@@ -480,7 +480,7 @@ def intelligence_overview():
                 SELECT pl.name AS platform,
                        COUNT(p.id) AS products,
                        AVG(COALESCE(s.opportunity_score, 0)) AS avg_score,
-                       SUM(CASE WHEN COALESCE(p.sales_estimate, 0) > 0 THEN 1 ELSE 0 END) AS demand
+                       SUM(CASE WHEN COALESCE(p.sales_estimate, 0) > 0 AND p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user', 'affiliate_api') THEN 1 ELSE 0 END) AS demand
                 FROM platforms pl
                 LEFT JOIN products p ON p.platform_id = pl.id AND p.is_active = TRUE
                 LEFT JOIN product_scores s ON s.product_id = p.id
@@ -560,7 +560,7 @@ def list_products(
                        CASE WHEN p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user') THEN p.currency ELSE NULL END AS currency,
                        CASE WHEN p.source_metadata->'field_sources'->>'rating' IN ('public_product_page', 'user') THEN p.rating ELSE NULL END AS rating,
                        CASE WHEN p.source_metadata->'field_sources'->>'reviews_count' IN ('public_product_page', 'user') THEN p.reviews_count ELSE NULL END AS reviews_count,
-                       CASE WHEN p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user') THEN p.sales_estimate ELSE NULL END AS sales_estimate,
+                       CASE WHEN p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user', 'affiliate_api') THEN p.sales_estimate ELSE NULL END AS sales_estimate,
                        CASE WHEN p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
                                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
                                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
