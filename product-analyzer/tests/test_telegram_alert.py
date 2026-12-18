@@ -21,7 +21,7 @@ class TelegramPollingLockTests(unittest.TestCase):
             "TELEGRAM_ALERT_CHAT_ID": "-1003890663047",
         }, clear=True):
             self.assertTrue(telegram_alert._allowed_chat("6008260829"))
-            self.assertTrue(telegram_alert._allowed_chat("-1003890663047"))
+            self.assertFalse(telegram_alert._allowed_chat("-1003890663047"))
             self.assertFalse(telegram_alert._allowed_chat("99999"))
         with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "*"}, clear=True):
             self.assertFalse(telegram_alert._allowed_chat("12345"))
