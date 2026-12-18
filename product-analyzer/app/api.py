@@ -364,7 +364,7 @@ def admin_inject():
     )
 
 
-@core_router.get("/opportunities/top")
+@core_router.get("/opportunities/top", dependencies=[Depends(require_admin)])
 def top_opportunities(limit: int = Query(12, ge=1, le=100)):
     conn = get_connection()
     try:
@@ -372,7 +372,7 @@ def top_opportunities(limit: int = Query(12, ge=1, le=100)):
             cur.execute("""
                 SELECT p.id, p.title, pl.name AS platform, p.current_price, p.currency,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score,
-                       COALESCE(p.sales_estimate, 0) AS clicks,
+                       (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id = p.id) AS clicks,
                        (SELECT COUNT(*) FROM store_orders so
                         WHERE so.product_id = p.id AND so.payment_status = 'PAID') AS paid_orders
                 FROM products p
