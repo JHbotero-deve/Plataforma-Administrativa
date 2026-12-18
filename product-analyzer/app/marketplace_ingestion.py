@@ -7,20 +7,29 @@ from analysis import score_product
 from db import get_connection, upsert_product
 from product_sources import enrich_product
 from promotion_bots import _search_bucket
+from pricing import publish_catalog_product
 
 
 logger = logging.getLogger(__name__)
 DISCOVERY_QUERIES = (
     ("tecnologia", "auriculares bluetooth"),
+    ("tecnologia", "mini proyector portatil"),
+    ("tecnologia", "power bank carga rapida"),
+    ("tecnologia", "accesorios celular"),
     ("hogar", "organizador cocina"),
+    ("hogar", "iluminacion led hogar"),
+    ("hogar", "aspiradora robot"),
     ("deportes", "accesorios fitness"),
+    ("deportes", "accesorios ciclismo"),
     ("belleza", "cuidado personal"),
+    ("belleza", "herramientas cabello"),
+    ("moda", "mochilas urbanas"),
 )
 
 
 def _limit(value, default=8):
     try:
-        return max(1, min(10, int(value)))
+        return max(1, min(50, int(value)))
     except (TypeError, ValueError):
         return default
 
@@ -56,7 +65,16 @@ def _persist_verified(product, category):
             )
             row = cur.fetchone() or {}
         average = float(row.get("average") or product["price"])
-        return product_id, score_product(conn, product_id, average)
+        score = score_product(conn, product_id, average)
+        published = publish_catalog_product(
+            conn,
+            product_id,
+            {**product, "current_price": product.get("price"), "category": category},
+            score,
+            commit=False,
+        )
+        conn.commit()
+        return product_id, score, bool(published)
     finally:
         conn.close()
 
@@ -107,6 +125,7 @@ def search_and_import(query, limit=8):
                     "category": category,
                     "opportunity_score": saved[1] if saved else None,
                     "verified": bool(saved and verified_metadata.get("catalog_refresh_verified")),
+                    "published": bool(saved and saved[2]),
                     "source_metadata": verified_metadata,
                 })
             except Exception as exc:
@@ -135,6 +154,7 @@ def run_marketplace_ingestion(target_per_platform=8):
         received = 0
         verified = 0
         pending = 0
+        published = 0
         duplicates = 0
         errors = []
         seen_external_ids = set()
@@ -173,6 +193,7 @@ def run_marketplace_ingestion(target_per_platform=8):
                     saved = _persist_verified(enriched, category) if is_verified else None
                     if saved:
                         verified += 1
+                        published += int(saved[2])
                     else:
                         pending += 1
                 except Exception as exc:
@@ -181,6 +202,7 @@ def run_marketplace_ingestion(target_per_platform=8):
         results[platform] = {
             "received": received,
             "verified_and_saved": verified,
+            "published": published,
             "pending_public_verification": pending,
             "duplicates_skipped": duplicates,
             "errors": errors[:8],
