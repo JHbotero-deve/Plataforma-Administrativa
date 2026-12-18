@@ -18,7 +18,7 @@ def _env_value(*names):
 def _config():
     return (
         _env_value("TELEGRAM_BOT_TOKEN", "BOT_TOKEN", "TELEGRAM_TOKEN"),
-        _env_value("TELEGRAM_CHAT_ID", "CHAT_ID"),
+        _env_value("TELEGRAM_ALERT_CHAT_ID", "TELEGRAM_CHAT_ID", "CHAT_ID"),
     )
 
 
