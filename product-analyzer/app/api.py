@@ -364,6 +364,50 @@ def admin_inject():
     )
 
 
+@core_router.get("/opportunities/top")
+def top_opportunities(limit: int = Query(12, ge=1, le=100)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.id, p.title, pl.name AS platform, p.current_price, p.currency,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score,
+                       COALESCE(p.sales_estimate, 0) AS clicks,
+                       (SELECT COUNT(*) FROM store_orders so
+                        WHERE so.product_id = p.id AND so.payment_status = 'PAID') AS paid_orders
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND p.current_price > 0
+                  AND p.currency NOT IN ('UNK', 'N/D')
+                  AND p.title IS NOT NULL
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb)
+                           ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto aliexpress %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto url-%%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%oferta destacada global%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
+                  AND p.image_url IS NOT NULL AND p.image_url <> ''
+                  AND p.product_url IS NOT NULL AND p.product_url <> ''
+                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
+                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                ORDER BY opportunity_score DESC, p.updated_at DESC
+                LIMIT %s
+            """, (limit,))
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
 @core_router.get("/pipeline/metrics", dependencies=[Depends(require_admin)])
 def pipeline_metrics():
     conn = get_connection()
