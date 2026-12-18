@@ -189,7 +189,7 @@ jobs:
         run: |
           python -m compileall -q product-analyzer/app
 
-      - name: Test product discovery and enrichment
+      - name: Test discovery, affiliate profitability and enrichment
         shell: bash
         run: |
           python -m pip install requests psycopg2-binary schedule fastapi==0.115.0 cryptography==46.0.3 httpx
