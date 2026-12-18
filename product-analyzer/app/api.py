@@ -3,8 +3,8 @@ Central Product Analyzer REST API.
 """
 
 import asyncio
+import logging
 import os
-import re
 import secrets
 import time
 import requests
@@ -42,6 +42,8 @@ from notifications import _config as _config_telegram
 from telegram_alert import _allowed_chat, _handle as handle_telegram_update
 
 API_VERSION = "1.3.0"
+logger = logging.getLogger("central_api")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -195,100 +197,43 @@ def sync_amazon_store(limit: int = Query(20, ge=1, le=20)):
     )
 
 
-def _telegram_webhook_info(token):
-    base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").strip().rstrip("/")
-    webhook_url = f"{base_url}/api/v1/telegram/webhook"
-    try:
-        response = requests.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=5)
-        payload = response.json()
-        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
-            return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No se pudo consultar getWebhookInfo."}
-        info = payload.get("result") or {}
-        return {
-            "configured": info.get("url") == webhook_url,
-            "url_matches": info.get("url") == webhook_url,
-            "pending_updates": int(info.get("pending_update_count") or 0),
-            "last_error": str(info.get("last_error_message") or "")[:240] or None,
-            "setup_error": None,
-        }
-    except (requests.RequestException, ValueError, TypeError):
-        return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No fue posible comunicarse con la API de Telegram."}
-
-
-def _set_telegram_webhook(token):
-    base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").strip().rstrip("/")
-    webhook_url = f"{base_url}/api/v1/telegram/webhook"
-    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret):
-        return {"configured": False, "setup_error": "TELEGRAM_WEBHOOK_SECRET debe usar solo letras, números, guion o guion bajo."}
-    try:
-        response = requests.post(
-            f"https://api.telegram.org/bot{token}/setWebhook",
-            json={"url": webhook_url, "secret_token": secret, "allowed_updates": ["message"]},
-            timeout=8,
-        )
-        payload = response.json()
-        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
-            description = payload.get("description") if isinstance(payload, dict) else None
-            return {"configured": False, "setup_error": str(description or f"Telegram HTTP {response.status_code}")[:240]}
-        return _telegram_webhook_info(token)
-    except (requests.RequestException, ValueError, TypeError):
-        return {"configured": False, "setup_error": "No fue posible comunicarse con la API de Telegram."}
-
-
 @core_router.get("/telegram/status")
 def telegram_status():
-    token, alert_chat_id = _config_telegram()
-    private_chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    token, chat_id = _config_telegram()
     if not token:
         return {
             "configured": False,
             "connected": False,
-            "chat_configured": bool(private_chat_id or alert_chat_id),
-            "private_chat_configured": bool(private_chat_id),
-            "alert_chat_configured": bool(alert_chat_id),
+            "chat_configured": bool(chat_id),
             "username": None,
-            "webhook_configured": False,
         }
     try:
-        response = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5)
-        payload = response.json()
-        connected = response.ok and isinstance(payload, dict) and payload.get("ok") is True
-        data = payload.get("result") or {} if connected else {}
-        if not isinstance(data, dict):
-            data = {}
-        webhook = _telegram_webhook_info(token) if connected else {"configured": False}
+        r = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=10)
+        payload = r.json()
+        if r.ok and isinstance(payload, dict) and payload.get("ok") is True:
+            data = payload.get("result") or {}
+            if not isinstance(data, dict):
+                data = {}
+            return {
+                "configured": bool(chat_id),
+                "connected": True,
+                "chat_configured": bool(chat_id),
+                "username": data.get("username"),
+            }
         return {
-            "configured": bool(private_chat_id or alert_chat_id),
-            "connected": bool(connected),
-            "chat_configured": bool(private_chat_id or alert_chat_id),
-            "private_chat_configured": bool(private_chat_id),
-            "alert_chat_configured": bool(alert_chat_id),
-            "username": data.get("username"),
-            "webhook_configured": bool(webhook.get("configured")),
-            "webhook_url_matches": bool(webhook.get("url_matches")),
-            "webhook_pending_updates": webhook.get("pending_updates", 0),
-            "webhook_last_error": webhook.get("last_error"),
-            "webhook_setup_error": webhook.get("setup_error"),
-        }
-    except (requests.RequestException, ValueError):
-        return {
-            "configured": bool(private_chat_id or alert_chat_id),
+            "configured": bool(chat_id),
             "connected": False,
-            "chat_configured": bool(private_chat_id or alert_chat_id),
-            "private_chat_configured": bool(private_chat_id),
-            "alert_chat_configured": bool(alert_chat_id),
+            "chat_configured": bool(chat_id),
             "username": None,
-            "webhook_configured": False,
         }
-
-
-@core_router.post("/telegram/webhook/setup", dependencies=[Depends(require_admin)])
-def telegram_webhook_setup():
-    token, _ = _config_telegram()
-    if not token:
-        return {"configured": False, "setup_error": "TELEGRAM_BOT_TOKEN no está configurado."}
-    return _set_telegram_webhook(token)
+    except (requests.RequestException, ValueError) as exc:
+        print(f"[telegram] status check error: {type(exc).__name__}: {exc}")
+        return {
+            "configured": bool(chat_id),
+            "connected": False,
+            "chat_configured": bool(chat_id),
+            "username": None,
+        }
 
 
 def _claim_telegram_update(update_id: int) -> bool:
@@ -387,7 +332,12 @@ async def telegram_webhook(request: Request):
     token, configured_chat = _config_telegram()
     if not token or not configured_chat:
         raise HTTPException(status_code=503, detail="Bot o chat autorizado no configurado")
-    if not _allowed_chat(chat_id):
+    allowed = _allowed_chat(chat_id)
+    print(
+        f"[telegram-webhook] chat_id={chat_id!r} allowed={allowed} "
+        f"configured_len={len(str(configured_chat).strip())}"
+    )
+    if not allowed:
         return {"status": "ignored"}
 
     claimed = await asyncio.to_thread(_claim_telegram_update, update_id)
@@ -411,6 +361,7 @@ def admin_inject():
         status_code=410,
         detail="La búsqueda por APIs de marketplaces fue retirada. Usa la importación y el enriquecimiento URL-first.",
     )
+
 
 @core_router.get("/pipeline/metrics", dependencies=[Depends(require_admin)])
 def pipeline_metrics():
@@ -645,9 +596,10 @@ def _seo_slug(value: str) -> str:
     text = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:90] or "producto"
 
+
 @core_router.get("/publications/product/{product_id}")
 def public_product(product_id: int):
-    conn=get_connection()
+    conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(f"""SELECT pc.id AS publication_id,pc.product_id,pc.title,pc.subtitle,pc.price_display,
@@ -679,15 +631,18 @@ def public_product(product_id: int):
                 LEFT JOIN categories c ON c.id=p.category_id
                 LEFT JOIN sellers seller ON seller.id=p.seller_id
                 WHERE pc.product_id=%s AND pc.is_published=TRUE AND p.is_active=TRUE
-                {PUBLIC_CARD_QUALITY_FILTER}""",(product_id,))
-            row=cur.fetchone()
-    finally: conn.close()
-    if not row: raise HTTPException(404,"Producto publicado no encontrado")
-    row["slug"]=_seo_slug(row["title"])+f"-{row['product_id']}"
-    base=os.getenv("PUBLIC_STORE_URL","https://central-7ykr.vercel.app").rstrip("/")
-    row["canonical_url"]=base+"/producto/"+row["slug"]
-    row["checkout_mode"]="CENTRAL" if str(row["platform"]).lower()=="personal" else "EXTERNAL"
+                {PUBLIC_CARD_QUALITY_FILTER}""", (product_id,))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "Producto publicado no encontrado")
+    row["slug"] = _seo_slug(row["title"]) + f"-{row['product_id']}"
+    base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+    row["canonical_url"] = base + "/producto/" + row["slug"]
+    row["checkout_mode"] = "CENTRAL" if str(row["platform"]).lower() == "personal" else "EXTERNAL"
     return row
+
 
 @core_router.post("/affiliate/click")
 def affiliate_click(payload: dict):
@@ -729,23 +684,27 @@ def affiliate_click(payload: dict):
     finally:
         conn.close()
 
+
 @core_router.get("/public/robots.txt")
 def public_robots():
-    base=os.getenv("PUBLIC_STORE_URL","https://central-7ykr.vercel.app").rstrip("/")
-    return Response(f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: {base}/sitemap.xml\n",media_type="text/plain")
+    base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+    return Response(f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: {base}/sitemap.xml\n", media_type="text/plain")
+
 
 @core_router.get("/public/sitemap.xml")
 def public_sitemap():
-    base=os.getenv("PUBLIC_STORE_URL","https://central-7ykr.vercel.app").rstrip("/")
-    conn=get_connection()
+    base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+    conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(f"SELECT pc.product_id,pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER}")
-            rows=cur.fetchall()
-    finally: conn.close()
-    urls=[base+"/",base+"/tienda"]+[base+"/producto/"+_seo_slug(r["title"])+f"-{r['product_id']}" for r in rows]
-    xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join("<url><loc>"+u+"</loc></url>" for u in urls)+"</urlset>"
-    return Response(xml,media_type="application/xml")
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    urls = [base + "/", base + "/tienda"] + [base + "/producto/" + _seo_slug(r["title"]) + f"-{r['product_id']}" for r in rows]
+    xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join("<url><loc>" + u + "</loc></url>" for u in urls) + "</urlset>"
+    return Response(xml, media_type="application/xml")
+
 
 class ProductImport(BaseModel):
     url: str = Field(min_length=10, max_length=2000)
@@ -929,7 +888,7 @@ def import_products_from_cli_batch(
             })
         except HTTPException as exc:
             items.append({"index": index, "ok": False, "status_code": exc.status_code, "error": exc.detail})
-        except Exception as exc:
+        except Exception:
             logger.exception("CLI batch item %s failed", index)
             items.append({"index": index, "ok": False, "status_code": 500, "error": "No fue posible procesar este producto."})
     imported = sum(1 for item in items if item["ok"])
@@ -993,22 +952,24 @@ def create_personal_product(
                     previous_price=EXCLUDED.previous_price,currency=EXCLUDED.currency,
                     stock=EXCLUDED.stock,is_active=TRUE,catalog_expires_at=NULL,updated_at=NOW()
                 RETURNING id
-            """,(platform["id"],category["id"],sku,sku,payload.title.strip(),payload.description,
-                 payload.image_url,Json(payload.image_gallery or []),payload.product_url,payload.price,payload.previous_price,
-                 payload.currency.upper(),payload.stock))
-            product_id=cur.fetchone()["id"]
-            cur.execute("INSERT INTO price_history(product_id,price) VALUES(%s,%s)",(product_id,payload.price))
+            """, (platform["id"], category["id"], sku, sku, payload.title.strip(), payload.description,
+                  payload.image_url, Json(payload.image_gallery or []), payload.product_url, payload.price, payload.previous_price,
+                  payload.currency.upper(), payload.stock))
+            product_id = cur.fetchone()["id"]
+            cur.execute("INSERT INTO price_history(product_id,price) VALUES(%s,%s)", (product_id, payload.price))
             cur.execute("""SELECT p.id,p.title,pl.name AS platform,c.name AS category,p.current_price,
                 p.previous_price,p.currency,p.image_url,p.image_gallery,p.product_url,p.stock,p.sku,p.description,p.updated_at
                 FROM products p JOIN platforms pl ON pl.id=p.platform_id LEFT JOIN categories c ON c.id=p.category_id
-                WHERE p.id=%s""",(product_id,))
-            saved=cur.fetchone()
+                WHERE p.id=%s""", (product_id,))
+            saved = cur.fetchone()
         conn.commit()
-        return {"product":saved}
+        return {"product": saved}
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -1021,20 +982,26 @@ class ProductImages(BaseModel):
     "/products/{product_id}/images", dependencies=[Depends(require_admin)]
 )
 def update_product_images(product_id: int, payload: ProductImages):
-    clean=[str(x).strip() for x in payload.images if str(x).strip()]
-    if len(clean)>5: raise HTTPException(status_code=400, detail="Máximo 5 imágenes por producto")
-    if any(len(x)>2_000_000 for x in clean): raise HTTPException(status_code=400, detail="Cada imagen es demasiado grande")
-    conn=get_connection()
+    clean = [str(x).strip() for x in payload.images if str(x).strip()]
+    if len(clean) > 5:
+        raise HTTPException(status_code=400, detail="Máximo 5 imágenes por producto")
+    if any(len(x) > 2_000_000 for x in clean):
+        raise HTTPException(status_code=400, detail="Cada imagen es demasiado grande")
+    conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute("""UPDATE products SET image_gallery=%s,image_url=%s,updated_at=NOW()
-                           WHERE id=%s RETURNING id,image_url,image_gallery,updated_at""",(Json(clean),clean[0] if clean else None,product_id))
-            result=cur.fetchone()
-            if not result: raise HTTPException(status_code=404,detail="Producto no encontrado")
-        conn.commit(); return result
+                           WHERE id=%s RETURNING id,image_url,image_gallery,updated_at""", (Json(clean), clean[0] if clean else None, product_id))
+            result = cur.fetchone()
+            if not result:
+                raise HTTPException(status_code=404, detail="Producto no encontrado")
+        conn.commit()
+        return result
     except HTTPException:
-        conn.rollback(); raise
-    finally: conn.close()
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 class ModelUpdate(BaseModel):
@@ -1115,76 +1082,5 @@ def price_comparison(limit: int = Query(100, ge=1, le=500)):
             return cur.fetchall()
     finally:
         conn.close()
-
-
-@core_router.get("/opportunities/top", dependencies=[Depends(require_admin)])
-def top_opportunities(limit: int = Query(20, ge=1, le=100)):
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.id,
-                       p.title, pl.name AS platform, c.name AS category,
-                       p.current_price, p.currency,
-                       CASE WHEN p.source_metadata->'field_sources'->>'rating' IN ('public_product_page', 'user') THEN p.rating ELSE NULL END AS rating,
-                       CASE WHEN p.source_metadata->'field_sources'->>'reviews_count' IN ('public_product_page', 'user') THEN p.reviews_count ELSE NULL END AS reviews_count,
-                       CASE WHEN p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user') THEN p.sales_estimate ELSE NULL END AS sales_estimate,
-                       s.price_score, s.demand_score, s.trend_score, s.opportunity_score,
-                       p.product_url, p.image_url, p.updated_at, p.catalog_expires_at,
-                       p.model_url, p.model_shape, p.source_metadata,
-                                   p.source_metadata->>'competitive_tier' AS competitive_tier,
-                                   COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score,
-                                   p.source_metadata->>'detected_brand' AS detected_brand,
-                                   COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs,
-                                   COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop,
-                       COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) AS missing_fields,
-                       CASE WHEN COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
-                                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
-                                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
-                                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
-                                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
-                                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
-                                   AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
-                                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
-                            THEN 'verified' ELSE 'incomplete' END AS data_quality
-                FROM product_scores s
-                JOIN products p ON p.id = s.product_id
-                JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN categories c ON c.id = p.category_id
-                WHERE p.is_active = TRUE
-                  AND COALESCE(s.opportunity_score, 0) >= 60
-                  AND p.current_price > 0
-                  AND p.currency NOT IN ('UNK', 'N/D')
-                  AND p.product_url IS NOT NULL AND p.product_url <> ''
-                  AND p.image_url IS NOT NULL AND p.image_url <> ''
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto aliexpress %%'
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto url-%%'
-                  AND LOWER(COALESCE(p.title, '')) NOT IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url')
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%oferta destacada global%%'
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%producto verificado con%%'
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%titulo real del producto%%'
-                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%nombre real del producto%%'
-                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
-                                   AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
-                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
-                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
-                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
-                ORDER BY COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) DESC, COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, p.updated_at DESC
-                LIMIT %s
-                """,
-                (limit,),
-            )
-            return cur.fetchall()
-    finally:
-        conn.close()
-
 
 app.include_router(core_router, prefix="/api/v1")
