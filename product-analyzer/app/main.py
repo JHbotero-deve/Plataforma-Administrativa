@@ -51,16 +51,39 @@ def expire_catalog():
         conn.close()
 
 
+def _run_marketplace_discovery():
+    try:
+        from marketplace_ingestion import run_marketplace_ingestion
+        target = os.getenv("MARKETPLACE_DISCOVERY_TARGET_PER_PLATFORM", "8")
+        results = run_marketplace_ingestion(target_per_platform=target)
+        for platform, result in (results or {}).items():
+            print(
+                f"[marketplace-discovery] {platform}: "
+                f"recibidos={result.get('received', 0)} "
+                f"inyectados={result.get('verified_and_saved', 0)} "
+                f"pendientes={result.get('pending_public_verification', 0)} "
+                f"estado={result.get('status', 'unknown')}"
+            )
+        return results
+    except Exception as exc:
+        print(f"[marketplace-discovery] error general: {type(exc).__name__}: {str(exc)[:200]}")
+        return {}
+
+
 def _run_internal_high_revenue_harvest():
     try:
         from discount_harvester import harvest_discounted_products
-        return harvest_discounted_products(min_per_store=50)
-    except Exception:
+        result = harvest_discounted_products(min_per_store=50)
+        print(f"[discount-harvest] resultado: {str(result)[:500]}")
+        return result
+    except Exception as exc:
+        print(f"[discount-harvest] error: {type(exc).__name__}: {str(exc)[:200]}")
         return None
 
 
 def run_pipeline():
-    print("== Iniciando catálogo URL-first: solo páginas públicas de producto ==")
+    print("== Iniciando ciclo automático de búsqueda e ingesta de marketplaces ==")
+    _run_marketplace_discovery()
     conn = get_connection()
     try:
         recovered = enrich_pending_products(conn, limit=80, max_workers=4)
@@ -189,6 +212,7 @@ def _broadcast_top_harvested_deals(limit: int = 5):
                 SELECT p.id,
                        p.title,
                        p.current_price,
+                       p.currency,
                        p.image_url,
                        COALESCE(p.affiliate_url, pc.product_url, p.product_url) AS final_url,
                        pl.name AS platform,
@@ -212,17 +236,20 @@ def _broadcast_top_harvested_deals(limit: int = 5):
 
             for deal in deals:
                 try:
-                    send_telegram_alert({
+                    notified = send_telegram_alert({
                         "title": deal["title"],
                         "price": deal["current_price"],
                         "previous_price": deal["previous_price"],
                         "discount_pct": round(float(deal["discount_pct"]), 0),
-                        "currency": "COP",
+                        "currency": deal["currency"],
                         "image_url": deal["image_url"],
                         "url": build_url(deal["title"], deal["final_url"]),
                         "score": round(float(deal["opportunity_score"]), 1),
                         "platform": deal["platform"],
                     })
+                    if not notified:
+                        print(f"[telegram-autopost] Telegram no confirmó el envío del producto {deal['id']}; se reintentará.")
+                        continue
                     cur.execute("""
                         UPDATE products
                         SET source_metadata = COALESCE(source_metadata, '{}'::jsonb) ||
