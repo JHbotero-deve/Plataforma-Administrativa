@@ -330,5 +330,45 @@ class AliExpressPromotionBotTests(unittest.TestCase):
         self.assertEqual(result, product["affiliate_url"])
 
 
+    def test_reviewer_accepts_profitable_offer_with_fifteen_percent_discount(self):
+        raw = {
+            "product_id": "1005001234567890",
+            "product_title": "Organizador de cocina",
+            "product_detail_url": "https://www.aliexpress.com/item/1005001234567890.html",
+            "promotion_link": "https://s.click.aliexpress.com/e/abc123",
+            "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/image.jpg",
+            "target_sale_price": "20.00",
+            "target_original_price": "25.00",
+            "discount": "20%",
+            "evaluate_rate": "95%",
+            "lastest_volume": "1000",
+            "commission_rate": "8%",
+        }
+        product = promotion_bots._normalize_product(raw, "hogar")
+        self.assertIsNotNone(product)
+        self.assertTrue(promotion_bots._review_product(product))
+        self.assertEqual(product["source_metadata"]["commission_rate_pct"], 8)
+        self.assertEqual(product["source_metadata"]["estimated_commission"], 1.6)
+
+    def test_search_bucket_uses_rotating_page_and_requested_page_size(self):
+        payload = {
+            "aliexpress_affiliate_product_query_response": {
+                "resp_result": {"resp_code": 200, "result": {"products": []}}
+            }
+        }
+        with patch.object(promotion_bots, "aliexpress_api_request", return_value=payload) as request:
+            result = promotion_bots._search_bucket(
+                "tecnologia",
+                "power bank",
+                page_no=7,
+                review=False,
+                minimum_discount=0,
+                limit=4,
+            )
+        self.assertEqual(result, [])
+        params = request.call_args.args[1]
+        self.assertEqual(params["page_no"], "7")
+        self.assertEqual(params["page_size"], "4")
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock
 
-from pricing import build_customer_offer, publish_catalog_product, publish_discounted_offer
+from pricing import build_customer_offer, estimate_affiliate_commission, publish_catalog_product, publish_discounted_offer
 
 
 class CustomerOfferTests(unittest.TestCase):
@@ -13,7 +13,7 @@ class CustomerOfferTests(unittest.TestCase):
         self.assertEqual(offer["savings_amount"], 50.0)
 
     def test_rejects_offer_without_positive_margin(self):
-        self.assertIsNone(build_customer_offer(70, 100))
+        self.assertIsNone(build_customer_offer(90, 100))
 
     def test_rejects_missing_or_invalid_reference_price(self):
         self.assertIsNone(build_customer_offer(20, None))
@@ -48,7 +48,7 @@ class CustomerOfferTests(unittest.TestCase):
 
     def test_unpublishes_products_without_qualifying_margin(self):
         connection = MagicMock()
-        offer = publish_discounted_offer(connection, 10, {"current_price": 70, "previous_price": 100, "title": "Bolso", "image_url": "https://img.example/bolso.jpg"})
+        offer = publish_discounted_offer(connection, 10, {"current_price": 90, "previous_price": 100, "title": "Bolso", "image_url": "https://img.example/bolso.jpg"})
         self.assertIsNone(offer)
         query = connection.cursor.return_value.__enter__.return_value.execute.call_args
         self.assertIn("is_published = FALSE", query.args[0])
@@ -155,6 +155,18 @@ class CustomerOfferTests(unittest.TestCase):
         })
         self.assertEqual(result["publication_type"], "catalog")
 
+
+    def test_commission_requires_the_real_marketplace_rate(self):
+        self.assertIsNone(estimate_affiliate_commission(100, platform="aliexpress"))
+        self.assertEqual(estimate_affiliate_commission(100, platform="aliexpress", commission_rate=8), 8.0)
+
+    def test_commission_accepts_fractional_api_rate(self):
+        self.assertEqual(estimate_affiliate_commission(100, commission_rate=0.08), 8.0)
+
+    def test_customer_offer_accepts_a_real_discount_below_forty_percent(self):
+        offer = build_customer_offer(80, 100, min_discount_pct=15, commission_rate=8)
+        self.assertEqual(offer["discount_pct"], 20.0)
+        self.assertEqual(offer["estimated_commission"], 6.4)
 
 if __name__ == "__main__":
     unittest.main()

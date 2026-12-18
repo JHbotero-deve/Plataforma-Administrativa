@@ -364,6 +364,50 @@ def admin_inject():
     )
 
 
+@core_router.get("/opportunities/top", dependencies=[Depends(require_admin)])
+def top_opportunities(limit: int = Query(12, ge=1, le=100)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.id, p.title, pl.name AS platform, p.current_price, p.currency,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score,
+                       (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id = p.id) AS clicks,
+                       (SELECT COUNT(*) FROM store_orders so
+                        WHERE so.product_id = p.id AND so.payment_status = 'PAID') AS paid_orders
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND p.current_price > 0
+                  AND p.currency NOT IN ('UNK', 'N/D')
+                  AND p.title IS NOT NULL
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb)
+                           ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto aliexpress %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto url-%%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%oferta destacada global%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
+                  AND p.image_url IS NOT NULL AND p.image_url <> ''
+                  AND p.product_url IS NOT NULL AND p.product_url <> ''
+                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
+                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                ORDER BY opportunity_score DESC, p.updated_at DESC
+                LIMIT %s
+            """, (limit,))
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
 @core_router.get("/pipeline/metrics", dependencies=[Depends(require_admin)])
 def pipeline_metrics():
     conn = get_connection()
@@ -397,7 +441,7 @@ def intelligence_overview():
             cur.execute("""
                 SELECT
                     COUNT(*) AS active_products,
-                    SUM(CASE WHEN COALESCE(sales_estimate, 0) > 0 THEN 1 ELSE 0 END) AS products_with_demand,
+                    SUM(CASE WHEN COALESCE(sales_estimate, 0) > 0 AND source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user', 'affiliate_api') THEN 1 ELSE 0 END) AS products_with_demand,
                     SUM(CASE WHEN COALESCE(s.opportunity_score, 0) >= 70 THEN 1 ELSE 0 END) AS high_opportunity,
                     AVG(COALESCE(s.opportunity_score, 0)) AS avg_opportunity,
                     SUM(CASE WHEN catalog_expires_at <= NOW() + INTERVAL '24 hours' THEN 1 ELSE 0 END) AS expiring_24h
@@ -436,7 +480,7 @@ def intelligence_overview():
                 SELECT pl.name AS platform,
                        COUNT(p.id) AS products,
                        AVG(COALESCE(s.opportunity_score, 0)) AS avg_score,
-                       SUM(CASE WHEN COALESCE(p.sales_estimate, 0) > 0 THEN 1 ELSE 0 END) AS demand
+                       SUM(CASE WHEN COALESCE(p.sales_estimate, 0) > 0 AND p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user', 'affiliate_api') THEN 1 ELSE 0 END) AS demand
                 FROM platforms pl
                 LEFT JOIN products p ON p.platform_id = pl.id AND p.is_active = TRUE
                 LEFT JOIN product_scores s ON s.product_id = p.id
@@ -516,7 +560,7 @@ def list_products(
                        CASE WHEN p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user') THEN p.currency ELSE NULL END AS currency,
                        CASE WHEN p.source_metadata->'field_sources'->>'rating' IN ('public_product_page', 'user') THEN p.rating ELSE NULL END AS rating,
                        CASE WHEN p.source_metadata->'field_sources'->>'reviews_count' IN ('public_product_page', 'user') THEN p.reviews_count ELSE NULL END AS reviews_count,
-                       CASE WHEN p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user') THEN p.sales_estimate ELSE NULL END AS sales_estimate,
+                       CASE WHEN p.source_metadata->'field_sources'->>'sales_estimate' IN ('public_product_page', 'user', 'affiliate_api') THEN p.sales_estimate ELSE NULL END AS sales_estimate,
                        CASE WHEN p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
                                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
                                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
