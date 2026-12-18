@@ -5,6 +5,7 @@ import math
 from amazon_creators import search_products as search_amazon
 from analysis import score_product
 from db import get_connection, upsert_product
+from pricing import build_customer_offer, publish_discounted_offer
 from product_sources import enrich_product
 from promotion_bots import _search_bucket
 
@@ -33,17 +34,26 @@ def _search_candidates(platform, query, category, limit):
     raise ValueError("Marketplace no admitido.")
 
 
-def _persist_verified(product, category):
-    metadata = product.get("source_metadata") or {}
+def _persist_verified(product, category, min_discount_pct=40):
+    metadata = dict(product.get("source_metadata") or {})
     if not metadata.get("catalog_refresh_verified") or metadata.get("enrichment_status") != "complete":
         return None
+    field_sources = metadata.get("field_sources") or {}
+    if any(field_sources.get(field) not in {"public_product_page", "user"} for field in ("title", "price", "currency", "image_url")):
+        return None
+    price = product.get("price") if product.get("price") is not None else product.get("current_price")
+    previous_price = product.get("previous_price") or metadata.get("previous_price")
+    offer = build_customer_offer(price, previous_price, min_discount_pct=min_discount_pct, category=category, platform=product.get("platform"))
+    if not offer or not product.get("title") or not product.get("image_url") or not product.get("product_url"):
+        return None
+    metadata.update({"previous_price": offer["reference_price"], "discount_pct": offer["discount_pct"], "minimum_discount_pct": min_discount_pct})
+    product = dict(product)
+    product["previous_price"] = offer["reference_price"]
+    product["source_metadata"] = metadata
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO categories(name) VALUES(%s) ON CONFLICT(name) DO NOTHING",
-                (category,),
-            )
+            cur.execute("INSERT INTO categories(name) VALUES(%s) ON CONFLICT(name) DO NOTHING", (category,))
         conn.commit()
         product_id = upsert_product(conn, product["platform"], category, product)
         with conn.cursor() as cur:
@@ -55,13 +65,20 @@ def _persist_verified(product, category):
                 (category, product.get("currency") or "USD"),
             )
             row = cur.fetchone() or {}
-        average = float(row.get("average") or product["price"])
-        return product_id, score_product(conn, product_id, average)
+        average = float(row.get("average") or price)
+        score = score_product(conn, product_id, average)
+        published = publish_discounted_offer(conn, product_id, {
+            "title": product["title"], "current_price": price, "previous_price": offer["reference_price"],
+            "currency": product.get("currency"), "image_url": product["image_url"],
+            "product_url": product["product_url"], "affiliate_url": product.get("affiliate_url"),
+            "category": category, "platform": product["platform"],
+        }, score)
+        return (product_id, score) if published else None
     finally:
         conn.close()
 
 
-def search_and_import(query, limit=8):
+def search_and_import(query, limit=8, min_discount_pct=40):
     """Busca en ambos marketplaces; solo guarda y puntúa datos verificados por URL."""
     query = " ".join(str(query or "").split())[:120]
     if not query:
@@ -94,7 +111,16 @@ def search_and_import(query, limit=8):
                 verified = enrich_product(candidate, force=True)
                 verified_metadata = verified.get("source_metadata") or {}
                 is_verified = bool(verified_metadata.get("catalog_refresh_verified") and verified_metadata.get("enrichment_status") == "complete")
-                saved = _persist_verified(verified, category) if is_verified else None
+                offer = build_customer_offer(
+                    verified.get("price") if verified.get("price") is not None else verified.get("current_price"),
+                    verified.get("previous_price") or verified_metadata.get("previous_price"),
+                    min_discount_pct=min_discount_pct, category=category, platform=platform,
+                ) if is_verified else None
+                if offer:
+                    verified_metadata.update({"previous_price": offer["reference_price"], "discount_pct": offer["discount_pct"], "minimum_discount_pct": min_discount_pct})
+                    verified["previous_price"] = offer["reference_price"]
+                    verified["source_metadata"] = verified_metadata
+                saved = _persist_verified(verified, category, min_discount_pct=min_discount_pct) if offer else None
                 products.append({
                     "id": saved[0] if saved else None,
                     "title": verified.get("title") or candidate.get("title"),
@@ -106,7 +132,8 @@ def search_and_import(query, limit=8):
                     "platform": platform,
                     "category": category,
                     "opportunity_score": saved[1] if saved else None,
-                    "verified": bool(saved and verified_metadata.get("catalog_refresh_verified")),
+                    "verified": bool(is_verified),
+                    "published": bool(saved),
                     "source_metadata": verified_metadata,
                 })
             except Exception as exc:
@@ -125,7 +152,7 @@ def _is_provider_auth_error(error):
     ))
 
 
-def run_marketplace_ingestion(target_per_platform=8):
+def run_marketplace_ingestion(target_per_platform=8, min_discount_pct=40):
     """Ciclo de descubrimiento independiente: una API fallida no detiene la otra."""
     target = _limit(target_per_platform)
     per_query = max(1, math.ceil(target / len(DISCOVERY_QUERIES)))
@@ -156,7 +183,7 @@ def run_marketplace_ingestion(target_per_platform=8):
                     enriched = enrich_product(candidate, force=True)
                     metadata = enriched.get("source_metadata") or {}
                     is_verified = bool(metadata.get("catalog_refresh_verified") and metadata.get("enrichment_status") == "complete")
-                    saved = _persist_verified(enriched, category) if is_verified else None
+                    saved = _persist_verified(enriched, category, min_discount_pct=min_discount_pct) if is_verified else None
                     if saved:
                         verified += 1
                     else:

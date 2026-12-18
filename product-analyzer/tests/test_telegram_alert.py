@@ -134,34 +134,33 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertIn("/agregar URL", send.call_args.args[2])
 
-    def test_search_command_uses_only_local_catalog(self):
+    def test_search_command_uses_external_discovery_and_publishes_verified_offers(self):
         send = MagicMock(return_value=True)
-        products = [{"title": "Auriculares", "current_price": 25, "currency": "USD"}]
-
+        imported = {"products": [{"id": 42, "published": True}], "errors": []}
+        rows = [{"title": "Auriculares", "current_price": 25, "currency": "USD"}]
         with (
-            patch.object(telegram_alert, "_search_products", return_value=products) as search,
+            patch("marketplace_ingestion.search_and_import", return_value=imported) as search,
+            patch("main._broadcast_top_harvested_deals"),
+            patch.object(telegram_alert, "_products_by_ids", return_value=rows),
             patch.object(telegram_alert, "_send", send),
             patch.object(telegram_alert, "_send_product", return_value=True) as send_product,
         ):
             result = telegram_alert._handle("token", "chat", "/buscar auriculares")
-
         self.assertTrue(result)
-        search.assert_called_once_with("auriculares", limit=8)
+        search.assert_called_once_with("auriculares", limit=8, min_discount_pct=40)
         send_product.assert_called_once()
-        self.assertIn("Resultados del catálogo", send.call_args_list[0].args[2])
+        self.assertIn("publicadas automáticamente", send.call_args_list[1].args[2])
 
-    def test_search_command_does_not_queue_external_search_when_no_local_results(self):
+    def test_search_command_reports_when_no_verified_discounted_products_exist(self):
         send = MagicMock(return_value=True)
-
         with (
-            patch.object(telegram_alert, "_search_products", return_value=[]),
+            patch("marketplace_ingestion.search_and_import", return_value={"products": [], "errors": []}),
+            patch("main._broadcast_top_harvested_deals"),
             patch.object(telegram_alert, "_send", send),
         ):
             result = telegram_alert._handle("token", "chat", "/buscar teclado")
-
         self.assertTrue(result)
-        self.assertIn("No hay coincidencias", send.call_args.args[2])
-        self.assertIn("/agregar URL", send.call_args.args[2])
+        self.assertIn("descuento real mínimo del 40%", send.call_args.args[2])
 
     def test_search_matches_category_as_well_as_title(self):
         connection = MagicMock()
@@ -177,15 +176,15 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertEqual(products, cursor.fetchall.return_value)
         connection.close.assert_called_once()
 
-    def test_publish_command_explains_studio_workflow(self):
+    def test_publish_command_explains_automatic_verified_publication(self):
         send = MagicMock(return_value=True)
 
         with patch.object(telegram_alert, "_send", send):
             result = telegram_alert._handle("token", "chat", "/publicar")
 
         self.assertTrue(result)
-        self.assertIn("Studio", send.call_args.args[2])
-        self.assertIn("Telegram no publica", send.call_args.args[2])
+        self.assertIn("automáticamente", send.call_args.args[2])
+        self.assertIn("40%", send.call_args.args[2])
 
     def test_add_accepts_a_plain_product_url(self):
         product = {
@@ -429,17 +428,15 @@ class SupportedMarketplaceTests(unittest.TestCase):
 
 
 
-    def test_buscar_does_not_call_external_marketplace_search(self):
+    def test_buscar_calls_external_marketplace_search(self):
         send = MagicMock(return_value=True)
         with (
-            patch.object(telegram_alert, "_search_products", return_value=[]),
-            patch("marketplace_ingestion.search_and_import") as external_search,
+            patch("marketplace_ingestion.search_and_import", return_value={"products": [], "errors": []}) as external_search,
+            patch("main._broadcast_top_harvested_deals"),
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
-        external_search.assert_not_called()
-        self.assertIn("No hay coincidencias", send.call_args.args[2])
-        self.assertIn("/agregar URL", send.call_args.args[2])
+        external_search.assert_called_once_with("auriculares", limit=8, min_discount_pct=40)
 
     def test_producto_command_is_alias_for_agregar(self):
         imported = (73, {"title": "Auriculares"}, 68.5)

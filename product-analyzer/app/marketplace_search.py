@@ -12,7 +12,7 @@ def search_and_publish(query):
         "found": len(products),
         "verified": sum(1 for product in products if product.get("verified")),
         "pending_verification": sum(1 for product in products if not product.get("verified")),
-        "published": 0,
+        "published": sum(1 for product in products if product.get("published")),
         "products": products,
         "errors": result.get("errors") or [],
     }

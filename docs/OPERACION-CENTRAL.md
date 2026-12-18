@@ -58,7 +58,7 @@ Datos mínimos para mostrar una tarjeta: título real, precio positivo, imagen H
 6. Si el health falla, revisar primero los logs del servicio FastAPI en Vercel y la conexión a Neon. No cambiar variables secretas sin evidencia.
 7. Si el worker no enriquece, revisar el estado y los logs del Daemon `central-worker` y confirmar que el deployment contiene la versión actual de `product_sources.py` y `main.py`. Distinguir si falló la lectura de URL, el respaldo opcional de API o la validación de campos; un fallo de API no debe impedir procesar la URL.
 8. Si un enlace corto no se resuelve, revisar el destino de cada redirección y el estado parcial. No desactivar la lista de dominios permitidos ni permitir hosts arbitrarios.
-9. En Telegram, `/estado` distingue total registrado, activos, inactivos, vencidos y registros con URL. `/buscar término` necesita un término; `/buscar` sin argumento solo devuelve el uso. `/modelar` primero informa que inició, revalida hasta 20 URLs pendientes y luego reporta los productos puntuados y los errores.
+9. En Telegram, `/estado` distingue total registrado, activos, inactivos, vencidos y registros con URL. `/buscar término` busca externamente y publica las ofertas verificadas con descuento real mínimo de 40%; `/buscar` sin argumento lista productos existentes. `/inyectar [cantidad]` ejecuta el ciclo oficial manualmente. `/modelar` revalida URLs pendientes.
 
 ## Comprobaciones antes de publicar un cambio
 
@@ -84,3 +84,16 @@ No subir claves, cookies, tokens ni credenciales al repositorio. No imprimir sec
 - API y paginación: `product-analyzer/app/api.py`.
 - Tienda: `product-analyzer/frontend/tienda.html`.
 - Arquitectura URL-first: `docs/ARQUITECTURA-URL-FIRST.md`.
+
+
+## Automatización de ofertas de Telegram
+
+- El worker de Vercel ejecuta el trabajo independiente `discovery` al iniciar y después cada 2 horas. El trabajo usa bloqueo asesor de Neon para evitar dos ejecuciones simultáneas.
+- La búsqueda externa usa los conectores/API oficiales de Amazon y AliExpress y valida cada URL pública antes de guardar.
+- Solo se inyectan y publican productos con título, precio, moneda, imagen y URL verificados, y descuento calculado desde precio actual y precio anterior de al menos 40%. No se usan ratings, reseñas ni ventas sintéticas.
+- `/buscar término` busca en ambos marketplaces, guarda y publica las ofertas elegibles en Central y envía las nuevas ofertas al canal de Telegram configurado. `/inyectar [cantidad]` ejecuta manualmente el mismo flujo por categoría y tienda.
+- Los productos que no cumplen el descuento mínimo o no pueden verificarse no se publican. Los fallos de un proveedor no detienen la búsqueda del otro.
+- El pipeline de catálogo continúa cada 15 minutos y las notificaciones pendientes cada minuto. La publicación de ofertas conserva su precio anterior y descuento al refrescar la tarjeta.
+- La confirmación de entrega de Telegram es obligatoria para marcar una oferta como notificada; si el envío falla, el siguiente ciclo puede reintentarlo.
+- Configuración activa en código: descuento mínimo 40%, objetivo de 8 candidatos por tienda en cada ciclo. Los tokens y credenciales se mantienen únicamente en variables de entorno.
+

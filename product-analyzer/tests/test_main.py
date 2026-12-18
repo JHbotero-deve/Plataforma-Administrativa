@@ -32,6 +32,7 @@ class WorkerPipelineTests(unittest.TestCase):
         ]
         cursor.fetchone.side_effect = [
             {"category": "accesorios", "currency": "USD"},
+            (True,),
             {
                 "title": "Producto real",
                 "current_price": 20,
@@ -45,10 +46,10 @@ class WorkerPipelineTests(unittest.TestCase):
             patch.object(main, "expire_catalog") as expire,
             patch.object(main, "enrich_pending_products", return_value=0) as enrich,
             patch.object(main, "publish_catalog_product", return_value=None) as publish,
+            patch.object(main, "publish_discounted_offer", return_value=None),
             patch.object(main, "score_product", return_value=80) as score,
             patch.object(main, "send_telegram_alert", side_effect=RuntimeError("Telegram unavailable")) as alert,
             patch.object(main, "creator_configured", return_value=False) as creator,
-            patch.object(main, "_run_internal_high_revenue_harvest", return_value=None),
             patch("builtins.print") as output,
         ):
             main.run_pipeline()
@@ -61,6 +62,7 @@ class WorkerPipelineTests(unittest.TestCase):
         creator.assert_called_once()
         self.assertTrue(any("SELECT p.id" in call.args[0] for call in cursor.execute.call_args_list))
         self.assertTrue(any("telegram" in str(call.args[0]).lower() or "error" in str(call.args[0]).lower() or "ciclo" in str(call.args[0]).lower() for call in output.call_args_list))
+        self.assertFalse(any("UPDATE products" in call.args[0] and "telegram_notified_at" in call.args[0] for call in cursor.execute.call_args_list))
         self.assertGreaterEqual(connection.close.call_count, 1)
 
 

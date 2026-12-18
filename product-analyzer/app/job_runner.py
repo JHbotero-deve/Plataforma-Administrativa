@@ -4,8 +4,9 @@ import psycopg2
 from init_db import _postgres_dsn, init_database
 from main import run_pipeline
 from store_notifications import process_pending_notifications
+from marketplace_ingestion import run_marketplace_ingestion
 
-LOCK_KEYS = {"pipeline": 2026121701, "notifications": 2026121702}
+LOCK_KEYS = {"pipeline": 2026121701, "notifications": 2026121702, "discovery": 2026121703}
 
 
 def run_job(name: str) -> bool:
@@ -24,6 +25,12 @@ def run_job(name: str) -> bool:
             return False
         if name == "pipeline":
             run_pipeline()
+        elif name == "discovery":
+            result = run_marketplace_ingestion(target_per_platform=8, min_discount_pct=40)
+            print("[job:discovery] " + " | ".join(
+                f"{platform}: recibidos={item.get('received', 0)} publicados={item.get('verified_and_saved', 0)} estado={item.get('status')}"
+                for platform, item in result.items()
+            ))
         else:
             result = process_pending_notifications(limit=100)
             print(
