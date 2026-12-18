@@ -148,7 +148,6 @@ def _is_provider_auth_error(error):
 def run_marketplace_ingestion(target_per_platform=8):
     """Ciclo de descubrimiento independiente: una API fallida no detiene la otra."""
     target = _limit(target_per_platform)
-    per_query = max(1, math.ceil(target / len(DISCOVERY_QUERIES)))
     results = {}
     for platform in ("amazon", "aliexpress"):
         received = 0
@@ -158,9 +157,14 @@ def run_marketplace_ingestion(target_per_platform=8):
         duplicates = 0
         errors = []
         seen_external_ids = set()
-        for category, query in DISCOVERY_QUERIES:
+        for query_index, (category, query) in enumerate(DISCOVERY_QUERIES):
+            remaining = target - received
+            if remaining <= 0:
+                break
+            queries_left = len(DISCOVERY_QUERIES) - query_index
+            per_query = min(10, max(1, math.ceil(remaining / queries_left)))
             try:
-                candidates = _search_candidates(platform, query, category, min(10, per_query))
+                candidates = _search_candidates(platform, query, category, per_query)
             except Exception as exc:
                 errors.append(f"{category}: {type(exc).__name__}: {str(exc)[:160]}")
                 if _is_provider_auth_error(exc):
@@ -170,6 +174,7 @@ def run_marketplace_ingestion(target_per_platform=8):
                     )
                     break
                 continue
+            candidates = candidates[:remaining]
             received += len(candidates)
             for candidate in candidates:
                 candidate = dict(candidate)
