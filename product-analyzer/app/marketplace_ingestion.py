@@ -44,7 +44,7 @@ def _search_candidates(platform, query, category, limit, page=1):
     if platform == "amazon":
         return search_amazon(query, category, limit=limit, page=page) or []
     if platform == "aliexpress":
-        return _search_bucket(category, query, page_no=page, review=False, minimum_discount=0)[:limit]
+        return _search_bucket(category, query, page_no=page, review=False, minimum_discount=0, limit=limit)[:limit]
     raise ValueError("Marketplace no admitido.")
 
 
