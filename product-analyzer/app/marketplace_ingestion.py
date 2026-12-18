@@ -121,7 +121,8 @@ def _is_provider_auth_error(error):
     return any(term in message for term in (
         "invalid_scope", "invalid_client", "invalidappkey", "invalid app key",
         "invalidappsecret", "invalid app secret", "insufficientpermission",
-        "insufficient permission", "unauthorized",
+        "insufficient permission", "unauthorized", "requiere credenciales",
+        "faltan credenciales", "credenciales oficiales", "no está configurada",
     ))
 
 
