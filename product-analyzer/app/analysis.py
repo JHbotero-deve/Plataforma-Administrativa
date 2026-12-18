@@ -10,7 +10,7 @@
     return round(max(0, min(100, market_score)), 2)
 
 
-def compute_demand_score(rating, reviews_count, sales_estimate) -> float:
+def compute_demand_score(rating, reviews_count, sales_estimate, commission_rate_pct=None) -> float:
     rating = float(rating or 0)
     reviews_count = float(reviews_count or 0)
     sales_estimate = float(sales_estimate or 0)
@@ -21,7 +21,15 @@ def compute_demand_score(rating, reviews_count, sales_estimate) -> float:
     reviews_component = min(reviews_count / 5, 30)  # hasta 30 puntos
     sales_component = min(sales_estimate / 10, 30)  # hasta 30 puntos
 
-    return round(rating_component + reviews_component + sales_component, 2)
+    demand_score = rating_component + reviews_component + sales_component
+    try:
+        commission_rate = float(commission_rate_pct or 0)
+    except (TypeError, ValueError):
+        commission_rate = 0
+    if commission_rate > 0 and commission_rate <= 100:
+        commission_score = min(100, commission_rate * 10)
+        demand_score = demand_score * 0.8 + commission_score * 0.2
+    return round(demand_score, 2)
 
 
 def compute_trend_score(price_history: list) -> float:
@@ -63,10 +71,12 @@ def score_product(conn, product_id: int, category_avg_price: float):
     verified_sources = {"public_product_page", "user"}
     rating = p["rating"] if field_sources.get("rating") in verified_sources else None
     reviews_count = p["reviews_count"] if field_sources.get("reviews_count") in verified_sources else None
-    sales_estimate = p["sales_estimate"] if field_sources.get("sales_estimate") in verified_sources else None
+    sales_source = field_sources.get("sales_estimate")
+    sales_estimate = p["sales_estimate"] if sales_source in verified_sources | {"affiliate_api"} else None
+    commission_rate = (p.get("source_metadata") or {}).get("commission_rate_pct") if field_sources.get("commission_rate") == "affiliate_api" else None
     previous_price = p["previous_price"] if field_sources.get("previous_price") in verified_sources else None
     price_score = compute_price_score(float(p["current_price"]), category_avg_price, previous_price)
-    demand_score = compute_demand_score(rating, reviews_count, sales_estimate)
+    demand_score = compute_demand_score(rating, reviews_count, sales_estimate, commission_rate)
     trend_score = compute_trend_score(history)
     opportunity_score = compute_opportunity_score(price_score, demand_score, trend_score)
 
