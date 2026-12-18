@@ -646,9 +646,9 @@ def _handle(token, chat_id, text):
         return _send(token, chat_id, (
             "<b>Radar de Producto</b>\n\n"
             "/ofertas [tienda] — ver productos con descuento real (amazon / aliexpress)\n"
-            "/inyectar [cantidad] — inyectar 50+ ofertas reales por tienda en COP\n"
+            "/inyectar [cantidad] — buscar e inyectar ofertas verificadas con mínimo 40% OFF\n"
             "/top — oportunidades con mayor score\n"
-            "/buscar término — buscar en el catálogo ya importado\n"
+            "/buscar término — buscar en Amazon y AliExpress y publicar ofertas verificadas\n"
             "/modelar — revalidar URLs públicas y puntuar el catálogo local\n"
             "/agregar URL — importar Amazon o AliExpress; admite datos manuales\n"
             "/estado — estado del catálogo\n"
@@ -678,8 +678,13 @@ def _handle(token, chat_id, text):
                     LEFT JOIN product_scores s ON s.product_id = p.id
                     WHERE p.is_active = TRUE
                       AND p.current_price > 0
+                      AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                      AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url'])
                       AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
-                      AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= 40
+                      AND (COALESCE((p.source_metadata->>'previous_price')::numeric, 0) - p.current_price) / NULLIF(COALESCE((p.source_metadata->>'previous_price')::numeric, 0), 0) * 100 >= 40
                 """
                 params = []
                 if store_filter in ("amazon", "aliexpress"):
@@ -702,27 +707,23 @@ def _handle(token, chat_id, text):
         return True
 
     if command == "/inyectar":
-        target = 50
+        target = 8
         if argument.strip().isdigit():
-            target = min(max(int(argument.strip()), 10), 150)
-        _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP...")
+            target = min(max(int(argument.strip()), 1), 10)
+        _send(token, chat_id, f"Buscando hasta <b>{target}</b> productos por tienda; solo se guardan y publican ofertas verificadas con descuento real mínimo del 40%...")
         try:
-            import sys
-            from pathlib import Path
-            _pkg_root = str(Path(__file__).resolve().parent.parent)
-            if _pkg_root not in sys.path:
-                sys.path.insert(0, _pkg_root)
-            from discount_harvester import harvest_discounted_products
-            res = harvest_discounted_products(min_per_store=target)
-            amz = res.get("amazon", {})
-            ali = res.get("aliexpress", {})
+            from marketplace_ingestion import run_marketplace_ingestion
+            res = run_marketplace_ingestion(target_per_platform=target, min_discount_pct=40)
+            if any(item.get("verified_and_saved", 0) for item in res.values()):
+                from main import _broadcast_top_harvested_deals
+                _broadcast_top_harvested_deals(limit=8)
             return _send(
                 token,
                 chat_id,
-                "<b>Inyección masiva completada</b>\n"
-                f"• <b>Amazon:</b> encontrados {amz.get('found', 0)} | inyectados {amz.get('injected', 0)} | publicados {amz.get('published', 0)}\n"
-                f"• <b>AliExpress:</b> encontrados {ali.get('found', 0)} | inyectados {ali.get('injected', 0)} | publicados {ali.get('published', 0)}\n"
-                "Usa /ofertas para ver los mayores descuentos.",
+                "<b>Descubrimiento e inyección completados</b>\n"
+                f"• <b>Amazon:</b> recibidos {res.get('amazon', {}).get('received', 0)} | publicados {res.get('amazon', {}).get('verified_and_saved', 0)} | estado {html.escape(res.get('amazon', {}).get('status', 'N/D'))}\n"
+                f"• <b>AliExpress:</b> recibidos {res.get('aliexpress', {}).get('received', 0)} | publicados {res.get('aliexpress', {}).get('verified_and_saved', 0)} | estado {html.escape(res.get('aliexpress', {}).get('status', 'N/D'))}\n"
+                "Usa /ofertas para consultar las publicaciones.",
             )
         except Exception as exc:
             return _send(token, chat_id, f"<b>Error en inyección:</b> {html.escape(str(exc)[:240])}")
@@ -749,19 +750,40 @@ def _handle(token, chat_id, text):
             if result is None:
                 return _send(token, chat_id, "<b>No pude importar el enlace</b>\n" + html.escape(str(payload)))
             return _send_imported(token, chat_id, result, payload, score, "<b>Producto importado desde URL</b>")
-        local_products = _search_products(term[:100] if term else "", limit=8)
-        if not local_products:
-            message = "No hay coincidencias en el catálogo local."
-            message += "\nImporta directamente con /agregar URL o /producto URL."
-            return _send(token, chat_id, message)
-        heading = f"<b>Resultados del catálogo ({len(local_products)})</b>"
-        if not _send(token, chat_id, heading):
-            return False
-        for index, product in enumerate(local_products, 1):
-            product["title"] = f"{index}. {product['title']}"
-            if not _send_product(token, chat_id, product):
+        if not term:
+            local_products = _search_products("", limit=8)
+            if not local_products:
+                return _send(token, chat_id, "No hay productos publicados en el catálogo.")
+            if not _send(token, chat_id, f"<b>Resultados del catálogo ({len(local_products)})</b>"):
                 return False
-        return True
+            for index, product in enumerate(local_products, 1):
+                product["title"] = f"{index}. {product['title']}"
+                if not _send_product(token, chat_id, product):
+                    return False
+            return True
+        if not _send(token, chat_id, f"Buscando <b>{html.escape(term[:100])}</b> en Amazon y AliExpress..."):
+            return False
+        try:
+            from marketplace_ingestion import search_and_import
+            result = search_and_import(term[:100], limit=8, min_discount_pct=40)
+            published = [item for item in result.get("products", []) if item.get("published") and item.get("id")]
+            if not published:
+                errors = result.get("errors") or []
+                detail = "\n".join(html.escape(str(error)[:150]) for error in errors[:2])
+                message = "No se encontraron ofertas verificadas con descuento real mínimo del 40%. No se publicó ningún producto."
+                return _send(token, chat_id, message + (("\n" + detail) if detail else ""))
+            from main import _broadcast_top_harvested_deals
+            _broadcast_top_harvested_deals(limit=8)
+            rows = _products_by_ids([item["id"] for item in published], limit=8)
+            if not _send(token, chat_id, f"<b>Ofertas verificadas y publicadas automáticamente ({len(rows)})</b>"):
+                return False
+            for index, product in enumerate(rows, 1):
+                product["title"] = f"{index}. {product['title']}"
+                if not _send_product(token, chat_id, product):
+                    return False
+            return True
+        except Exception as exc:
+            return _send(token, chat_id, f"<b>Error en búsqueda:</b> {html.escape(str(exc)[:220])}")
 
     if command in ("/agregar", "/producto"):
         if not argument.strip():
@@ -817,8 +839,7 @@ def _handle(token, chat_id, text):
         return _send(
             token,
             chat_id,
-            "La publicación se gestiona desde Studio: selecciona el producto y usa "
-            "«Publicar en Central». Telegram no publica directamente.",
+            "Las ofertas nuevas se publican automáticamente en Central cuando la ficha está verificada y el descuento real es de al menos 40%. Usa /buscar término o /inyectar para iniciar una búsqueda.",
         )
 
     if command == "/modelar":

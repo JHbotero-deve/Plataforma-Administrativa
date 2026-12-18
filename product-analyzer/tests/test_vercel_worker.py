@@ -26,7 +26,7 @@ class VercelWorkerTests(unittest.TestCase):
         vercel_worker._stopping = False
         vercel_worker.schedule.clear()
 
-    def test_worker_dispatches_both_jobs_and_schedules_independent_intervals(self):
+    def test_worker_dispatches_all_jobs_and_schedules_independent_intervals(self):
         executor = ImmediateExecutor()
 
         def stop_after_first_tick(_):
@@ -44,8 +44,9 @@ class VercelWorkerTests(unittest.TestCase):
             vercel_worker.run_worker()
 
         self.assertEqual([tuple(args) for _, *args in executor.submitted], [("notifications",), ("pipeline",)])
-        self.assertEqual(every.call_args_list, [call(15), call(1)])
+        self.assertEqual(every.call_args_list, [call(15), call(1), call(2)])
         self.assertEqual(every.return_value.minutes.do.call_count, 2)
+        self.assertEqual(every.return_value.hours.do.call_count, 1)
 
     def test_dispatch_skips_a_job_that_is_still_running(self):
         executor = MagicMock()

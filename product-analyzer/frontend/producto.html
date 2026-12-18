@@ -113,7 +113,7 @@ function addToCart(p){let cart=[];try{cart=JSON.parse(localStorage.getItem("cent
 function showError(message){$("app").innerHTML='<div class="error">'+esc(message)+'<p><a class="secondary" href="/tienda">Volver a la tienda</a></p></div>'}
 async function load(){
  if(!id){showError("No se encontró el identificador del producto.");return}
- const response=await fetch("/api/publications/product/"+encodeURIComponent(id),{cache:"no-store"});
+ const response=await fetch("/api/v1/publications/product/"+encodeURIComponent(id),{cache:"no-store"});
  if(!response.ok)throw Error(response.status===404?"Este producto ya no está disponible.":"No fue posible consultar el producto.");
  product=await response.json();
  images=[...(Array.isArray(product.image_gallery)?product.image_gallery:[])].map(imageUrl).filter(Boolean);

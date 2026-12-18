@@ -2228,13 +2228,20 @@ function card(p) {
           const draft = useLocal ? localDraft : (serverDraft || row), personal = String(row.platform || "").toLowerCase() === "personal";
           serverDraftRevisions.set(id, Number(draft.revision) || 0);
           const restored = Boolean(serverDraft || localDraft);
-          const profitLabel = row.profit_margin_pct == null
-            ? "Sin oferta rentable con descuento mínimo del 40%."
-            : "Margen bruto " + Number(row.profit_margin_pct).toLocaleString("es-CO") + "% · utilidad estimada " + money(row.profit_amount, row.currency);
+          const profitLabel = personal
+            ? (row.profit_margin_pct == null ? "Margen personal pendiente de calcular." : "Margen bruto " + Number(row.profit_margin_pct).toLocaleString("es-CO") + "% · utilidad " + money(row.profit_amount, row.currency))
+            : "Producto de afiliado · no aplica margen de reventa.";
+          const commissionRate = Number(row.commission_rate_pct), commissionAmount = Number(row.estimated_commission_cop);
+          const commissionLabel = Number.isFinite(commissionRate) && commissionRate > 0
+            ? "Tasa informada: " + commissionRate.toLocaleString("es-CO") + "% · " + esc(row.commission_source || "fuente no identificada")
+            : "Tasa de comisión no informada por la plataforma.";
+          const commissionEstimate = Number.isFinite(commissionAmount) && commissionAmount > 0
+            ? "Estimación interna: " + money(commissionAmount, "COP") + " (no confirmada)"
+            : "Monto de comisión pendiente de confirmar.";
           return `<article class="pub-row" data-publication-card="${row.id}">
    <div class="pub-row-order"><span class="pub-meta" data-publication-position>${String(index + 1).padStart(2, "0")}</span><div class="pub-actions"><button class="btn small" type="button" data-move-publication="${row.id}" data-direction="-1" aria-label="Subir ${esc(row.title)}" ${index === 0 ? "disabled" : ""}>↑</button><button class="btn small" type="button" data-move-publication="${row.id}" data-direction="1" aria-label="Bajar ${esc(row.title)}" ${index === visibleRows.length - 1 ? "disabled" : ""}>↓</button></div></div>
    <div class="pub-row-main"><div class="pub-meta">${personal ? "Producto personal · checkout Wompi" : esc(row.platform || "Producto") + " · compra por URL"} · Vendedor: ${esc(row.seller_name || "No informado")}</div><h3>${esc(row.title)}</h3><div class="pub-row-state ${row.is_published ? "is-live" : ""}">${row.is_published ? "Publicado en tienda" : "Borrador · no visible"}</div></div>
-   <div class="pub-row-metrics"><div class="pub-row-price">${esc(row.price_display || "Precio no disponible")} · solo lectura</div><div class="pub-profit">${profitLabel}</div></div>
+   <div class="pub-row-metrics"><div class="pub-row-price">${esc(row.price_display || "Precio no disponible")} · solo lectura</div><div class="pub-profit">${profitLabel}<br>${commissionLabel}<br>${commissionEstimate}</div></div>
    <div class="pub-actions pub-row-actions"><button class="btn small" type="button" data-edit-publication="${row.id}" aria-expanded="false">Editar</button><button class="btn small" type="button" data-remove-publication="${row.id}">Retirar</button><button class="btn small" type="button" data-publish-telegram="${row.id}" ${navigator.onLine ? "" : "disabled"}>Telegram</button></div>
    <form class="pub-editor pub-form" data-publication-form="${row.id}" hidden>
     ${personal ? `<label>Costo interno para calcular ganancia (no cambia el precio de venta)<input type="number" name="cost_price" min="0" step="0.01" value="${row.cost_price == null ? "" : esc(row.cost_price)}" inputmode="decimal"></label>` : ""}

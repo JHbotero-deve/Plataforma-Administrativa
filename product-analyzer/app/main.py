@@ -6,7 +6,7 @@ from analysis import score_product
 from db import get_connection
 from init_db import init_database
 from notifications import send_telegram_alert
-from pricing import publish_catalog_product
+from pricing import publish_catalog_product, publish_discounted_offer
 from product_sources import enrich_pending_products
 from tiktok_creator import creator_configured, sync_showcase
 
@@ -51,13 +51,6 @@ def expire_catalog():
         conn.close()
 
 
-def _run_internal_high_revenue_harvest():
-    try:
-        from discount_harvester import harvest_discounted_products
-        return harvest_discounted_products(min_per_store=50)
-    except Exception:
-        return None
-
 
 def run_pipeline():
     print("== Iniciando catálogo URL-first: solo páginas públicas de producto ==")
@@ -94,7 +87,17 @@ def run_pipeline():
             catalog_rows = cur.fetchall()
         published = 0
         for row in catalog_rows:
-            if publish_catalog_product(conn, row["id"], row, row["opportunity_score"], commit=False):
+            metadata = row.get("source_metadata") or {}
+            field_sources = metadata.get("field_sources") or {}
+            verified_offer = all(field_sources.get(field) in {"public_product_page", "user"} for field in ("title", "price", "currency", "image_url"))
+            previous_price = metadata.get("previous_price")
+            discounted = publish_discounted_offer(conn, row["id"], {
+                "title": row["title"], "current_price": row["current_price"],
+                "previous_price": previous_price, "currency": row["currency"],
+                "image_url": row["image_url"], "product_url": row["product_url"],
+                "affiliate_url": row.get("affiliate_url"), "platform": row["platform"],
+            }, row["opportunity_score"]) if verified_offer else None
+            if discounted or publish_catalog_product(conn, row["id"], row, row["opportunity_score"], commit=False):
                 published += 1
         if published:
             conn.commit()
@@ -174,7 +177,6 @@ def run_pipeline():
     print("== Ciclo completo ==")
 
 
-    _run_internal_high_revenue_harvest()
     _broadcast_top_harvested_deals(limit=5)
 
 
@@ -183,27 +185,41 @@ def _broadcast_top_harvested_deals(limit: int = 5):
     """Autopublica en Telegram las mejores ofertas nuevas (>=40% OFF) con enlace de afiliado, sin repetir."""
     conn = get_connection()
     sent = 0
+    locked = False
+    lock_key = 2026121704
     try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_lock(%s)", (lock_key,))
+            locked = bool(cur.fetchone()[0])
+        if not locked:
+            print("[telegram-autopost] otro publicador ya está procesando ofertas; se omite este ciclo.")
+            return 0
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT p.id,
                        p.title,
                        p.current_price,
+                       p.currency,
                        p.image_url,
                        COALESCE(p.affiliate_url, pc.product_url, p.product_url) AS final_url,
                        pl.name AS platform,
                        COALESCE((p.source_metadata->>'previous_price')::numeric, 0) AS previous_price,
-                       COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) AS discount_pct,
+                       CASE WHEN COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price THEN ROUND((1 - p.current_price / NULLIF((p.source_metadata->>'previous_price')::numeric, 0)) * 100, 2) ELSE 0 END AS discount_pct,
                        COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS commission_cop,
-                       COALESCE(s.opportunity_score, 85) AS opportunity_score
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE pc.is_published = TRUE
                   AND p.is_active = TRUE
-                  AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= 40
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url'])
                   AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
+                  AND (COALESCE((p.source_metadata->>'previous_price')::numeric, 0) - p.current_price) / NULLIF(COALESCE((p.source_metadata->>'previous_price')::numeric, 0), 0) * 100 >= 40
                   AND (p.source_metadata->>'telegram_notified_at') IS NULL
                 ORDER BY commission_cop DESC, discount_pct DESC, pc.updated_at DESC
                 LIMIT %s
@@ -212,17 +228,19 @@ def _broadcast_top_harvested_deals(limit: int = 5):
 
             for deal in deals:
                 try:
-                    send_telegram_alert({
+                    delivered = send_telegram_alert({
                         "title": deal["title"],
                         "price": deal["current_price"],
                         "previous_price": deal["previous_price"],
                         "discount_pct": round(float(deal["discount_pct"]), 0),
-                        "currency": "COP",
+                        "currency": deal.get("currency") or "COP",
                         "image_url": deal["image_url"],
                         "url": build_url(deal["title"], deal["final_url"]),
                         "score": round(float(deal["opportunity_score"]), 1),
                         "platform": deal["platform"],
                     })
+                    if not delivered:
+                        continue
                     cur.execute("""
                         UPDATE products
                         SET source_metadata = COALESCE(source_metadata, '{}'::jsonb) ||
@@ -236,4 +254,11 @@ def _broadcast_top_harvested_deals(limit: int = 5):
                     print(f"[telegram-autopost] error enviando producto {deal['id']}: {type(exc).__name__}: {exc}")
         print(f"[telegram-autopost] ofertas nuevas (>=40% OFF) publicadas en Telegram: {sent}")
     finally:
+        if locked:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_unlock(%s)", (lock_key,))
+                conn.commit()
+            except Exception as exc:
+                print(f"[telegram-autopost] error liberando bloqueo: {type(exc).__name__}")
         conn.close()

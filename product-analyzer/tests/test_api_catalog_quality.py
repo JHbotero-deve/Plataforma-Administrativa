@@ -117,6 +117,25 @@ class ApiCatalogQualityTests(unittest.TestCase):
         self.assertIn("THEN p.stock ELSE NULL END AS stock", query)
         connection.close.assert_called_once()
 
+    def test_affiliate_click_response_never_exposes_internal_commission(self):
+        connection, cursor = self._connection()
+        cursor.fetchone.return_value = {
+            "product_url": "https://www.aliexpress.com/item/123.html",
+            "affiliate_url": "https://s.click.aliexpress.com/e/example",
+            "card_url": "https://s.click.aliexpress.com/e/example",
+            "platform": "aliexpress",
+        }
+        with (
+            patch.object(api, "get_connection", return_value=connection),
+            patch("affiliate_links.build_affiliate_url", return_value="https://s.click.aliexpress.com/e/example"),
+        ):
+            result = api.affiliate_click({"product_id": 123})
+        self.assertEqual(result["url"], "https://s.click.aliexpress.com/e/example")
+        self.assertNotIn("estimated_commission_cop", result)
+        query = cursor.execute.call_args_list[0].args[0]
+        self.assertNotIn("estimated_commission_cop", query)
+        connection.close.assert_called_once()
+
     def test_affiliate_click_and_sitemap_exclude_stale_cards(self):
         connection, cursor = self._connection()
         cursor.fetchone.return_value = None

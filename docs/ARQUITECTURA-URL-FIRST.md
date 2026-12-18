@@ -90,13 +90,13 @@ Estado de la rama de recuperación URL-first:
 
 - `product-analyzer/app/url_import.py` valida el enlace y conserva la URL original; no realiza búsquedas ni llamadas a APIs de marketplaces.
 - `product-analyzer/app/product_sources.py` sigue redirecciones con validación de cada host y extrae metadatos públicos HTML, Open Graph y JSON-LD. Los campos manuales tienen prioridad y el detalle oficial de AliExpress funciona como respaldo para campos que falten en la página pública.
-- `product-analyzer/app/marketplace_ingestion.py` ejecuta discovery oficial opcional por Amazon y AliExpress, vuelve a verificar cada URL pública y solo persiste/puntúa fichas completas y confirmadas.
+- `product-analyzer/app/marketplace_ingestion.py` ejecuta discovery por las APIs oficiales de Amazon y AliExpress, vuelve a verificar cada URL pública y solo persiste/publica fichas completas con descuento real calculado de al menos 40%.
 - `amazon_creators.py`, `promotion_bots.py` y `affiliate_links.py` contienen los clientes oficiales; sus errores se aíslan por marketplace y no bloquean la ruta URL-first.
-- El worker ejecuta la recuperación URL-first cada 15 minutos y dispara discovery en un hilo independiente cada 2 horas, evitando que una búsqueda externa retrase la lectura de URLs.
-- Telegram `/buscar <término>` consulta primero el catálogo local y después las fuentes oficiales disponibles; `/buscar <URL>`, `/producto <URL>` y `/agregar <URL>` importan directamente el enlace.
-- Los candidatos sin verificación pública se muestran como pendientes, sin precio inventado, puntuación ni publicación.
+- El worker ejecuta la recuperación y publicación de catálogo cada 15 minutos, notificaciones cada minuto y discovery cada 2 horas en un trabajo con bloqueo asesor independiente de Neon.
+- Telegram `/buscar <término>` consulta Amazon y AliExpress, verifica los candidatos, publica automáticamente los que cumplen el mínimo real de 40% y los anuncia al canal configurado; `/inyectar [cantidad]` ejecuta el mismo discovery por categorías. `/buscar <URL>`, `/producto <URL>` y `/agregar <URL>` conservan la importación directa.
+- Los candidatos sin verificación pública o sin descuento real de al menos 40% no se inyectan ni publican. No se inventan precios, ratings, reseñas, ventas ni puntuaciones.
 - El endpoint administrativo heredado `/admin/inject` devuelve HTTP 410 y no ejecuta búsquedas externas.
-- El worker procesa URLs parciales, puntúa fichas utilizables y publica productos completos al precio real de la fuente, sin fabricar descuentos ni costes.
+- El worker procesa URLs parciales, puntúa fichas utilizables y publica al precio real; para ofertas con descuento usa la tarjeta de oferta solo si el precio anterior y actual confirman al menos 40%, sin fabricar descuentos ni costes.
 
 La lectura de páginas públicas puede fallar por login, CAPTCHA, límites o falta de metadatos. En esos casos el producto conserva estado parcial y el error queda registrado; no se intenta eludir el bloqueo.
 

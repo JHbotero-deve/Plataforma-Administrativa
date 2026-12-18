@@ -88,6 +88,15 @@ def list_publications(
                 "NULL::NUMERIC AS cost_price, NULL::NUMERIC AS profit_amount, "
                 "NULL::NUMERIC AS profit_margin_pct"
             )
+            commission_fields = (
+                "NULLIF(p.source_metadata->>'estimated_commission_cop', '')::numeric AS estimated_commission_cop, "
+                "NULLIF(p.source_metadata->>'commission_rate_pct', '')::numeric AS commission_rate_pct, "
+                "CASE WHEN p.source_metadata->>'import_method' = 'official_aliexpress_affiliate_api' "
+                "THEN 'AliExpress Affiliate API' ELSE NULL END AS commission_source"
+                if include_unpublished else
+                "NULL::NUMERIC AS estimated_commission_cop, NULL::NUMERIC AS commission_rate_pct, "
+                "NULL::TEXT AS commission_source"
+            )
             customer_price = "p.current_price" if include_unpublished else "pc.sale_price"
             order_by = (
                 "pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
@@ -99,7 +108,7 @@ def list_publications(
                 SELECT pc.id, pc.product_id, pc.title, pc.subtitle, pc.price_display,
                        COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) AS image_url,
                        COALESCE(NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) AS product_url,
-                       pc.sale_price, {private_fields},
+                       pc.sale_price, {private_fields}, {commission_fields},
                        pc.opportunity_score, pc.footer,
                        pc.accent, pc.is_published, pc.sort_order, pc.published_at,
                        {customer_price} AS current_price,
@@ -108,7 +117,7 @@ def list_publications(
                        p.currency, p.image_gallery, p.affiliate_url, p.external_id, p.sku,
                        p.description, p.stock, pl.name AS platform, c.name AS category,
                        seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs, COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop
+                       p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id
