@@ -330,5 +330,25 @@ class AliExpressPromotionBotTests(unittest.TestCase):
         self.assertEqual(result, product["affiliate_url"])
 
 
+    def test_reviewer_accepts_profitable_offer_with_fifteen_percent_discount(self):
+        raw = {
+            "product_id": "1005001234567890",
+            "product_title": "Organizador de cocina",
+            "product_detail_url": "https://www.aliexpress.com/item/1005001234567890.html",
+            "promotion_link": "https://s.click.aliexpress.com/e/abc123",
+            "product_main_image_url": "https://ae-pic-a1.aliexpress-media.com/image.jpg",
+            "target_sale_price": "20.00",
+            "target_original_price": "25.00",
+            "discount": "20%",
+            "evaluate_rate": "95%",
+            "lastest_volume": "1000",
+            "commission_rate": "8%",
+        }
+        product = promotion_bots._normalize_product(raw, "hogar")
+        self.assertIsNotNone(product)
+        self.assertTrue(promotion_bots._review_product(product))
+        self.assertEqual(product["source_metadata"]["commission_rate_pct"], 8)
+        self.assertEqual(product["source_metadata"]["estimated_commission"], 1.6)
+
 if __name__ == "__main__":
     unittest.main()
