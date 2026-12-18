@@ -350,5 +350,25 @@ class AliExpressPromotionBotTests(unittest.TestCase):
         self.assertEqual(product["source_metadata"]["commission_rate_pct"], 8)
         self.assertEqual(product["source_metadata"]["estimated_commission"], 1.6)
 
+    def test_search_bucket_uses_rotating_page_and_requested_page_size(self):
+        payload = {
+            "aliexpress_affiliate_product_query_response": {
+                "resp_result": {"resp_code": 200, "result": {"products": []}}
+            }
+        }
+        with patch.object(promotion_bots, "aliexpress_api_request", return_value=payload) as request:
+            result = promotion_bots._search_bucket(
+                "tecnologia",
+                "power bank",
+                page_no=7,
+                review=False,
+                minimum_discount=0,
+                limit=4,
+            )
+        self.assertEqual(result, [])
+        params = request.call_args.args[1]
+        self.assertEqual(params["page_no"], "7")
+        self.assertEqual(params["page_size"], "4")
+
 if __name__ == "__main__":
     unittest.main()
