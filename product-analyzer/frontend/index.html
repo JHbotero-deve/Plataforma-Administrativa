@@ -1553,7 +1553,8 @@
         grid-template-columns: minmax(0, 1fr) 78px auto
       }
     }
-  </style>
+      .catalog-toolbar{display:grid;grid-template-columns:minmax(220px,2fr) repeat(3,minmax(150px,1fr));gap:10px;margin:18px 0 10px}.catalog-summary{color:var(--muted);font-size:12px;margin:8px 0 16px}.catalog-more-wrap{display:flex;justify-content:center;margin:22px 0 4px}.catalog-more-wrap button{min-width:220px}@media(max-width:850px){.catalog-toolbar{grid-template-columns:1fr 1fr}}@media(max-width:560px){.catalog-toolbar{grid-template-columns:1fr}.catalog-more-wrap button{width:100%}}
+</style>
   <link rel="stylesheet" href="/visual-refresh.css?v=20261107-admin2">
   <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
 </head>
@@ -1571,6 +1572,7 @@
       <div class="navlinks">
         <a href="#inteligencia">Resumen</a>
         <a href="#oportunidades">Oportunidades</a>
+        <a href="#catalogo">Catálogo completo</a>
         <a href="#importar">Importar URL</a>
         <a href="#publicaciones">Publicaciones</a>
         <a href="#salesAdmin" id="salesNav" hidden>Ventas</a>
@@ -1650,6 +1652,28 @@
         <div class="grid" id="featured">
           <div class="empty">Cargando datos reales…</div>
         </div>
+      </div>
+    </section>
+
+    <section id="catalogo">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">03 · inventario completo</div>
+            <h2>Todos los productos</h2>
+            <p>Consulta el inventario completo, busca por nombre y filtra por plataforma o calidad de datos. Las oportunidades destacadas no ocultan el resto del catálogo.</p>
+          </div>
+          <div class="mono" id="catalogMeta">Cargando catálogo…</div>
+        </div>
+        <div class="catalog-toolbar">
+          <input class="field" id="catalogSearch" type="search" placeholder="Buscar producto, marca, vendedor o descripción" aria-label="Buscar productos">
+          <select class="field" id="catalogPlatform" aria-label="Filtrar por plataforma"><option value="">Todas las plataformas</option><option value="amazon">Amazon</option><option value="aliexpress">AliExpress</option></select>
+          <select class="field" id="catalogQuality" aria-label="Filtrar por calidad"><option value="">Toda la calidad</option><option value="verified">Datos verificados</option><option value="incomplete">Datos pendientes</option></select>
+          <select class="field" id="catalogSort" aria-label="Ordenar productos"><option value="recent">Más recientes</option><option value="score">Mayor oportunidad</option><option value="price-low">Menor precio</option><option value="price-high">Mayor precio</option><option value="name">Nombre A–Z</option></select>
+        </div>
+        <div class="catalog-summary" id="catalogSummary" aria-live="polite"></div>
+        <div class="grid" id="catalogGrid"><div class="empty">Cargando productos…</div></div>
+        <div class="catalog-more-wrap"><button class="btn secondary" id="catalogMore" type="button" hidden>Mostrar más productos</button></div>
       </div>
     </section>
 
@@ -2089,6 +2113,35 @@ function card(p) {
         }
       }
       let radarProducts = [];
+      let catalogProducts = [];
+      let catalogVisibleCount = 12;
+      function renderCatalog() {
+        const query = $("catalogSearch").value.trim().toLocaleLowerCase("es");
+        const platform = $("catalogPlatform").value;
+        const quality = $("catalogQuality").value;
+        const sort = $("catalogSort").value;
+        const filtered = catalogProducts.filter(p => {
+          const text = [p.title, p.category, p.seller_name, p.platform, p.description].filter(Boolean).join(" ").toLocaleLowerCase("es");
+          return (!query || text.includes(query)) && (!platform || String(p.platform || "").toLowerCase() === platform) && (!quality || p.data_quality === quality);
+        });
+        filtered.sort((a,b) => {
+          if (sort === "score") return Number(b.opportunity_score ?? -1) - Number(a.opportunity_score ?? -1);
+          if (sort === "price-low") return (a.current_price == null ? Infinity : Number(a.current_price)) - (b.current_price == null ? Infinity : Number(b.current_price));
+          if (sort === "price-high") return (b.current_price == null ? -Infinity : Number(b.current_price)) - (a.current_price == null ? -Infinity : Number(a.current_price));
+          if (sort === "name") return String(a.title || "").localeCompare(String(b.title || ""), "es");
+          return new Date(b.updated_at || 0) - new Date(a.updated_at || 0);
+        });
+        const verified = catalogProducts.filter(p => p.data_quality === "verified").length;
+        const incomplete = catalogProducts.length - verified;
+        $("catalogMeta").textContent = filtered.length + " de " + catalogProducts.length + " productos";
+        $("catalogSummary").textContent = catalogProducts.length + " registrados · " + verified + " verificados · " + incomplete + " pendientes de completar";
+        const visible = filtered.slice(0, catalogVisibleCount);
+        $("catalogGrid").innerHTML = visible.length ? visible.map(card).join("") : '<div class="empty">No hay productos que coincidan con estos filtros.</div>';
+        $("catalogMore").hidden = filtered.length <= catalogVisibleCount;
+        $("catalogMore").textContent = "Mostrar " + Math.min(12, filtered.length - catalogVisibleCount) + " más · " + (filtered.length - catalogVisibleCount) + " restantes";
+      }
+      ["catalogSearch","catalogPlatform","catalogQuality","catalogSort"].forEach(id => $(id).addEventListener(id === "catalogSearch" ? "input" : "change", () => { catalogVisibleCount = 12; renderCatalog(); }));
+      $("catalogMore").addEventListener("click", () => { catalogVisibleCount += 12; renderCatalog(); });
       function showRadarSpecs(p) {
         let modal = document.getElementById("radarSpecsModal");
         if (!modal) {
@@ -2353,6 +2406,8 @@ function card(p) {
         }
         const displayProducts = top.length ? top : items.slice().sort((a, b) => Number(b.opportunity_score || 0) - Number(a.opportunity_score || 0));
         radarProducts = items;
+        catalogProducts = items;
+        renderCatalog();
         if (topResult.status === "fulfilled" || itemsResult.status === "fulfilled") {
           $("featured").innerHTML = displayProducts.length ? displayProducts.map(card).join("") : (
             itemsResult.status === "rejected"
