@@ -35,7 +35,6 @@ def _allowed_chat(chat_id):
     configured = (
         _env("TELEGRAM_CHAT_ID"),
         _env("TELEGRAM_ALLOWED_CHAT_IDS"),
-        _env("CHAT_ID"),
     )
     allowed = {
         item.strip()
