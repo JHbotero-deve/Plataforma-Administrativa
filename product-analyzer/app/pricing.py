@@ -5,7 +5,7 @@ from affiliate_links import build_affiliate_url
 from product_sources import _is_placeholder_image_url, _is_placeholder_title
 
 try:
-    MIN_CUSTOMER_DISCOUNT_PCT = float(os.getenv("PROMOTION_MIN_DISCOUNT_PCT", "15"))
+    MIN_CUSTOMER_DISCOUNT_PCT = float(os.getenv("PROMOTION_MIN_DISCOUNT_PCT") or os.getenv("PROMOTION_MIN_DISCOUNT", "15"))
 except ValueError:
     MIN_CUSTOMER_DISCOUNT_PCT = 15.0
 if not 0 < MIN_CUSTOMER_DISCOUNT_PCT < 98:
