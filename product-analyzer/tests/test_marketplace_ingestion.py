@@ -48,7 +48,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=[[self.candidate], RuntimeError("401")]),
             patch.object(marketplace_ingestion, "enrich_product", return_value=verified),
-            patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5)) as persist,
+            patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5, True)) as persist,
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=2)
         self.assertEqual(len(result["products"]), 1)
@@ -82,7 +82,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=8)
 
         self.assertEqual(result["amazon"]["verified_and_saved"], 1)
-        self.assertEqual(result["amazon"]["duplicates_skipped"], 3)
+        self.assertEqual(result["amazon"]["duplicates_skipped"], len(marketplace_ingestion.DISCOVERY_QUERIES) - 1)
         self.assertEqual(result["aliexpress"]["verified_and_saved"], 0)
         self.assertEqual(len(enrich_calls), 1)
         self.assertEqual(enrich_calls[0]["source_metadata"]["discovery_query"], "auriculares bluetooth")
