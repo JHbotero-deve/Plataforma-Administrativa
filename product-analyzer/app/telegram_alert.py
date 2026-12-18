@@ -34,7 +34,6 @@ def _token():
 def _allowed_chat(chat_id):
     configured = (
         _env("TELEGRAM_CHAT_ID"),
-        _env("TELEGRAM_ALERT_CHAT_ID"),
         _env("TELEGRAM_ALLOWED_CHAT_IDS"),
         _env("CHAT_ID"),
     )
