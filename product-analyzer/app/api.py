@@ -660,7 +660,8 @@ def affiliate_click(payload: dict):
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
-                WHERE p.id = %s AND p.is_active = TRUE {PUBLIC_CARD_QUALITY_FILTER}""", (product_id,))
+                WHERE p.id = %s AND p.is_active = TRUE {PUBLIC_CARD_QUALITY_FILTER}
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])""", (product_id,))
             row = cur.fetchone()
             if not row:
                 raise HTTPException(404, "Producto no encontrado")
