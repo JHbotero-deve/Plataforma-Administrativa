@@ -132,7 +132,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
             result = api.affiliate_click({"product_id": 123})
         self.assertEqual(result["url"], "https://s.click.aliexpress.com/e/example")
         self.assertNotIn("estimated_commission_cop", result)
-        query = cursor.execute.call_args.args[0]
+        query = cursor.execute.call_args_list[0].args[0]
         self.assertNotIn("estimated_commission_cop", query)
         connection.close.assert_called_once()
 
