@@ -117,7 +117,7 @@ def list_publications(
                        p.currency, p.image_gallery, p.affiliate_url, p.external_id, p.sku,
                        p.description, p.stock, pl.name AS platform, c.name AS category,
                        seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs, {commission_fields}
+                       p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id
