@@ -1,5 +1,6 @@
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -24,7 +25,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
     def test_discovery_stops_repeating_each_provider_after_auth_failure(self):
         calls = []
 
-        def fail_auth(platform, query, category, limit):
+        def fail_auth(platform, query, category, limit, page=1):
             calls.append(platform)
             message = "invalid_scope" if platform == "amazon" else "InvalidAppKey"
             raise RuntimeError(message)
@@ -67,7 +68,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         }
         enrich_calls = []
 
-        def candidates(platform, query, category, limit):
+        def candidates(platform, query, category, limit, page=1):
             return [self.candidate] if platform == "amazon" else []
 
         def enrich(product, force=False):
@@ -77,7 +78,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=candidates),
             patch.object(marketplace_ingestion, "enrich_product", side_effect=enrich),
-            patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5)) as persist,
+            patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5, True)) as persist,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=8)
 
@@ -86,6 +87,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["aliexpress"]["verified_and_saved"], 0)
         self.assertEqual(len(enrich_calls), 1)
         self.assertEqual(enrich_calls[0]["source_metadata"]["discovery_query"], "auriculares bluetooth")
+        self.assertEqual(enrich_calls[0]["source_metadata"]["discovery_page"], 7)
         persist.assert_called_once()
 
 
@@ -119,6 +121,13 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertIsNone(result["products"][0]["id"])
         persist.assert_not_called()
 
+
+    def test_discovery_page_rotates_every_fifteen_minutes(self):
+        first_time = datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc)
+        next_time = first_time + timedelta(minutes=15)
+        first_page = marketplace_ingestion._discovery_page(first_time)
+        next_page = marketplace_ingestion._discovery_page(next_time)
+        self.assertEqual(next_page, first_page % 10 + 1)
 
 if __name__ == "__main__":
     unittest.main()
