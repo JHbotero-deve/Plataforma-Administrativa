@@ -184,7 +184,7 @@ def run_pipeline():
                 continue
             score = score_product(conn, product_id, averages.get((row["category"], row["currency"]), 0))
             print(f"Producto {product_id} -> opportunity_score = {score}")
-            # Las alertas a Telegram se envían filtradas (>=40% OFF + afiliado) tras el harvester
+            # Las alertas a Telegram exigen descuento y comisión de afiliado verificados.
     finally:
         conn.close()
 
