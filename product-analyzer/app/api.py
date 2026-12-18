@@ -632,7 +632,8 @@ def public_product(product_id: int):
                 LEFT JOIN categories c ON c.id=p.category_id
                 LEFT JOIN sellers seller ON seller.id=p.seller_id
                 WHERE pc.product_id=%s AND pc.is_published=TRUE AND p.is_active=TRUE
-                {PUBLIC_CARD_QUALITY_FILTER}""", (product_id,))
+                {PUBLIC_CARD_QUALITY_FILTER}
+                AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])""", (product_id,))
             row = cur.fetchone()
     finally:
         conn.close()
@@ -698,7 +699,8 @@ def public_sitemap():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT pc.product_id,pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER}")
+            cur.execute(f"SELECT pc.product_id,pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER}
+                AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])")
             rows = cur.fetchall()
     finally:
         conn.close()
@@ -1084,27 +1086,47 @@ def price_comparison(limit: int = Query(100, ge=1, le=500)):
     finally:
         conn.close()
 
-app.include_router(core_router, prefix="/api/v1")
 
-
-def top_opportunities(limit: int = 12):
+@core_router.get("/opportunities/top", dependencies=[Depends(require_admin)])
+def top_opportunities(limit: int = Query(12, ge=1, le=50)):
     conn = get_connection()
     try:
-        cur = conn.cursor()
-        query = """
-            SELECT p.id, p.title, p.price, p.product_url, p.image_url, p.category,
-                   p.source_metadata, p.missing_fields, p.catalog_expires_at
-            FROM products p
-            WHERE p.product_url IS NOT NULL
-              AND COALESCE(p.missing_fields, '[]'::jsonb) = '[]'::jsonb
-              AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
-              AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
-              AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
-            ORDER BY p.id DESC
-            LIMIT %%s
-        """
-        cur.execute(query, (limit,))
-        rows = cur.fetchall() if hasattr(cur, "fetchall") else []
-        return rows or []
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT p.id, p.title, pl.name AS platform,
+                       p.current_price, p.currency,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score,
+                       p.image_url, p.product_url, p.affiliate_url
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND p.current_price > 0
+                  AND p.currency NOT IN ('UNK', 'N/D')
+                  AND p.title IS NOT NULL
+                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto aliexpress %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto url-%%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%oferta destacada global%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
+                  AND p.image_url IS NOT NULL AND p.image_url <> ''
+                  AND p.product_url IS NOT NULL AND p.product_url <> ''
+                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
+                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                ORDER BY opportunity_score DESC, p.updated_at DESC
+                LIMIT %s
+            """, (limit,))
+            return cur.fetchall()
     finally:
         conn.close()
+
+
+app.include_router(core_router, prefix="/api/v1")
