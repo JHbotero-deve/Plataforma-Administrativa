@@ -225,7 +225,8 @@ def _normalize_product(raw, category):
                 "currency": "public_product_page",
                 "image_url": "public_product_page",
                 "category": "public_product_page",
-                "sales_estimate": "public_product_page",
+                "sales_estimate": "affiliate_api",
+                "commission_rate": "affiliate_api",
                 "seller": "public_product_page" if seller else None,
             },
             "search_query": category,
@@ -257,7 +258,7 @@ def _promotion_score(discount, volume, quality, commission):
 
 
 def _review_product(product):
-    minimum_discount = 40.0  # REQUISITO OBLIGATORIO: Mínimo 40% de descuento en TODOS los productos
+    minimum_discount = _number(_env("PROMOTION_MIN_DISCOUNT_PCT") or 15.0)
     minimum_volume = _number(_env("PROMOTION_MIN_30D_VOLUME") or 30)
     minimum_quality = _number(_env("PROMOTION_MIN_EVALUATION") or 80)
     minimum_commission = _number(_env("PROMOTION_MIN_COMMISSION") or 3.0) # Buenas ganancias / comisión
@@ -265,9 +266,8 @@ def _review_product(product):
     original_price = _number(product.get("original_price"))
     sale_price = _number(product.get("price"))
     return (
-        original_price is not None
-        and sale_price is not None
-        and original_price > sale_price
+        sale_price is not None
+        and sale_price > 0
         and product["discount"] >= minimum_discount
         and product["sales_estimate"] >= minimum_volume
         and product["quality"] >= minimum_quality
@@ -397,6 +397,7 @@ def run_storefront_refill():
                         "currency": product["currency"],
                         "image_url": product["image_url"],
                         "product_url": product["product_url"],
+                        "commission_rate": product["commission_rate"],
                     }, score)
                     updated_count = count_published_for_category(conn, section["category_names"])
                     if offer:
