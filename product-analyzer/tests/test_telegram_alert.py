@@ -15,12 +15,27 @@ import url_import
 
 
 class TelegramPollingLockTests(unittest.TestCase):
-    def test_chat_allowlist_requires_one_explicit_chat(self):
-        with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "12345"}, clear=True):
-            self.assertTrue(telegram_alert._allowed_chat("12345"))
+    def test_chat_allowlist_accepts_private_and_alert_destinations(self):
+        with patch.dict("os.environ", {
+            "TELEGRAM_CHAT_ID": "6008260829",
+            "TELEGRAM_ALERT_CHAT_ID": "-1003890663047",
+        }, clear=True):
+            self.assertTrue(telegram_alert._allowed_chat("6008260829"))
+            self.assertTrue(telegram_alert._allowed_chat("-1003890663047"))
             self.assertFalse(telegram_alert._allowed_chat("99999"))
         with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "*"}, clear=True):
             self.assertFalse(telegram_alert._allowed_chat("12345"))
+
+    def test_alert_notifications_prefer_the_channel_destination(self):
+        with patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "token",
+            "TELEGRAM_CHAT_ID": "6008260829",
+            "TELEGRAM_ALERT_CHAT_ID": "-1003890663047",
+        }, clear=True):
+            self.assertEqual(
+                notifications._config(),
+                ("token", "-1003890663047"),
+            )
 
     def test_run_bot_does_not_clear_webhook_when_polling_is_disabled(self):
         with (
