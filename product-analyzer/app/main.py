@@ -62,7 +62,9 @@ def _run_marketplace_discovery():
                 f"recibidos={result.get('received', 0)} "
                 f"inyectados={result.get('verified_and_saved', 0)} "
                 f"pendientes={result.get('pending_public_verification', 0)} "
-                f"estado={result.get('status', 'unknown')}"
+                f"duplicados={result.get('duplicates_skipped', 0)} "
+                f"estado={result.get('status', 'unknown')} "
+                f"errores={'; '.join(result.get('errors', [])[:2])[:240]}"
             )
         return results
     except Exception as exc:
