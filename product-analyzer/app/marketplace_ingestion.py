@@ -134,7 +134,9 @@ def run_marketplace_ingestion(target_per_platform=8):
         received = 0
         verified = 0
         pending = 0
+        duplicates = 0
         errors = []
+        seen_external_ids = set()
         for category, query in DISCOVERY_QUERIES:
             try:
                 candidates = _search_candidates(platform, query, category, min(10, per_query))
@@ -150,8 +152,19 @@ def run_marketplace_ingestion(target_per_platform=8):
             received += len(candidates)
             for candidate in candidates:
                 candidate = dict(candidate)
+                external_id = str(candidate.get("external_id") or "").strip()
+                if not external_id or external_id in seen_external_ids:
+                    duplicates += 1
+                    continue
+                seen_external_ids.add(external_id)
                 candidate["platform"] = platform
                 candidate["category"] = category
+                metadata = dict(candidate.get("source_metadata") or {})
+                metadata["discovery_query"] = query
+                metadata["discovery_provider"] = (
+                    "amazon_creators_api" if platform == "amazon" else "aliexpress_affiliate_api"
+                )
+                candidate["source_metadata"] = metadata
                 try:
                     enriched = enrich_product(candidate, force=True)
                     metadata = enriched.get("source_metadata") or {}
@@ -168,6 +181,7 @@ def run_marketplace_ingestion(target_per_platform=8):
             "received": received,
             "verified_and_saved": verified,
             "pending_public_verification": pending,
+            "duplicates_skipped": duplicates,
             "errors": errors[:8],
             "status": "configuration_error" if configuration_error else ("completed" if received else ("error" if errors else "empty")),
         }
