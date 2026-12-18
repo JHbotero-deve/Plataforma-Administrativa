@@ -47,7 +47,7 @@ Vercel Services y Daemons son funciones beta de Vercel; Daemons puede generar co
 
 ## Descubrimiento continuo y rentabilidad de afiliados
 
-El worker ejecuta descubrimiento cada 15 minutos mediante Amazon Creators API y AliExpress Affiliate API. La configuración inicial consulta 12 términos comerciales y apunta a 40 candidatos por marketplace y ciclo; el límite configurable es 50 por proveedor. El volumen efectivo depende de cuotas, permisos, resultados únicos y disponibilidad de las APIs. No se garantiza una multiplicación de 1.000 veces ni se deben insertar productos ficticios para alcanzar una cifra.
+El worker ejecuta descubrimiento cada 15 minutos mediante Amazon Creators API y AliExpress Affiliate API. La configuración inicial consulta 12 términos comerciales y apunta a 40 candidatos por marketplace y ciclo; el límite configurable es 50 por proveedor. Cada ciclo rota la página de resultados y ajusta el tamaño de cada consulta al lote solicitado para no volver a leer siempre los primeros artículos. El volumen efectivo depende de cuotas, permisos, resultados únicos y disponibilidad de las APIs. No se garantiza una multiplicación de 1.000 veces ni se deben insertar productos ficticios para alcanzar una cifra.
 
 Solo se guarda y publica un producto cuando su URL pública confirma título, precio, moneda, imagen y categoría, y la ficha queda marcada como completa y revalidada. Los registros parciales se conservan para recuperación, pero no se presentan como oportunidades verificadas. La ingesta masiva y el comando Telegram /inyectar usan el mismo flujo de APIs oficiales; no se generan valoraciones, reseñas ni ventas artificiales mediante scraping.
 
