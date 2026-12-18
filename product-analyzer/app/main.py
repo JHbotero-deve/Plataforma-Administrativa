@@ -207,7 +207,7 @@ def run_pipeline():
 def _broadcast_top_harvested_deals(limit: int = 5):
     """Notifica ofertas AliExpress con descuento y comisión informados por la API oficial."""
     try:
-        min_discount = float(os.getenv("PROMOTION_MIN_DISCOUNT_PCT", "15"))
+        min_discount = float(os.getenv("PROMOTION_MIN_DISCOUNT_PCT") or os.getenv("PROMOTION_MIN_DISCOUNT", "15"))
     except ValueError:
         min_discount = 15.0
     conn = get_connection()
