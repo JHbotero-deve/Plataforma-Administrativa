@@ -1085,3 +1085,26 @@ def price_comparison(limit: int = Query(100, ge=1, le=500)):
         conn.close()
 
 app.include_router(core_router, prefix="/api/v1")
+
+
+def top_opportunities(limit: int = 12):
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        query = """
+            SELECT p.id, p.title, p.price, p.product_url, p.image_url, p.category,
+                   p.source_metadata, p.missing_fields, p.catalog_expires_at
+            FROM products p
+            WHERE p.product_url IS NOT NULL
+              AND COALESCE(p.missing_fields, '[]'::jsonb) = '[]'::jsonb
+              AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
+              AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
+              AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+            ORDER BY p.id DESC
+            LIMIT %%s
+        """
+        cur.execute(query, (limit,))
+        rows = cur.fetchall() if hasattr(cur, "fetchall") else []
+        return rows or []
+    finally:
+        conn.close()
