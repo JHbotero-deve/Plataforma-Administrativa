@@ -4,6 +4,7 @@ Central Product Analyzer REST API.
 
 import asyncio
 import os
+import re
 import secrets
 import time
 import requests
@@ -194,41 +195,82 @@ def sync_amazon_store(limit: int = Query(20, ge=1, le=20)):
     )
 
 
+def _ensure_telegram_webhook(token):
+    base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").strip().rstrip("/")
+    webhook_url = f"{base_url}/api/v1/telegram/webhook"
+    secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret):
+        return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "TELEGRAM_WEBHOOK_SECRET debe usar solo letras, números, guion o guion bajo."}
+    try:
+        setup = requests.post(
+            f"https://api.telegram.org/bot{token}/setWebhook",
+            json={"url": webhook_url, "secret_token": secret, "allowed_updates": ["message"]},
+            timeout=8,
+        )
+        setup_payload = setup.json()
+        if not setup.ok or not isinstance(setup_payload, dict) or setup_payload.get("ok") is not True:
+            description = setup_payload.get("description") if isinstance(setup_payload, dict) else None
+            return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": str(description or f"Telegram HTTP {setup.status_code}")[:240]}
+        info_response = requests.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=5)
+        info_payload = info_response.json()
+        if not info_response.ok or not isinstance(info_payload, dict) or info_payload.get("ok") is not True:
+            return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No se pudo verificar getWebhookInfo."}
+        info = info_payload.get("result") or {}
+        return {
+            "configured": info.get("url") == webhook_url,
+            "url_matches": info.get("url") == webhook_url,
+            "pending_updates": int(info.get("pending_update_count") or 0),
+            "last_error": str(info.get("last_error_message") or "")[:240] or None,
+            "setup_error": None,
+        }
+    except (requests.RequestException, ValueError, TypeError):
+        return {"configured": False, "url_matches": False, "pending_updates": 0, "last_error": None, "setup_error": "No fue posible comunicarse con la API de Telegram."}
+
+
 @core_router.get("/telegram/status")
 def telegram_status():
-    token, chat_id = _config_telegram()
+    token, alert_chat_id = _config_telegram()
+    private_chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if not token:
         return {
             "configured": False,
             "connected": False,
-            "chat_configured": bool(chat_id),
+            "chat_configured": bool(private_chat_id or alert_chat_id),
+            "private_chat_configured": bool(private_chat_id),
+            "alert_chat_configured": bool(alert_chat_id),
             "username": None,
+            "webhook_configured": False,
         }
     try:
-        r = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5)
-        payload = r.json()
-        if r.ok and isinstance(payload, dict) and payload.get("ok") is True:
-            data = payload.get("result") or {}
-            if not isinstance(data, dict):
-                data = {}
-            return {
-                "configured": bool(chat_id),
-                "connected": True,
-                "chat_configured": bool(chat_id),
-                "username": data.get("username"),
-            }
+        response = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=5)
+        payload = response.json()
+        connected = response.ok and isinstance(payload, dict) and payload.get("ok") is True
+        data = payload.get("result") or {} if connected else {}
+        if not isinstance(data, dict):
+            data = {}
+        webhook = _ensure_telegram_webhook(token) if connected else {"configured": False}
         return {
-            "configured": bool(chat_id),
-            "connected": False,
-            "chat_configured": bool(chat_id),
-            "username": None,
+            "configured": bool(private_chat_id or alert_chat_id),
+            "connected": bool(connected),
+            "chat_configured": bool(private_chat_id or alert_chat_id),
+            "private_chat_configured": bool(private_chat_id),
+            "alert_chat_configured": bool(alert_chat_id),
+            "username": data.get("username"),
+            "webhook_configured": bool(webhook.get("configured")),
+            "webhook_url_matches": bool(webhook.get("url_matches")),
+            "webhook_pending_updates": webhook.get("pending_updates", 0),
+            "webhook_last_error": webhook.get("last_error"),
+            "webhook_setup_error": webhook.get("setup_error"),
         }
     except (requests.RequestException, ValueError):
         return {
-            "configured": bool(chat_id),
+            "configured": bool(private_chat_id or alert_chat_id),
             "connected": False,
-            "chat_configured": bool(chat_id),
+            "chat_configured": bool(private_chat_id or alert_chat_id),
+            "private_chat_configured": bool(private_chat_id),
+            "alert_chat_configured": bool(alert_chat_id),
             "username": None,
+            "webhook_configured": False,
         }
 
 
