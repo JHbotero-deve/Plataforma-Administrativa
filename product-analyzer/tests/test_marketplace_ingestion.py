@@ -79,11 +79,12 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=candidates),
             patch.object(marketplace_ingestion, "enrich_product", side_effect=enrich),
             patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5, True)) as persist,
+            patch.object(marketplace_ingestion, "_discovery_page", return_value=7),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=8)
 
         self.assertEqual(result["amazon"]["verified_and_saved"], 1)
-        self.assertEqual(result["amazon"]["duplicates_skipped"], len(marketplace_ingestion.DISCOVERY_QUERIES) - 1)
+        self.assertEqual(result["amazon"]["duplicates_skipped"], 7)
         self.assertEqual(result["aliexpress"]["verified_and_saved"], 0)
         self.assertEqual(len(enrich_calls), 1)
         self.assertEqual(enrich_calls[0]["source_metadata"]["discovery_query"], "auriculares bluetooth")
