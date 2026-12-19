@@ -797,7 +797,7 @@ class ProductImportBatch(BaseModel):
 )
 def import_product_from_url(payload: ProductImport):
     category = (payload.category or "").strip().lower() or None
-    if category and category not in {"ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda", "deportes", "belleza", "bienestar", "juguetes", "oficina"}:
+    if category and category not in {"ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda", "deportes", "belleza", "bienestar", "juguetes", "oficina", "motos", "ferreteria"}:
         raise HTTPException(status_code=400, detail="Categoría no permitida.")
     if payload.previous_price is not None and payload.price is not None and payload.previous_price < payload.price:
         raise HTTPException(status_code=400, detail="El precio anterior debe ser igual o superior al precio actual.")

@@ -38,6 +38,8 @@ def normalize_target_count(value):
         raise ValueError("La cantidad debe ser un entero entre 100 y 500.")
     return value
 
+
+EXTRA_COMMERCE_CATEGORIES = ("motos", "ferreteria")
 def ensure_storefront_section_storage():
     conn = get_connection()
     try:
