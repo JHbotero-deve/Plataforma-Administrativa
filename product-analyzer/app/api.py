@@ -1,3 +1,12 @@
+
+def _is_valid_raster_image_url(url: str | None) -> bool:
+    u = (url or "").strip().lower()
+    if not u.startswith(("http://", "https://")):
+        return False
+    if ".svg" in u or "01rrzvokd5l" in u:
+        return False
+    return True
+
 """
 Central Product Analyzer REST API.
 """
@@ -1120,7 +1129,7 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
                   AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
-                  AND p.image_url IS NOT NULL AND p.image_url <> ''
+                  AND p.image_url IS NOT NULL AND p.image_url <> '' AND p.image_url NOT ILIKE '%.svg%' AND p.image_url NOT ILIKE '%01rrzVoKd5L%'
                   AND p.product_url IS NOT NULL AND p.product_url <> ''
                   AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
                   AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())

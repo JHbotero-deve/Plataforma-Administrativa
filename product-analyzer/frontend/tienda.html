@@ -1333,7 +1333,94 @@
       .store-product-card .card-actions .btn{white-space:normal}
     }
 </style>
-<style id="btn-fix">.hero-actions,.card-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:#101815;color:#eef4f2;font-size:12px;font-weight:700;white-space:nowrap}.btn.primary{background:#00e89b;border-color:#00e89b;color:#032117}.btn:hover{border-color:#00e89b}.card-actions .btn{flex:1 1 130px;min-height:38px;padding:0 12px;font-size:11px}</style>
+<style id="btn-fix">.hero-actions,.card-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:#101815;color:#eef4f2;font-size:12px;font-weight:700;white-space:nowrap}.btn.primary{background:#00e89b;border-color:#00e89b;color:#032117}.btn:hover{border-color:#00e89b}.card-actions .btn{flex:1 1 130px;min-height:38px;padding:0 12px;font-size:11px}
+/* === BONE / EDITORIAL THEME OVERRIDE === */
+:root {
+  --bone-bg: #F3EFE6;
+  --bone-card: #FAF8F3;
+  --bone-border: #DDD5C7;
+  --bone-ink: #18181B;
+  --bone-muted: #57534E;
+  --bone-accent: #18181B;
+}
+body, .store-shell, main {
+  background: var(--bone-bg) !important;
+  color: var(--bone-ink) !important;
+}
+.card, .product-card, .hero-card, .featured-card, .panel, .notice-banner {
+  background: var(--bone-card) !important;
+  color: var(--bone-ink) !important;
+  border-color: var(--bone-border) !important;
+}
+.card img, .product-card img, .featured-card img {
+  background: #FFFFFF !important;
+  object-fit: contain !important;
+  padding: 10px !important;
+}
+.btn-primary, .cta-btn, button[class*="buy"], a[class*="buy"] {
+  background: var(--bone-accent) !important;
+  color: #FAF8F3 !important;
+  border: 1px solid var(--bone-accent) !important;
+}
+.btn-secondary, .ficha-btn, button[class*="ficha"], a[class*="ficha"] {
+  background: transparent !important;
+  color: var(--bone-ink) !important;
+  border: 1px solid var(--bone-border) !important;
+}
+.muted, .subtext, .meta, .disclaimer {
+  color: var(--bone-muted) !important;
+}
+
+
+/* === AMAZON x ALIEXPRESS HYBRID BONE POLISH === */
+.card, .product-card, .featured-card {
+  border-radius: 14px !important;
+  border: 1px solid #DDD5C7 !important;
+  box-shadow: 0 6px 18px rgba(24, 24, 27, 0.05) !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+.card img, .product-card img, .featured-card img {
+  width: 100% !important;
+  aspect-ratio: 4 / 3 !important;
+  height: auto !important;
+  background: #FFFFFF !important;
+  object-fit: contain !important;
+  padding: 14px !important;
+  border-bottom: 1px solid #ECE6DA !important;
+}
+.card .badge, .product-card .badge, .store-badge {
+  border-radius: 999px !important;
+  font-size: 11px !important;
+  letter-spacing: 0.02em !important;
+  background: #EFEAE0 !important;
+  color: #18181B !important;
+  border: 1px solid #D8D0C2 !important;
+}
+.card .price-main, .product-card .price-main, .price-cop {
+  color: #18181B !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.card .btn-primary, .product-card .btn-primary, .cta-btn, button[class*="buy"], a[class*="buy"] {
+  background: #18181B !important;
+  color: #FAF8F3 !important;
+  border: 1px solid #18181B !important;
+  border-radius: 10px !important;
+}
+.card .btn-secondary, .product-card .ficha-btn, button[class*="ficha"], a[class*="ficha"] {
+  background: transparent !important;
+  color: #57534E !important;
+  border: none !important;
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+}
+.carousel-counter, .debug-counter, [class*="counter"] {
+  opacity: 0.75;
+}
+
+</style>
 
 <body>
 <div class="announcement">DESCUBRE PRODUCTOS DESTACADOS <span>|</span> Ofertas seleccionadas en Central</div>
