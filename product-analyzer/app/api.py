@@ -40,7 +40,6 @@ from init_db import init_database
 from notifications import send_telegram_alert
 from publications import ensure_draft_storage, router as publication_router
 from storefront_sections import PUBLIC_CARD_QUALITY_FILTER, ensure_storefront_section_storage, router as storefront_sections_router
-from tiktok_api import router as tiktok_creator_router
 from url_import import import_url
 from product_sources import enrich_product
 from pricing import publish_catalog_product
@@ -67,7 +66,6 @@ app = FastAPI(
 )
 
 
-app.include_router(tiktok_creator_router, prefix="/api/v1")
 app.include_router(publication_router, prefix="/api/v1")
 app.include_router(storefront_sections_router, prefix="/api/v1")
 

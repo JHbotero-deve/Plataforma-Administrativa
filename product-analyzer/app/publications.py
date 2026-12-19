@@ -369,8 +369,8 @@ def publish_card(payload: PublicationPayload):
                 raise HTTPException(
                     status_code=404, detail="Producto activo no encontrado")
 
-            if str(product["platform"]).lower() == "personal":
-                raise HTTPException(status_code=422, detail="Los productos propios y las ventas internas ya no forman parte del catálogo.")
+            if str(product["platform"]).lower() not in {"amazon", "aliexpress"}:
+                raise HTTPException(status_code=422, detail="Solo se publican productos de Amazon y AliExpress.")
             metadata = product.get("source_metadata") or {}
             field_sources = metadata.get("field_sources") or {}
             if field_sources.get("previous_price") not in {"public_product_page", "user"}:
@@ -470,8 +470,8 @@ def update_publication(publication_id: int, payload: PublicationPayload):
                 raise HTTPException(
                     status_code=404, detail="Publicación no encontrada")
 
-            if str(current["platform"]).lower() == "personal":
-                raise HTTPException(status_code=422, detail="Los productos propios y las ventas internas ya no forman parte del catálogo.")
+            if str(current["platform"]).lower() not in {"amazon", "aliexpress"}:
+                raise HTTPException(status_code=422, detail="Solo se publican productos de Amazon y AliExpress.")
             metadata = current.get("source_metadata") or {}
             field_sources = metadata.get("field_sources") or {}
             if field_sources.get("previous_price") not in {"public_product_page", "user"}:

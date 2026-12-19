@@ -2260,7 +2260,7 @@ function card(p) {
             try {
               const cached = JSON.parse(localStorage.getItem(offlinePublicationsKey) || "null");
               if (Array.isArray(cached)) {
-                adminSessionActive = true; $("inteligencia").hidden = false; $("salesAdmin").hidden = true;
+                adminSessionActive = true; $("inteligencia").hidden = false;
                 renderPublicationRows(cached, {}, true); await loadAdminCatalog(); await loadAffiliateAdmin(); updateOfflineStatus(); return;
               }
             } catch (cacheError) { message.textContent = "No se pudo recuperar el catálogo local: " + cacheError.message; return }
@@ -2541,27 +2541,14 @@ function card(p) {
           await Promise.allSettled([load(), loadTelegram()]);
           if (adminSessionActive) {
             if (dirtyPublicationIds.size === 0) await loadPublications();
-            else await loadCommerceAdmin();
+            else await loadAdminCatalog(); await loadAffiliateAdmin();
           }
         } finally { dashboardRefreshInProgress = false }
       }
       setInterval(() => { if (document.visibilityState === "visible") refreshDashboard() }, 60000);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshDashboard() });
 
-      const retryNotifications = $("retryNotifications");
-      if (retryNotifications) retryNotifications.addEventListener("click", async () => {
-        retryNotifications.disabled = true;
-        $("salesMessage").textContent = "Reintentando enviar avisos pendientes…";
-        try {
-          const response = await fetch(API + "/store/notifications/retry", requestOptions({ method: "POST", headers: adminHeaders({ Accept: "application/json" }) }));
-          const result = await response.json().catch(() => ({}));
-          if (!response.ok) throw Object.assign(new Error(result.detail || "No se pudo reintentar el envío"), { status: response.status });
-          $("salesMessage").textContent = "Avisos enviados: " + Number(result.delivered || 0) + " · pendientes fallidos: " + Number(result.failed || 0) + ".";
-          await loadCommerceAdmin();
-        } catch (error) {
-          if (!requireSession(error)) $("salesMessage").textContent = "No se pudieron reintentar los avisos: " + error.message;
-        } finally { retryNotifications.disabled = false }
-      });
+
 
     })();
   </script>
