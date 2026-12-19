@@ -10,6 +10,7 @@ from admin_auth import require_admin
 from db import get_connection
 from storefront_sections import PUBLIC_CARD_QUALITY_FILTER
 from notifications import send_telegram_publication
+from pricing import build_customer_offer
 
 router = APIRouter(tags=["publications"])
 
@@ -106,7 +107,11 @@ def list_publications(
                        CASE WHEN p.source_metadata->'field_sources'->>'previous_price' IN ('public_product_page', 'user') THEN p.previous_price ELSE NULL END AS original_price,
                        CASE WHEN p.source_metadata->'field_sources'->>'previous_price' IN ('public_product_page', 'user') AND p.previous_price > 0 AND pc.sale_price > 0 THEN ROUND((p.previous_price - pc.sale_price) / p.previous_price * 100, 2) ELSE NULL END AS discount_pct,
                        p.currency, p.image_gallery, p.affiliate_url, p.external_id, p.sku,
-                       p.description, p.stock, pl.name AS platform, c.name AS category,
+                       CASE WHEN p.source_metadata->'field_sources'->>'description' IN ('public_product_page', 'user') THEN p.description ELSE NULL END AS description,
+                       CASE WHEN p.source_metadata->'field_sources'->>'stock' IN ('public_product_page', 'user') THEN p.stock ELSE NULL END AS stock,
+                       CASE WHEN p.source_metadata->'field_sources'->>'rating' IN ('public_product_page', 'user') THEN p.rating ELSE NULL END AS rating,
+                       CASE WHEN p.source_metadata->'field_sources'->>'reviews_count' IN ('public_product_page', 'user') THEN p.reviews_count ELSE NULL END AS reviews_count,
+                       p.updated_at, pl.name AS platform, c.name AS category,
                        seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
                        p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs, COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop
                 FROM published_cards pc
@@ -348,11 +353,12 @@ def publish_card(payload: PublicationPayload):
             cur.execute("UPDATE products SET is_active = TRUE, storefront_excluded = FALSE WHERE id = %s", (payload.product_id,))
             cur.execute(
                 """
-                SELECT p.id, p.image_url, p.product_url, p.current_price, p.currency,
-                       p.title, p.description, p.image_gallery, p.affiliate_url,
-                       pl.name AS platform, s.opportunity_score
+                SELECT p.id, p.image_url, p.product_url, p.current_price, p.previous_price,
+                       p.currency, p.title, p.description, p.image_gallery, p.affiliate_url,
+                       p.source_metadata, pl.name AS platform, c.name AS category, s.opportunity_score
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.id = %s
                 """,
@@ -363,39 +369,29 @@ def publish_card(payload: PublicationPayload):
                 raise HTTPException(
                     status_code=404, detail="Producto activo no encontrado")
 
-            # Fuentes externas: se publica la ficha original sin editar.
-            # Producto personal: Studio sí puede editarlo antes de publicar.
-            is_personal = str(product["platform"]).lower() == "personal"
-            if not is_personal:
-                canonical_title = product["title"]
-                canonical_image = product["image_url"] or (
-                    (product["image_gallery"] or [None])[0])
-                canonical_url = product["affiliate_url"] or product["product_url"]
-                canonical_price = product["current_price"]
-                payload = payload.model_copy(update={
-                    "title": canonical_title,
-                    "image_url": canonical_image,
-                    "product_url": canonical_url,
-                    "sale_price": canonical_price,
-                    "cost_price": canonical_price,
-                    "price_display": (
-                        f"{canonical_price:,.0f} {product['currency'] or 'COP'}"
-                        if canonical_price is not None else None
-                    ),
-                })
-            else:
-                canonical_price = product["current_price"]
-                payload = payload.model_copy(update={
-                    "sale_price": canonical_price,
-                    "price_display": (
-                        f"{canonical_price:,.0f} {product['currency'] or 'COP'}"
-                        if canonical_price is not None else None
-                    ),
-                })
-            profit_amount, profit_margin_pct = _profit_metrics(
-                payload.sale_price,
-                payload.cost_price if is_personal else product["current_price"],
-            )
+            if str(product["platform"]).lower() == "personal":
+                raise HTTPException(status_code=422, detail="Los productos propios y las ventas internas ya no forman parte del catálogo.")
+            metadata = product.get("source_metadata") or {}
+            field_sources = metadata.get("field_sources") or {}
+            if field_sources.get("previous_price") not in {"public_product_page", "user"}:
+                raise HTTPException(status_code=422, detail="El precio anterior no tiene una fuente verificable.")
+            offer = build_customer_offer(product["current_price"], product["previous_price"], category=product.get("category"), platform=product.get("platform"))
+            if not offer:
+                raise HTTPException(status_code=422, detail="Solo se pueden publicar productos con descuento real verificado del 40% o superior.")
+            canonical_title = product["title"]
+            canonical_image = product["image_url"] or ((product["image_gallery"] or [None])[0])
+            canonical_url = product["affiliate_url"] or product["product_url"]
+            canonical_price = product["current_price"]
+            payload = payload.model_copy(update={
+                "title": canonical_title,
+                "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
+                "image_url": canonical_image,
+                "product_url": canonical_url,
+                "sale_price": canonical_price,
+                "cost_price": None,
+                "price_display": f"{canonical_price:,.0f} {product['currency'] or 'COP'}" if canonical_price is not None else None,
+            })
+            profit_amount, profit_margin_pct = None, None
 
             cur.execute(
                 """
@@ -458,11 +454,12 @@ def update_publication(publication_id: int, payload: PublicationPayload):
             cur.execute(
                 """
                 SELECT pc.product_id, p.title, p.image_url, p.image_gallery, p.product_url,
-                       p.affiliate_url, p.current_price, p.currency, pl.name AS platform,
-                       s.opportunity_score
+                       p.affiliate_url, p.current_price, p.previous_price, p.currency,
+                       p.source_metadata, pl.name AS platform, c.name AS category, s.opportunity_score
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE pc.id = %s AND p.is_active = TRUE
                 """,
@@ -473,34 +470,26 @@ def update_publication(publication_id: int, payload: PublicationPayload):
                 raise HTTPException(
                     status_code=404, detail="Publicación no encontrada")
 
-            if str(current["platform"]).lower() != "personal":
-                # Una publicación externa no puede convertirse en una ficha editada.
-                payload = payload.model_copy(update={
-                    "title": current["title"],
-                    "image_url": current["image_url"] or ((current["image_gallery"] or [None])[0]),
-                    "product_url": current["affiliate_url"] or current["product_url"],
-                    "sale_price": current["current_price"],
-                    "cost_price": current["current_price"],
-                    "price_display": (
-                        f"{current['current_price']:,.0f} {current['currency'] or 'COP'}"
-                        if current["current_price"] is not None else None
-                    ),
-                    "opportunity_score": current["opportunity_score"],
-                })
-            else:
-                canonical_price = current["current_price"]
-                payload = payload.model_copy(update={
-                    "sale_price": canonical_price,
-                    "price_display": (
-                        f"{canonical_price:,.0f} {current['currency'] or 'COP'}"
-                        if canonical_price is not None else None
-                    ),
-                })
-            profit_amount, profit_margin_pct = _profit_metrics(
-                payload.sale_price,
-                payload.cost_price if str(current["platform"]).lower() == "personal"
-                else current["current_price"],
-            )
+            if str(current["platform"]).lower() == "personal":
+                raise HTTPException(status_code=422, detail="Los productos propios y las ventas internas ya no forman parte del catálogo.")
+            metadata = current.get("source_metadata") or {}
+            field_sources = metadata.get("field_sources") or {}
+            if field_sources.get("previous_price") not in {"public_product_page", "user"}:
+                raise HTTPException(status_code=422, detail="El precio anterior no tiene una fuente verificable.")
+            offer = build_customer_offer(current["current_price"], current["previous_price"], category=current.get("category"), platform=current.get("platform"))
+            if not offer:
+                raise HTTPException(status_code=422, detail="La publicación debe mantener un descuento real verificado del 40% o superior.")
+            payload = payload.model_copy(update={
+                "title": current["title"],
+                "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
+                "image_url": current["image_url"] or ((current["image_gallery"] or [None])[0]),
+                "product_url": current["affiliate_url"] or current["product_url"],
+                "sale_price": current["current_price"],
+                "cost_price": None,
+                "price_display": f"{current['current_price']:,.0f} {current['currency'] or 'COP'}" if current["current_price"] is not None else None,
+                "opportunity_score": current["opportunity_score"],
+            })
+            profit_amount, profit_margin_pct = None, None
 
             cur.execute(
                 """
@@ -513,8 +502,8 @@ def update_publication(publication_id: int, payload: PublicationPayload):
                 """,
                 (
                     payload.title, payload.subtitle, payload.price_display, payload.image_url,
-                    payload.product_url, payload.sale_price, payload.cost_price,
-                    profit_amount, profit_margin_pct,
+                    payload.product_url, payload.sale_price, None,
+                    None, None,
                     payload.opportunity_score, payload.footer, payload.accent,
                     payload.is_published, publication_id,
                 ),

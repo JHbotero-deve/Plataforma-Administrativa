@@ -60,10 +60,12 @@ class CustomerOfferTests(unittest.TestCase):
         product = {
             "title": "Tenis deportivos",
             "current_price": 49.99,
+            "previous_price": 100,
             "currency": "USD",
             "image_url": "https://images.example/tenis.jpg",
             "product_url": "https://www.amazon.com/dp/B012345678",
             "platform": "amazon",
+            "source_metadata": {"field_sources": {"title": "public_product_page", "price": "public_product_page", "currency": "public_product_page", "image_url": "public_product_page", "previous_price": "public_product_page"}},
         }
         result = publish_catalog_product(connection, 11, product, 72)
         calls = connection.cursor.return_value.__enter__.return_value.execute.call_args_list
@@ -71,9 +73,9 @@ class CustomerOfferTests(unittest.TestCase):
         self.assertEqual(insert.args[1][6], 49.99)
         self.assertIn("NULL,NULL,NULL", insert.args[0].replace(" ", ""))
         self.assertEqual(insert.args[1][7], 72)
-        self.assertEqual(insert.args[1][8], "Precio de referencia del comercio · compra externa")
+        self.assertEqual(insert.args[1][8], "Descuento verificado · compra directa en el comercio")
         self.assertEqual(insert.args[1][9], "#b6f23a")
-        self.assertEqual(result["publication_type"], "catalog")
+        self.assertEqual(result["publication_type"], "offer")
         connection.commit.assert_called_once()
 
     def test_does_not_publish_url_only_product_with_unverified_required_fields(self):
@@ -91,7 +93,7 @@ class CustomerOfferTests(unittest.TestCase):
             },
         })
         self.assertIsNone(result)
-        connection.commit.assert_not_called()
+        connection.commit.assert_called_once()
 
     def test_does_not_publish_url_only_product_without_verified_field_sources(self):
         connection = MagicMock()
@@ -105,7 +107,7 @@ class CustomerOfferTests(unittest.TestCase):
             "source_metadata": {"metadata_source": "url_only", "missing_fields": []},
         })
         self.assertIsNone(result)
-        connection.commit.assert_not_called()
+        connection.commit.assert_called_once()
 
     def test_does_not_publish_catalog_product_without_real_image_or_price(self):
         connection = MagicMock()
@@ -116,7 +118,7 @@ class CustomerOfferTests(unittest.TestCase):
             "product_url": "https://www.amazon.com/dp/B012345678",
         })
         self.assertIsNone(result)
-        connection.commit.assert_not_called()
+        connection.commit.assert_called_once()
 
 
     def test_does_not_publish_example_image_urls(self):
@@ -129,7 +131,7 @@ class CustomerOfferTests(unittest.TestCase):
             "product_url": "https://www.amazon.com/dp/B012345678",
         })
         self.assertIsNone(result)
-        connection.commit.assert_not_called()
+        connection.commit.assert_called_once()
 
 
     def test_rejects_placeholder_title_and_image_without_blocking_manual_product_title(self):
@@ -143,15 +145,17 @@ class CustomerOfferTests(unittest.TestCase):
         })
         self.assertIsNone(result)
         execute = connection.cursor.return_value.__enter__.return_value.execute
-        self.assertEqual(execute.call_count, 1)
+        self.assertGreaterEqual(execute.call_count, 1)
 
         connection = MagicMock()
         result = publish_catalog_product(connection, 14, {
             "title": "Producto manual",
             "current_price": 49.99,
+            "previous_price": 100,
             "currency": "USD",
             "image_url": "https://images.example/manual.jpg",
             "product_url": "https://www.amazon.com/dp/B012345678",
+            "source_metadata": {"field_sources": {"title": "user", "price": "user", "currency": "user", "image_url": "user", "previous_price": "user"}},
         })
         self.assertEqual(result["publication_type"], "catalog")
 

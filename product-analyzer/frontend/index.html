@@ -1561,8 +1561,7 @@
 <body class="admin-mode">
   <div class="admin-header" id="adminHeader"><a class="admin-brand" href="/admin"
       aria-label="Central Administración"><strong>CENTRAL</strong><span>Administración</span></a>
-    <div class="admin-top-actions"><a href="#publicaciones">Productos</a><a id="adminSalesLink" href="#salesAdmin"
-        hidden>Ventas</a><a href="/tienda" target="_blank" rel="noopener noreferrer">Ver tienda</a><button
+    <div class="admin-top-actions"><a href="#publicaciones">Productos</a><a href="/tienda" target="_blank" rel="noopener noreferrer">Ver tienda</a><button
         class="btn small" id="adminLogout" type="button">Cerrar sesión</button></div>
   </div>
   <nav class="nav" aria-label="Navegación administrativa">
@@ -1573,7 +1572,6 @@
         <a href="#oportunidades">Oportunidades</a>
         <a href="#importar">Importar URL</a>
         <a href="#publicaciones">Publicaciones</a>
-        <a href="#salesAdmin" id="salesNav" hidden>Ventas</a>
         <a href="#telegram">Telegram</a>
         <a href="#estado">Estado del sistema</a>
       </div>
@@ -1584,7 +1582,7 @@
   <header
           <a class="btn small" href="https://t.me/CentralApp_bot" target="_blank" rel="noopener noreferrer" id="adminBotLink">Bot @CentralApp_bot · verificando…</a>>
     <div class="wrap">
-      <div class="eyebrow">Producto real · análisis · monetización</div>
+      <div class="eyebrow">Catálogo de ofertas · análisis · publicación</div>
       <h1>Detecta oportunidades antes de que desaparezcan.</h1>
       <p class="hero-copy">Central reúne productos reales, calcula una señal de oportunidad y mantiene un catálogo con
         renovación automática cada 2 horas y vigencia de 48 horas. No usa productos de demostración.</p>
@@ -1601,15 +1599,14 @@
           <div>
             <div class="eyebrow">00 · inteligencia comercial</div>
             <h2>Centro de control comercial</h2>
-            <p>Una sola lectura para decidir qué importar, qué publicar, qué vender y qué retirar.</p>
+            <p>Una sola lectura para decidir qué importar, verificar, publicar y retirar.</p>
           </div>
           <div class="mono" id="intelUpdated">—</div>
         </div>
         <div class="quickbar">
-          <div><strong>Gestión de productos</strong><br><span>Importa desde una plataforma o crea una tarjeta
-              manualmente para incorporarla al catálogo.</span></div>
-          <div class="actions"><a class="btn primary small" href="https://central-7ykr.vercel.app/tarjetas">Crear
-              tarjeta</a><a class="btn small" href="#importar">Importar producto</a></div>
+          <div><strong>Gestión de productos</strong><br><span>Importa productos de Amazon y AliExpress para validar sus datos y descuentos.</span></div>
+          <div class="actions"><a class="btn primary small" href="/publicaciones">Administrar
+              catálogo</a><a class="btn small" href="#importar">Importar producto</a></div>
         </div>
         <div class="intel">
           <div class="intel-card"><span>Productos activos</span><strong id="iProducts">—</strong><small id="iDemand">—
@@ -1618,10 +1615,8 @@
               70</small></div>
           <div class="intel-card"><span>Score promedio</span><strong id="iScore">—</strong><small>señal sobre
               100</small></div>
-          <div class="intel-card"><span>Ventas aprobadas</span><strong id="iPaid">—</strong><small id="iOrders">—
-              pedidos</small></div>
-          <div class="intel-card"><span>Ingresos</span><strong id="iRevenue">—</strong><small id="iProfit">— utilidad
-              estimada</small></div>
+          <div class="intel-card"><span>Conversiones afiliadas</span><strong id="iPaid">—</strong><small id="iOrders">— clics registrados</small></div>
+          <div class="intel-card"><span>Comisiones confirmadas</span><strong id="iRevenue">—</strong><small id="iProfit">Solo valores reportados por afiliación</small></div>
           <div class="intel-card"><span>Riesgos</span><strong id="iRisk">—</strong><small>vencen en 24 h</small></div>
         </div>
         <div class="intel-layout">
@@ -1696,9 +1691,8 @@
         </form>
         <p class="import-help">Pega una URL pública de Amazon o AliExpress. Central intenta extraer nombre, descripción, fotos y
           precios. Si la tienda bloquea la lectura, completa los datos manualmente para que el producto pueda entrar al catálogo.</p>
-        <p class="import-help">Solo se publican ofertas con al menos 40% de descuento real y margen positivo. Si la tienda no entrega el precio anterior, puedes completarlo manualmente; el costo y la ganancia quedan visibles únicamente en administración.</p>
-        <div class="import-fallback"><a class="btn small" href="https://central-7ykr.vercel.app/tarjetas">Abrir creador
-            de tarjetas</a></div>
+        <p class="import-help">Solo se publican ofertas con al menos 40% de descuento real y un precio anterior verificable. No se calculan márgenes de venta porque Central no vende productos.</p>
+        <div class="import-fallback"><a class="btn small" href="https://central-7ykr.vercel.app/tarjetas">Ver catálogo</a></div>
         <div class="import-result" id="importResult" role="status" aria-live="polite"></div>
       </div>
     </section>
@@ -1708,7 +1702,7 @@
           <div>
             <div class="eyebrow">Administración · Productos</div>
             <h2>Productos de la tienda</h2>
-            <p>Orden, publicación, canal y margen propio. El precio de venta permanece de solo lectura.</p>
+            <p>Catálogo completo, estado de publicación, descuentos verificados y enlaces originales.</p>
           </div>
         </div>
         <div class="connection-bar">
@@ -1723,6 +1717,8 @@
           </div><button class="btn small" id="reloadSections" type="button">Actualizar</button>
         </div>
         <div id="sectionSettings" class="section-settings" aria-live="polite">Cargando secciones…</div>
+        <div class="section-settings-head"><div><strong>Catálogo completo</strong><p>Todos los productos importados, publicados o pendientes. Solo se publican ofertas verificadas desde el 40%.</p></div><button class="btn small" id="reloadAdminCatalog" type="button">Actualizar catálogo</button></div>
+        <div id="adminCatalogSummary" class="pub-empty">Cargando productos del catálogo…</div><div id="adminCatalogList" class="pub-grid"></div>
         <div id="publicationMessage" class="pub-empty">Comprobando sesión administrativa…</div>
         <div class="publication-table-header" aria-hidden="true"><span>Orden</span><span>Producto y
             canal</span><span>Precio / margen</span><span>Acciones</span></div>
@@ -1730,54 +1726,6 @@
       </div>
     </section>
 
-    <section id="salesAdmin" hidden>
-      <div class="wrap">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">05 · administración de tienda</div>
-            <h2>Ventas, pedidos y comprobantes</h2>
-            <p>Datos confirmados por Wompi y costos guardados en cada pedido.</p>
-          </div>
-          <div class="sales-status" id="salesUpdated">—</div>
-        </div>
-        <div class="sales-summary">
-          <div class="sales-card"><span>Ventas cobradas</span><strong id="salesGross">—</strong></div>
-          <div class="sales-card"><span>Clics de afiliado</span><strong id="affiliateClicksCount">—</strong></div>
-          <div class="sales-card"><span>Utilidad bruta estimada</span><strong id="salesProfit">—</strong></div>
-          <div class="sales-card"><span>Pedidos aprobados</span><strong id="salesOrders">—</strong></div>
-          <div class="sales-card"><span>Unidades vendidas</span><strong id="salesUnits">—</strong></div>
-          <div class="sales-card"><span>Ventas de hoy</span><strong id="salesToday">—</strong></div>
-          <div class="sales-card"><span>Ventas del mes</span><strong id="salesMonth">—</strong></div>
-          <div class="sales-card"><span>Ticket promedio</span><strong id="salesAverage">—</strong></div>
-          <div class="sales-card"><span>Pagos pendientes</span><strong id="salesPending">—</strong></div>
-          <div class="sales-card"><span>Pagos rechazados/anulados</span><strong id="salesFailed">—</strong></div>
-        </div>
-        <div class="sales-note">La utilidad es una estimación con el costo registrado al vender; no descuenta comisión
-          de Wompi, impuestos, envíos, devoluciones ni otros gastos. El documento generado es un comprobante comercial,
-          no una factura electrónica DIAN.</div>
-        <div class="sales-toolbar"><strong>Últimos pedidos</strong>
-          <div class="pub-actions"><span class="sales-status" id="notificationStatus">Estado de avisos: —</span><button
-              class="btn small" id="retryNotifications" type="button">Reintentar avisos pendientes</button></div>
-        </div>
-        <div id="salesMessage" class="pub-empty">Cargando ventas…</div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Pedido / cliente</th>
-                <th>Estado</th>
-                <th>Unidades</th>
-                <th>Total</th>
-                <th>Utilidad bruta est.</th>
-                <th>Comprobante</th>
-              </tr>
-            </thead>
-            <tbody id="salesRows"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
     <section id="telegram">
       <div class="wrap">
         <div class="section-head">
@@ -1816,7 +1764,7 @@
   </main>
 
   <footer>
-    <div class="wrap">Central · importación por URL · Amazon · AliExpress · Telegram · Wompi preparado.</div>
+    <div class="wrap">Central · catálogo de ofertas verificadas · Amazon · AliExpress · Telegram.</div>
   </footer>
 
   <script>
@@ -1989,10 +1937,10 @@ function card(p) {
         $("iDemand").textContent = Number(i.catalog.products_with_demand || 0) + " con demanda";
         $("iHigh").textContent = Number(i.catalog.high_opportunity || 0).toLocaleString("es-CO");
         $("iScore").textContent = Math.round(Number(i.catalog.avg_opportunity || 0)) + "/100";
-        $("iPaid").textContent = Number(i.commerce.paid_orders || 0).toLocaleString("es-CO");
-        $("iOrders").textContent = Number(i.commerce.orders || 0) + " pedidos";
-        $("iRevenue").textContent = money(i.commerce.revenue, "COP");
-        $("iProfit").textContent = money(i.commerce.estimated_profit, "COP") + " utilidad";
+        $("iPaid").textContent = Number(i.affiliate.conversions || 0).toLocaleString("es-CO");
+        $("iOrders").textContent = Number(i.affiliate.clicks || 0) + " clics registrados";
+        $("iRevenue").textContent = money(i.affiliate.confirmed_commission, "COP");
+        $("iProfit").textContent = "Comisión confirmada por la fuente";
         $("iRisk").textContent = Number(i.catalog.expiring_24h || 0).toLocaleString("es-CO");
         $("intelUpdated").textContent = new Date().toLocaleTimeString("es-CO");
         const signals = (i.top_products || []).map(p => `
@@ -2000,68 +1948,14 @@ function card(p) {
       <div><div class="signal-title">${esc(p.title)}</div><div class="signal-meta">${esc(p.platform)} · ${money(p.current_price, p.currency)}</div></div>
       <div class="signal-value">${Math.round(Number(p.opportunity_score || 0))} puntuación</div>
       <div class="signal-value">${Number(p.clicks || 0)} clics</div>
-      <div class="signal-value hide-mobile">${Number(p.paid_orders || 0)} ventas</div>
+      <div class="signal-value hide-mobile">${Number(p.conversions || 0)} conversiones</div>
     </div>`
         ).join("");
         $("signals").innerHTML = signals || '<div class="empty">Sin señales suficientes.</div>';
         const sources = (i.sources || []).map(x => `
-    <div class="source-row">
-      <span>${esc(x.platform)}</span>
-      <span>${Number(x.products || 0)}</span>
-      <span>${Math.round(Number(x.avg_score || 0))}</span>
-      <span>${Number(x.demand || 0)}</span>
-    </div>`
+    <div class="source-row"><span>${esc(x.platform)}</span><span>${Number(x.products || 0)}</span><span>${Math.round(Number(x.avg_score || 0))}</span><span>${Number(x.demand || 0)}</span></div>`
         ).join("");
         $("sources").innerHTML = sources || '<div class="empty">Sin fuentes activas.</div>';
-      }
-      async function loadCommerceAdmin() {
-        const section = $("salesAdmin");
-        if (!adminSessionActive) { section.hidden = true; return }
-        try {
-          const [metrics, orders] = await Promise.all([get("/store/metrics"), get("/store/orders?limit=100")]);
-          const n = metrics.notifications || {};
-          section.hidden = false;
-          $("salesNav").hidden = false;
-          $("adminSalesLink").hidden = false;
-          $("salesGross").textContent = money(metrics.gross_sales, metrics.currency);
-          $("salesProfit").textContent = money(metrics.estimated_profit, metrics.currency);
-          $("salesOrders").textContent = Number(metrics.paid_orders || 0).toLocaleString("es-CO");
-          $("salesFailed").textContent = Number(metrics.failed_orders || 0).toLocaleString("es-CO");
-          $("salesUnits").textContent = Number(metrics.units_sold || 0).toLocaleString("es-CO");
-          $("salesToday").textContent = money(metrics.today_sales, metrics.currency);
-          $("salesMonth").textContent = money(metrics.month_sales, metrics.currency);
-          $("salesAverage").textContent = money(metrics.average_ticket, metrics.currency);
-          $("salesPending").textContent = Number(metrics.pending_orders || 0).toLocaleString("es-CO");
-          $("salesUpdated").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO");
-          $("notificationStatus").textContent =
-            "Avisos pendientes: " + Number(n.pending || 0) + " · reintentando: " + Number(n.retrying || 0) +
-            " · correo: " + (n.email_provider === "smtp" ? "SMTP" : n.email_provider === "resend" ? "Resend" : "sin configurar") +
-            " · email administrador: " + (n.seller_email_configured ? "configurado" : "sin destinatario") +
-            " · Telegram: " + (n.telegram_configured ? "configurado" : "sin configurar");
-          $("salesRows").innerHTML = orders.length ? orders.map(order => {
-            const statuses = { PAID: "Pagado", PENDING: "Pendiente", DECLINED: "Rechazado", VOIDED: "Anulado", ERROR: "Error" };
-            const invoice = order.invoice_number && order.public_token
-              ? '<a href="/factura.html?numero=' + encodeURIComponent(order.invoice_number) + '&token=' + encodeURIComponent(order.public_token) + '" target="_blank" rel="noopener noreferrer">Ver comprobante</a>'
-              : '—';
-            return '<tr><td>' + esc(date(order.paid_at || order.created_at)) + '</td>' +
-              '<td><b>' + esc(order.reference) + '</b><br>' + esc(order.customer_name || "") + '<br>' + esc(order.customer_email || "") + '</td>' +
-              '<td>' + esc(statuses[order.payment_status] || order.payment_status || order.status) + '</td>' +
-              '<td>' + Number(order.quantity || 0).toLocaleString("es-CO") + '</td>' +
-              '<td>' + money(order.total_amount, order.currency) + '</td>' +
-              '<td>' + money(order.estimated_profit, order.currency) + '</td><td>' + invoice + '</td></tr>';
-          }).join("") : '<tr><td colspan="7">Todavía no hay pedidos.</td></tr>';
-          $("salesMessage").textContent = orders.length + " pedidos recientes · " + Number(metrics.failed_orders || 0) + " pagos rechazados/anulados · " + Number(metrics.margin_pct || 0) + "% de margen bruto estimado.";
-        } catch (error) {
-          if (requireSession(error)) {
-            adminSessionActive = false;
-            section.hidden = true;
-            $("inteligencia").hidden = true;
-            $("salesNav").hidden = true;
-            $("adminSalesLink").hidden = true;
-          } else {
-            $("salesMessage").textContent = "No se pudieron cargar las ventas: " + error.message;
-          }
-        }
       }
       async function loadTelegram() {
         const statusEl = $("telegramStatus"), nameEl = $("telegramName"), detailEl = $("telegramDetail"), openEl = $("telegramOpen");
@@ -2228,16 +2122,13 @@ function card(p) {
           const draft = useLocal ? localDraft : (serverDraft || row), personal = String(row.platform || "").toLowerCase() === "personal";
           serverDraftRevisions.set(id, Number(draft.revision) || 0);
           const restored = Boolean(serverDraft || localDraft);
-          const profitLabel = row.profit_margin_pct == null
-            ? "Sin oferta rentable con descuento mínimo del 40%."
-            : "Margen bruto " + Number(row.profit_margin_pct).toLocaleString("es-CO") + "% · utilidad estimada " + money(row.profit_amount, row.currency);
+          const profitLabel = Number(row.discount_pct || 0) >= 40 ? "Descuento verificado " + Number(row.discount_pct).toFixed(1) + "%" : "Pendiente de validar descuento real ≥ 40%";
           return `<article class="pub-row" data-publication-card="${row.id}">
    <div class="pub-row-order"><span class="pub-meta" data-publication-position>${String(index + 1).padStart(2, "0")}</span><div class="pub-actions"><button class="btn small" type="button" data-move-publication="${row.id}" data-direction="-1" aria-label="Subir ${esc(row.title)}" ${index === 0 ? "disabled" : ""}>↑</button><button class="btn small" type="button" data-move-publication="${row.id}" data-direction="1" aria-label="Bajar ${esc(row.title)}" ${index === visibleRows.length - 1 ? "disabled" : ""}>↓</button></div></div>
-   <div class="pub-row-main"><div class="pub-meta">${personal ? "Producto personal · checkout Wompi" : esc(row.platform || "Producto") + " · compra por URL"} · Vendedor: ${esc(row.seller_name || "No informado")}</div><h3>${esc(row.title)}</h3><div class="pub-row-state ${row.is_published ? "is-live" : ""}">${row.is_published ? "Publicado en tienda" : "Borrador · no visible"}</div></div>
+   <div class="pub-row-main"><div class="pub-meta">${esc(row.platform || "Producto") + " · enlace original"} · Vendedor: ${esc(row.seller_name || "No informado")}</div><h3>${esc(row.title)}</h3><div class="pub-row-state ${row.is_published ? "is-live" : ""}">${row.is_published ? "Publicado en tienda" : "Borrador · no visible"}</div></div>
    <div class="pub-row-metrics"><div class="pub-row-price">${esc(row.price_display || "Precio no disponible")} · solo lectura</div><div class="pub-profit">${profitLabel}</div></div>
    <div class="pub-actions pub-row-actions"><button class="btn small" type="button" data-edit-publication="${row.id}" aria-expanded="false">Editar</button><button class="btn small" type="button" data-remove-publication="${row.id}">Retirar</button><button class="btn small" type="button" data-publish-telegram="${row.id}" ${navigator.onLine ? "" : "disabled"}>Telegram</button></div>
    <form class="pub-editor pub-form" data-publication-form="${row.id}" hidden>
-    ${personal ? `<label>Costo interno para calcular ganancia (no cambia el precio de venta)<input type="number" name="cost_price" min="0" step="0.01" value="${row.cost_price == null ? "" : esc(row.cost_price)}" inputmode="decimal"></label>` : ""}
     <label>Texto secundario<input type="text" name="subtitle" maxlength="500" value="${esc(draft.subtitle || "")}"></label>
     <label>Pie de tarjeta<input type="text" name="footer" maxlength="200" value="${esc(draft.footer || "Disponible en Central")}"></label>
     <label>Color de acento<input type="color" name="accent" value="${/^#[0-9a-f]{6}$/i.test(draft.accent || "") ? draft.accent : "#b6f23a"}"></label>
@@ -2277,6 +2168,74 @@ function card(p) {
       if (sectionSettingsHost) sectionSettingsHost.addEventListener("click", event => { const button = event.target.closest("[data-save-section]"); if (button) saveSectionTarget(button) });
       const reloadSections = $("reloadSections");
       if (reloadSections) reloadSections.addEventListener("click", loadSectionSettings);
+      async function loadAdminCatalog() {
+        const host = $("adminCatalogList"), summary = $("adminCatalogSummary");
+        if (!host || !adminSessionActive) return;
+        try {
+          const rows = await get("/products?limit=200");
+          const published = rows.filter(row => row.is_published).length;
+          summary.textContent = rows.length + " productos en el catálogo · " + published + " publicados · " + (rows.length - published) + " pendientes o retirados.";
+          host.innerHTML = rows.map(row => {
+            const price = row.current_price == null ? "Precio no verificado" : money(row.current_price, row.currency);
+            const previous = Number(row.previous_price || 0), current = Number(row.current_price || 0);
+            const discount = previous > current && previous > 0 ? (previous - current) / previous * 100 : 0;
+            const source = row.field_sources || {};
+            const eligible = row.data_quality === "verified" && discount >= 40 && ["public_product_page", "user"].includes(source.previous_price);
+            const image = productImage(row);
+            return '<article class="pub-row"><div class="pub-row-main">' + (image ? '<img src="' + esc(image) + '" alt="" loading="lazy" style="width:76px;height:76px;object-fit:contain;border-radius:8px;background:#fff">' : '') + '<div class="pub-meta">' + esc(row.platform || "Fuente") + ' · ' + esc(row.category || "Sin categoría") + '</div><h3>' + esc(row.title || "Producto pendiente de completar") + '</h3><div class="pub-row-state ' + (row.is_published ? "is-live" : "") + '">' + (row.is_published ? "Publicado" : "No publicado") + (eligible ? " · " + discount.toFixed(1) + "% de descuento verificado" : " · No cumple aún el filtro del 40%") + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + esc(price) + '</div><div class="pub-profit">' + (previous > 0 ? "Antes: " + esc(money(previous, row.currency)) : "Sin precio anterior verificado") + '</div></div><div class="pub-actions pub-row-actions"><button class="btn small" type="button" data-catalog-details="' + row.id + '">Detalles</button><button class="btn primary small" type="button" data-catalog-publish="' + row.id + '"' + (eligible ? "" : " disabled") + '>' + (row.is_published ? "Actualizar" : "Publicar") + '</button><button class="btn small" type="button" data-catalog-delete="' + row.id + '">Retirar</button></div></article>';
+          }).join("") || '<div class="empty">No hay productos importados todavía. Importa una URL de Amazon o AliExpress.</div>';
+        } catch (error) { if (!requireSession(error)) summary.textContent = "No se pudo cargar el catálogo: " + error.message; }
+      }
+      async function loadAffiliateAdmin() {
+        const host = $("affiliateList"); if (!host || !adminSessionActive) return;
+        try {
+          const rows = await get("/affiliate/clicks?limit=100");
+          host.innerHTML = rows.map(row => '<article class="pub-row"><div class="pub-row-main"><div class="pub-meta">' + esc(row.platform) + ' · clic #' + row.id + '</div><h3>' + esc(row.title || ("Producto #" + row.product_id)) + '</h3><div class="pub-row-state ' + (row.converted ? "is-live" : "") + '">' + (row.converted ? "Conversión confirmada" : "Clic sin conversión confirmada") + ' · ' + esc(date(row.clicked_at)) + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + (row.converted ? money(row.commission_earned, "COP") : "Sin comisión reportada") + '</div></div><div class="pub-actions"><input class="field" type="number" min="0" step="0.01" placeholder="Comisión COP" aria-label="Comisión confirmada" data-commission="' + row.id + '"><button class="btn small" type="button" data-confirm-click="' + row.id + '">Confirmar</button></div></article>').join("") || '<div class="empty">Aún no hay clics registrados.</div>';
+        } catch (error) { if (!requireSession(error)) host.textContent = "No se pudo cargar afiliación: " + error.message; }
+      }
+      const adminCatalogList = $("adminCatalogList");
+      if (adminCatalogList) adminCatalogList.addEventListener("click", async event => {
+        const details = event.target.closest("[data-catalog-details]"), publish = event.target.closest("[data-catalog-publish]"), remove = event.target.closest("[data-catalog-delete]");
+        if (details) { const row = (await get("/products?limit=200")).find(item => String(item.id) === details.dataset.catalogDetails); if (row) showRadarSpecs(row); }
+        if (publish) {
+          publish.disabled = true;
+          try {
+            const row = (await get("/products?limit=200")).find(item => String(item.id) === publish.dataset.catalogPublish);
+            if (!row) throw new Error("Producto no encontrado");
+            const response = await fetch(API + "/publications", requestOptions({ method: "POST", headers: adminHeaders({ "Content-Type": "application/json", Accept: "application/json" }), body: JSON.stringify({ product_id: row.id, title: row.title, subtitle: "Descuento verificado", price_display: money(row.current_price, row.currency), image_url: row.image_url, product_url: row.affiliate_url || row.product_url, sale_price: row.current_price, is_published: true }) }));
+            const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.detail || "No se pudo publicar");
+            $("publicationMessage").textContent = "Producto publicado con descuento verificado."; await loadPublications();
+          } catch (error) { if (!requireSession(error)) $("adminCatalogSummary").textContent = error.message; }
+          finally { publish.disabled = false; }
+        }
+        if (remove) {
+          if (!confirm("¿Retirar este producto del catálogo? Se conservará su historial, pero dejará de aparecer en la tienda.")) return;
+          remove.disabled = true;
+          try {
+            const response = await fetch(API + "/products/" + encodeURIComponent(remove.dataset.catalogDelete), requestOptions({ method: "DELETE", headers: adminHeaders({ Accept: "application/json" }) }));
+            const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.detail || "No se pudo retirar el producto");
+            await loadAdminCatalog(); await loadPublications();
+          } catch (error) { if (!requireSession(error)) $("adminCatalogSummary").textContent = error.message; }
+          finally { remove.disabled = false; }
+        }
+      });
+      const affiliateList = $("affiliateList");
+      if (affiliateList) affiliateList.addEventListener("click", async event => {
+        const button = event.target.closest("[data-confirm-click]"); if (!button) return;
+        const id = button.dataset.confirmClick, input = affiliateList.querySelector('[data-commission="' + id + '"]'), amount = Number(input?.value);
+        if (!Number.isFinite(amount) || amount < 0) { input?.setCustomValidity("Ingresa una comisión válida"); input?.reportValidity(); return; }
+        button.disabled = true;
+        try {
+          const response = await fetch(API + "/affiliate/clicks/" + encodeURIComponent(id) + "/conversion", requestOptions({ method: "PATCH", headers: adminHeaders({ "Content-Type": "application/json", Accept: "application/json" }), body: JSON.stringify({ commission_earned: amount }) }));
+          const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.detail || "No se pudo confirmar la comisión");
+          await loadAffiliateAdmin(); await load();
+        } catch (error) { if (!requireSession(error)) $("affiliateList").textContent = error.message; }
+        finally { button.disabled = false; }
+      });
+      const reloadAdminCatalog = $("reloadAdminCatalog");
+      if (reloadAdminCatalog) reloadAdminCatalog.addEventListener("click", loadAdminCatalog);
+      const reloadAffiliate = $("reloadAffiliate");
+      if (reloadAffiliate) reloadAffiliate.addEventListener("click", loadAffiliateAdmin);
       async function loadPublications() {
         const message = $("publicationMessage"), list = $("publicationList"); if (!message || !list) return;
         if (dirtyPublicationIds.size || document.activeElement?.closest?.("[data-publication-form]")) return;
@@ -2289,11 +2248,10 @@ function card(p) {
             localStorage.setItem(offlinePublicationsKey, JSON.stringify(rows));
           } catch (error) { localCacheError = " El modo offline no pudo guardar datos en este navegador: " + error.message }
           $("inteligencia").hidden = false;
-          $("salesNav").hidden = false;
-          $("adminSalesLink").hidden = false;
           renderPublicationRows(rows, drafts);
+          await loadAdminCatalog();
+          await loadAffiliateAdmin();
           if (localCacheError) message.textContent += localCacheError;
-          await loadCommerceAdmin();
           await loadSectionSettings();
           updateOfflineStatus();
           if (readOfflineQueue().length) setTimeout(() => flushOfflineQueue(), 0);
@@ -2303,17 +2261,14 @@ function card(p) {
               const cached = JSON.parse(localStorage.getItem(offlinePublicationsKey) || "null");
               if (Array.isArray(cached)) {
                 adminSessionActive = true; $("inteligencia").hidden = false; $("salesAdmin").hidden = true;
-                renderPublicationRows(cached, {}, true); updateOfflineStatus(); return;
+                renderPublicationRows(cached, {}, true); await loadAdminCatalog(); await loadAffiliateAdmin(); updateOfflineStatus(); return;
               }
             } catch (cacheError) { message.textContent = "No se pudo recuperar el catálogo local: " + cacheError.message; return }
           }
           list.innerHTML = "";
           if (requireSession(error)) {
             adminSessionActive = false;
-            $("salesAdmin").hidden = true;
             $("inteligencia").hidden = true;
-            $("salesNav").hidden = true;
-            $("adminSalesLink").hidden = true;
           } else message.textContent = "No fue posible cargar las tarjetas: " + error.message;
         }
       }
