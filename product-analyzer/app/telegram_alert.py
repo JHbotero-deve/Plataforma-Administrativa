@@ -842,7 +842,13 @@ def _handle(token, chat_id, text):
             _pkg_root = str(Path(__file__).resolve().parent.parent)
             if _pkg_root not in sys.path:
                 sys.path.insert(0, _pkg_root)
-            from discount_harvester import harvest_discounted_products
+            try:
+                from discount_harvester import harvest_discounted_products
+            except ImportError:
+                try:
+                    from app.marketplace_ingestion import harvest_discounted_products
+                except ImportError:
+                    return _send(chat_id, "El recolector automático discount_harvester no está disponible en este despliegue; usa /buscar o la ingesta por lote priorizada por ganancia COP.")
             res = harvest_discounted_products(min_per_store=target_count, max_seconds=35, batch_commit_size=10)
             amz = res.get("amazon", {})
             ali = res.get("aliexpress", {})
