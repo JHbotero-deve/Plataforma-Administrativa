@@ -1,19 +1,50 @@
 """Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
+
 import math
+import re
+
 from affiliate_links import build_affiliate_url
 from product_sources import _is_placeholder_image_url, _is_placeholder_title
 
 MIN_CUSTOMER_DISCOUNT_PCT = 40.0
+_BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)",
+    re.I,
+)
 
 # Tasas de comisión referenciales por categoría para priorización interna de ingresos por afiliación
 CATEGORY_COMMISSION_RATES = {
     "tecnologia": 0.05,
+    "oficina": 0.055,
     "hogar": 0.07,
     "deportes": 0.07,
     "moda": 0.08,
+    "ropa": 0.08,
+    "calzado": 0.08,
+    "accesorios": 0.075,
     "belleza": 0.08,
+    "bienestar": 0.075,
     "herramientas": 0.06,
+    "ferreteria": 0.06,
+    "motos": 0.065,
+    "juguetes": 0.07,
 }
+
+
+def _has_clean_image(image: str | None) -> bool:
+    u = str(image or "").strip()
+    if not u.startswith(("http://", "https://")):
+        return False
+    if _is_placeholder_image_url(u) or _BAD_IMAGE_RE.search(u):
+        return False
+    return True
+
+
+def _format_price(amount: float, currency: str) -> str:
+    curr = str(currency or "COP").upper()
+    if curr == "COP":
+        return f"$ {amount:,.0f} {curr}"
+    return f"{amount:,.2f} {curr}"
 
 
 def estimate_affiliate_commission(current_price, category=None, platform=None):
@@ -31,7 +62,13 @@ def estimate_affiliate_commission(current_price, category=None, platform=None):
     return round(price * rate, 2)
 
 
-def build_customer_offer(current_price, reference_price=None, min_discount_pct=MIN_CUSTOMER_DISCOUNT_PCT, category=None, platform=None):
+def build_customer_offer(
+    current_price,
+    reference_price=None,
+    min_discount_pct=MIN_CUSTOMER_DISCOUNT_PCT,
+    category=None,
+    platform=None,
+):
     """Valida que el producto tenga en la tienda un descuento real >= 40% sin alterar su precio real."""
     try:
         sale_price = float(current_price)
@@ -59,7 +96,17 @@ def build_customer_offer(current_price, reference_price=None, min_discount_pct=M
     }
 
 
-def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
+def _unpublish_catalog_product(conn, product_id, commit=True):
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE published_cards SET is_published = FALSE, updated_at = NOW() WHERE product_id = %s",
+            (product_id,),
+        )
+    if commit:
+        conn.commit()
+
+
+def publish_discounted_offer(conn, product_id, product, opportunity_score=None, commit=True):
     with conn.cursor() as cur:
         cur.execute("SELECT storefront_excluded FROM products WHERE id = %s", (product_id,))
         exclusion = cur.fetchone()
@@ -79,22 +126,32 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
         category=product.get("category"),
         platform=product.get("platform"),
     )
+    title = str(product.get("title") or "").strip()
     image = product.get("image_url") or product.get("image")
-    if not offer or not product.get("title") or not image:
+    if not offer or not title or _is_placeholder_title(title) or not _has_clean_image(image):
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE published_cards SET is_published = FALSE, sale_price = NULL, cost_price = NULL, profit_amount = NULL, profit_margin_pct = NULL, price_display = NULL, updated_at = NOW() WHERE product_id = %s",
+                """
+                UPDATE published_cards
+                SET is_published = FALSE, sale_price = NULL, cost_price = NULL,
+                    profit_amount = NULL, profit_margin_pct = NULL, price_display = NULL,
+                    updated_at = NOW()
+                WHERE product_id = %s
+                """,
                 (product_id,),
             )
-        conn.commit()
+        if commit:
+            conn.commit()
         return None
 
+    currency = str(product.get("currency") or "COP").upper()
+    price_display = _format_price(offer["sale_price"], currency)
+    product_url = build_affiliate_url(
+        product.get("affiliate_url") or product.get("product_url"),
+        platform=product.get("platform"),
+    )
     with conn.cursor() as cur:
         cur.execute("UPDATE products SET is_active = TRUE WHERE id = %s", (product_id,))
-
-    currency = str(product.get("currency") or "COP").upper()
-    price_display = f"$ {offer['sale_price']:,.0f} {currency}" if currency == "COP" else f"{offer['sale_price']:,.2f} {currency}"
-    with conn.cursor() as cur:
         cur.execute(
             """
             INSERT INTO published_cards (
@@ -113,26 +170,20 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None):
             """,
             (
                 product_id,
-                product["title"],
+                title,
                 f"-{offer['discount_pct']:.0f}% OFF real en tienda",
                 price_display,
                 image,
-                build_affiliate_url(product.get("affiliate_url") or product.get("product_url"), platform=product.get("platform")),
+                product_url,
                 offer["sale_price"],
                 opportunity_score or 0,
                 "Oferta verificada · precio real en tienda",
                 "#b6f23a",
             ),
         )
-    conn.commit()
-    return offer
-
-
-def _unpublish_catalog_product(conn, product_id, commit=True):
-    with conn.cursor() as cur:
-        cur.execute("UPDATE published_cards SET is_published = FALSE, updated_at = NOW() WHERE product_id = %s", (product_id,))
     if commit:
         conn.commit()
+    return offer
 
 
 def publish_catalog_product(conn, product_id, product, opportunity_score=None, commit=True):
@@ -142,44 +193,57 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         exclusion = cur.fetchone()
     if exclusion and exclusion.get("storefront_excluded") is True:
         return None
+
     platform_name = str(product.get("platform") or "").strip().lower()
     if platform_name not in {"amazon", "aliexpress"}:
         _unpublish_catalog_product(conn, product_id, commit)
         return None
+
     title = str(product.get("title") or "").strip()
     image = product.get("image_url") or product.get("image")
-    product_url = build_affiliate_url(product.get("affiliate_url") or product.get("product_url"), platform=product.get("platform"))
+    product_url = build_affiliate_url(
+        product.get("affiliate_url") or product.get("product_url"),
+        platform=product.get("platform"),
+    )
     metadata = product.get("source_metadata") or {}
     missing_fields = set(metadata.get("missing_fields") or [])
     if missing_fields.intersection({"title", "price", "currency", "image_url", "previous_price"}):
         _unpublish_catalog_product(conn, product_id, commit)
         return None
-    field_sources = metadata.get("field_sources") or {}
-    verified = {"public_product_page", "user"}
-    if any(field_sources.get(field) not in verified for field in ("title", "price", "currency", "image_url", "previous_price")):
+
+    if not title or _is_placeholder_title(title) or not _has_clean_image(image) or not product_url:
         _unpublish_catalog_product(conn, product_id, commit)
         return None
-    if _is_placeholder_title(title) or _is_placeholder_image_url(image) or not product_url:
-        _unpublish_catalog_product(conn, product_id, commit)
-        return None
+
     try:
-        price = float(product.get("current_price") if product.get("current_price") is not None else product.get("price"))
+        raw_price = product.get("current_price") if product.get("current_price") is not None else product.get("price")
+        price = float(raw_price)
         previous_price = float(product.get("previous_price"))
     except (TypeError, ValueError):
         _unpublish_catalog_product(conn, product_id, commit)
         return None
+
     currency = str(product.get("currency") or "").upper()
     if not currency or currency in {"UNK", "N/D"} or not math.isfinite(price) or price <= 0:
         _unpublish_catalog_product(conn, product_id, commit)
         return None
-    offer = build_customer_offer(price, previous_price, category=product.get("category"), platform=product.get("platform"))
+
+    offer = build_customer_offer(
+        price,
+        previous_price,
+        category=product.get("category"),
+        platform=product.get("platform"),
+    )
     if not offer:
         _unpublish_catalog_product(conn, product_id, commit)
         return None
-    platform = str(product.get("platform") or "marketplace").replace("_", " ").title()
+
+    platform_label = str(product.get("platform") or "marketplace").replace("_", " ").title()
+    price_display = _format_price(price, currency)
     with conn.cursor() as cur:
         cur.execute("UPDATE products SET is_active = TRUE WHERE id = %s", (product_id,))
-        cur.execute("""
+        cur.execute(
+            """
             INSERT INTO published_cards (
                 product_id, title, subtitle, price_display, image_url, product_url,
                 sale_price, cost_price, profit_amount, profit_margin_pct,
@@ -192,11 +256,25 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
                 cost_price=NULL, profit_amount=NULL, profit_margin_pct=NULL,
                 opportunity_score=EXCLUDED.opportunity_score,
                 footer=EXCLUDED.footer, is_published=TRUE, updated_at=NOW()
-        """, (
-            product_id, title, f"-{offer['discount_pct']:.0f}% OFF · {platform}",
-            f"{price:,.2f} {currency}", image, product_url, price,
-            opportunity_score or 0, "Descuento verificado · compra directa en el comercio", "#b6f23a",
-        ))
+            """,
+            (
+                product_id,
+                title,
+                f"-{offer['discount_pct']:.0f}% OFF · {platform_label}",
+                price_display,
+                image,
+                product_url,
+                price,
+                opportunity_score or 0,
+                "Descuento verificado · compra directa en el comercio",
+                "#b6f23a",
+            ),
+        )
     if commit:
         conn.commit()
-    return {"sale_price": price, "discount_pct": offer["discount_pct"], "estimated_commission": offer["estimated_commission"], "publication_type": "offer"}
+    return {
+        "sale_price": price,
+        "discount_pct": offer["discount_pct"],
+        "estimated_commission": offer["estimated_commission"],
+        "publication_type": "offer",
+    }

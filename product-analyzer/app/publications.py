@@ -1,5 +1,7 @@
 """Central published-card API."""
 import os
+import re
+import unicodedata
 from pathlib import Path
 from typing import Optional
 
@@ -8,9 +10,9 @@ from pydantic import BaseModel, Field
 
 from admin_auth import require_admin
 from db import get_connection
-from storefront_sections import PUBLIC_CARD_QUALITY_FILTER
 from notifications import send_telegram_publication
 from pricing import build_customer_offer
+from storefront_sections import PUBLIC_CARD_QUALITY_FILTER
 
 router = APIRouter(tags=["publications"])
 
@@ -46,8 +48,7 @@ class PublicationPayload(BaseModel):
     sale_price: Optional[float] = Field(default=None, gt=0)
     cost_price: Optional[float] = Field(default=None, ge=0)
     opportunity_score: Optional[float] = None
-    footer: Optional[str] = Field(
-        default="Disponible en Central", max_length=200)
+    footer: Optional[str] = Field(default="Disponible en Central", max_length=200)
     accent: str = Field(default="#b6f23a", min_length=4, max_length=20)
     is_published: bool = True
 
@@ -64,13 +65,6 @@ class PublicationOrderPayload(BaseModel):
     publication_ids: list[int]
 
 
-def _profit_metrics(sale_price, cost_price):
-    if sale_price is None or cost_price is None or float(sale_price) <= 0:
-        return None, None
-    profit = round(float(sale_price) - float(cost_price), 2)
-    return profit, round(profit / float(sale_price) * 100, 2)
-
-
 @router.get("/publications")
 def list_publications(
     request: Request,
@@ -85,15 +79,14 @@ def list_publications(
             where = "" if include_unpublished else "AND pc.is_published = TRUE " + PUBLIC_CARD_QUALITY_FILTER
             private_fields = (
                 "pc.cost_price, pc.profit_amount, pc.profit_margin_pct"
-                if include_unpublished else
-                "NULL::NUMERIC AS cost_price, NULL::NUMERIC AS profit_amount, "
-                "NULL::NUMERIC AS profit_margin_pct"
+                if include_unpublished
+                else "NULL::NUMERIC AS cost_price, NULL::NUMERIC AS profit_amount, NULL::NUMERIC AS profit_margin_pct"
             )
             customer_price = "p.current_price" if include_unpublished else "pc.sale_price"
             order_by = (
                 "pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
-                if include_unpublished else
-                "COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, pc.profit_amount, pc.opportunity_score, 0) DESC, pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
+                if include_unpublished
+                else "COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, pc.profit_amount, pc.opportunity_score, 0) DESC, pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
             )
             cur.execute(
                 f"""
@@ -104,16 +97,19 @@ def list_publications(
                        pc.opportunity_score, pc.footer,
                        pc.accent, pc.is_published, pc.sort_order, pc.published_at,
                        {customer_price} AS current_price,
-                       CASE WHEN p.source_metadata->'field_sources'->>'previous_price' IN ('public_product_page', 'user') THEN p.previous_price ELSE NULL END AS original_price,
-                       CASE WHEN p.source_metadata->'field_sources'->>'previous_price' IN ('public_product_page', 'user') AND p.previous_price > 0 AND pc.sale_price > 0 THEN ROUND((p.previous_price - pc.sale_price) / p.previous_price * 100, 2) ELSE NULL END AS discount_pct,
+                       p.previous_price AS original_price,
+                       CASE WHEN p.previous_price > 0 AND pc.sale_price > 0
+                            THEN ROUND((p.previous_price - pc.sale_price) / p.previous_price * 100, 2)
+                            ELSE NULL END AS discount_pct,
                        p.currency, p.image_gallery, p.affiliate_url, p.external_id, p.sku,
-                       CASE WHEN p.source_metadata->'field_sources'->>'description' IN ('public_product_page', 'user') THEN p.description ELSE NULL END AS description,
-                       CASE WHEN p.source_metadata->'field_sources'->>'stock' IN ('public_product_page', 'user') THEN p.stock ELSE NULL END AS stock,
-                       CASE WHEN p.source_metadata->'field_sources'->>'rating' IN ('public_product_page', 'user') THEN p.rating ELSE NULL END AS rating,
-                       CASE WHEN p.source_metadata->'field_sources'->>'reviews_count' IN ('public_product_page', 'user') THEN p.reviews_count ELSE NULL END AS reviews_count,
+                       p.description, p.stock, p.rating, p.reviews_count,
                        p.updated_at, pl.name AS platform, c.name AS category,
                        seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.source_metadata->>'competitive_tier' AS competitive_tier, COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score, p.source_metadata->>'detected_brand' AS detected_brand, COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs, COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop
+                       p.source_metadata->>'competitive_tier' AS competitive_tier,
+                       COALESCE((p.source_metadata->>'competitive_score')::numeric, 0) AS competitive_score,
+                       p.source_metadata->>'detected_brand' AS detected_brand,
+                       COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs,
+                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS estimated_commission_cop
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 JOIN platforms pl ON pl.id = p.platform_id
@@ -126,25 +122,18 @@ def list_publications(
                 (limit,),
             )
             rows = cur.fetchall()
-
-            import re
-            import unicodedata
+            base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
             for row in rows:
-                slug = unicodedata.normalize("NFKD", row["title"] or "").encode(
-                    "ascii", "ignore").decode().lower()
-                row["slug"] = re.sub(r"[^a-z0-9]+", "-",
-                                     slug).strip("-")[:90] or "producto"
-                row["slug"] = row["slug"] + "-" + str(row["product_id"])
-                row["canonical_url"] = os.getenv(
-                    "PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip() + "/producto/" + row["slug"]
+                slug = unicodedata.normalize("NFKD", row["title"] or "").encode("ascii", "ignore").decode().lower()
+                slug = re.sub(r"[^a-z0-9]+", "-", slug).strip("-")[:90] or "producto"
+                row["slug"] = f"{slug}-{row['product_id']}"
+                row["canonical_url"] = f"{base_url}/producto/{row['slug']}"
             return rows
     finally:
         conn.close()
 
 
-@router.put(
-    "/publications/order", dependencies=[Depends(require_admin)]
-)
+@router.put("/publications/order", dependencies=[Depends(require_admin)])
 def reorder_publications(payload: PublicationOrderPayload):
     publication_ids = payload.publication_ids
     if (
@@ -152,9 +141,7 @@ def reorder_publications(payload: PublicationOrderPayload):
         or any(publication_id <= 0 for publication_id in publication_ids)
         or len(publication_ids) != len(set(publication_ids))
     ):
-        raise HTTPException(
-            status_code=422, detail="El orden de publicaciones no es válido"
-        )
+        raise HTTPException(status_code=422, detail="El orden de publicaciones no es válido")
 
     conn = get_connection()
     try:
@@ -177,9 +164,7 @@ def reorder_publications(payload: PublicationOrderPayload):
                     detail="Las tarjetas cambiaron. Actualiza la administración e inténtalo de nuevo.",
                 )
             ordered_ids = publication_ids + [
-                publication_id
-                for publication_id in current_ids
-                if publication_id not in requested_ids
+                publication_id for publication_id in current_ids if publication_id not in requested_ids
             ]
             for position, publication_id in enumerate(ordered_ids):
                 cur.execute(
@@ -202,9 +187,7 @@ def reorder_publications(payload: PublicationOrderPayload):
         conn.close()
 
 
-@router.get(
-    "/publications/drafts", dependencies=[Depends(require_admin)]
-)
+@router.get("/publications/drafts", dependencies=[Depends(require_admin)])
 def list_publication_drafts():
     conn = get_connection()
     try:
@@ -222,14 +205,8 @@ def list_publication_drafts():
         conn.close()
 
 
-@router.put(
-    "/publications/{publication_id}/draft",
-    dependencies=[Depends(require_admin)],
-)
-def save_publication_draft(
-    publication_id: int,
-    payload: PublicationDraftPayload,
-):
+@router.put("/publications/{publication_id}/draft", dependencies=[Depends(require_admin)])
+def save_publication_draft(publication_id: int, payload: PublicationDraftPayload):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -243,9 +220,7 @@ def save_publication_draft(
                 (publication_id,),
             )
             if not cur.fetchone():
-                raise HTTPException(
-                    status_code=404, detail="Publicación no encontrada"
-                )
+                raise HTTPException(status_code=404, detail="Publicación no encontrada")
             cur.execute(
                 "SELECT revision FROM admin_publication_drafts WHERE publication_id = %s",
                 (publication_id,),
@@ -320,10 +295,7 @@ def save_publication_draft(
         conn.close()
 
 
-@router.delete(
-    "/publications/{publication_id}/draft",
-    dependencies=[Depends(require_admin)],
-)
+@router.delete("/publications/{publication_id}/draft", dependencies=[Depends(require_admin)])
 def delete_publication_draft(publication_id: int):
     conn = get_connection()
     try:
@@ -341,14 +313,15 @@ def delete_publication_draft(publication_id: int):
         conn.close()
 
 
-@router.post(
-    "/publications", dependencies=[Depends(require_admin)]
-)
+@router.post("/publications", dependencies=[Depends(require_admin)])
 def publish_card(payload: PublicationPayload):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute("UPDATE products SET is_active = TRUE, storefront_excluded = FALSE WHERE id = %s", (payload.product_id,))
+            cur.execute(
+                "UPDATE products SET is_active = TRUE, storefront_excluded = FALSE WHERE id = %s",
+                (payload.product_id,),
+            )
             cur.execute(
                 """
                 SELECT p.id, p.image_url, p.product_url, p.current_price, p.previous_price,
@@ -364,32 +337,44 @@ def publish_card(payload: PublicationPayload):
             )
             product = cur.fetchone()
             if not product:
-                raise HTTPException(
-                    status_code=404, detail="Producto activo no encontrado")
+                raise HTTPException(status_code=404, detail="Producto activo no encontrado")
 
             if str(product["platform"]).lower() not in {"amazon", "aliexpress"}:
-                raise HTTPException(status_code=422, detail="Solo se publican productos de Amazon y AliExpress.")
-            metadata = product.get("source_metadata") or {}
-            field_sources = metadata.get("field_sources") or {}
-            if field_sources.get("previous_price") not in {"public_product_page", "user"}:
-                raise HTTPException(status_code=422, detail="El precio anterior no tiene una fuente verificable.")
-            offer = build_customer_offer(product["current_price"], product["previous_price"], category=product.get("category"), platform=product.get("platform"))
+                raise HTTPException(
+                    status_code=422, detail="Solo se publican productos de Amazon y AliExpress."
+                )
+            offer = build_customer_offer(
+                product["current_price"],
+                product["previous_price"],
+                category=product.get("category"),
+                platform=product.get("platform"),
+            )
             if not offer:
-                raise HTTPException(status_code=422, detail="Solo se pueden publicar productos con descuento real verificado del 40% o superior.")
+                raise HTTPException(
+                    status_code=422,
+                    detail="Solo se pueden publicar productos con descuento real verificado del 40% o superior.",
+                )
             canonical_title = product["title"]
             canonical_image = product["image_url"] or ((product["image_gallery"] or [None])[0])
             canonical_url = product["affiliate_url"] or product["product_url"]
             canonical_price = product["current_price"]
-            payload = payload.model_copy(update={
-                "title": canonical_title,
-                "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
-                "image_url": canonical_image,
-                "product_url": canonical_url,
-                "sale_price": canonical_price,
-                "cost_price": None,
-                "price_display": f"{canonical_price:,.0f} {product['currency'] or 'COP'}" if canonical_price is not None else None,
-            })
-            profit_amount, profit_margin_pct = None, None
+            currency = product["currency"] or "COP"
+            price_display = (
+                f"$ {canonical_price:,.0f} {currency}"
+                if currency.upper() == "COP" and canonical_price is not None
+                else (f"{canonical_price:,.2f} {currency}" if canonical_price is not None else None)
+            )
+            payload = payload.model_copy(
+                update={
+                    "title": canonical_title,
+                    "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
+                    "image_url": canonical_image,
+                    "product_url": canonical_url,
+                    "sale_price": canonical_price,
+                    "cost_price": None,
+                    "price_display": price_display,
+                }
+            )
 
             cur.execute(
                 """
@@ -398,27 +383,31 @@ def publish_card(payload: PublicationPayload):
                     sale_price, cost_price, profit_amount, profit_margin_pct,
                     opportunity_score, footer, accent, is_published, published_at, updated_at
                 )
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(),NOW())
+                VALUES (%s,%s,%s,%s,%s,%s,%s,NULL,NULL,NULL,%s,%s,%s,%s,NOW(),NOW())
                 ON CONFLICT (product_id) DO UPDATE SET
                     title=EXCLUDED.title, subtitle=EXCLUDED.subtitle,
                     price_display=EXCLUDED.price_display, image_url=EXCLUDED.image_url,
                     product_url=EXCLUDED.product_url, sale_price=EXCLUDED.sale_price,
-                    cost_price=EXCLUDED.cost_price, profit_amount=EXCLUDED.profit_amount,
-                    profit_margin_pct=EXCLUDED.profit_margin_pct, opportunity_score=EXCLUDED.opportunity_score,
+                    cost_price=NULL, profit_amount=NULL, profit_margin_pct=NULL,
+                    opportunity_score=EXCLUDED.opportunity_score,
                     footer=EXCLUDED.footer, accent=EXCLUDED.accent,
                     is_published=EXCLUDED.is_published, published_at=NOW(), updated_at=NOW()
                 RETURNING id
                 """,
                 (
-                    payload.product_id, payload.title, payload.subtitle, payload.price_display,
-                    payload.image_url or product["image_url"], payload.product_url or product["product_url"],
+                    payload.product_id,
+                    payload.title,
+                    payload.subtitle,
+                    payload.price_display,
+                    payload.image_url or product["image_url"],
+                    payload.product_url or product["product_url"],
                     payload.sale_price,
-                    payload.cost_price if is_personal else product["current_price"],
-                    profit_amount,
-                    profit_margin_pct,
-                    payload.opportunity_score if payload.opportunity_score is not None else product[
-                        "opportunity_score"],
-                    payload.footer, payload.accent, payload.is_published,
+                    payload.opportunity_score
+                    if payload.opportunity_score is not None
+                    else product["opportunity_score"],
+                    payload.footer,
+                    payload.accent,
+                    payload.is_published,
                 ),
             )
             publication_id = cur.fetchone()["id"]
@@ -442,9 +431,7 @@ def publish_card(payload: PublicationPayload):
         conn.close()
 
 
-@router.patch(
-    "/publications/{publication_id}", dependencies=[Depends(require_admin)]
-)
+@router.patch("/publications/{publication_id}", dependencies=[Depends(require_admin)])
 def update_publication(publication_id: int, payload: PublicationPayload):
     conn = get_connection()
     try:
@@ -465,51 +452,68 @@ def update_publication(publication_id: int, payload: PublicationPayload):
             )
             current = cur.fetchone()
             if not current:
-                raise HTTPException(
-                    status_code=404, detail="Publicación no encontrada")
+                raise HTTPException(status_code=404, detail="Publicación no encontrada")
 
             if str(current["platform"]).lower() not in {"amazon", "aliexpress"}:
-                raise HTTPException(status_code=422, detail="Solo se publican productos de Amazon y AliExpress.")
-            metadata = current.get("source_metadata") or {}
-            field_sources = metadata.get("field_sources") or {}
-            if field_sources.get("previous_price") not in {"public_product_page", "user"}:
-                raise HTTPException(status_code=422, detail="El precio anterior no tiene una fuente verificable.")
-            offer = build_customer_offer(current["current_price"], current["previous_price"], category=current.get("category"), platform=current.get("platform"))
+                raise HTTPException(
+                    status_code=422, detail="Solo se publican productos de Amazon y AliExpress."
+                )
+            offer = build_customer_offer(
+                current["current_price"],
+                current["previous_price"],
+                category=current.get("category"),
+                platform=current.get("platform"),
+            )
             if not offer:
-                raise HTTPException(status_code=422, detail="La publicación debe mantener un descuento real verificado del 40% o superior.")
-            payload = payload.model_copy(update={
-                "title": current["title"],
-                "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
-                "image_url": current["image_url"] or ((current["image_gallery"] or [None])[0]),
-                "product_url": current["affiliate_url"] or current["product_url"],
-                "sale_price": current["current_price"],
-                "cost_price": None,
-                "price_display": f"{current['current_price']:,.0f} {current['currency'] or 'COP'}" if current["current_price"] is not None else None,
-                "opportunity_score": current["opportunity_score"],
-            })
-            profit_amount, profit_margin_pct = None, None
+                raise HTTPException(
+                    status_code=422,
+                    detail="La publicación debe mantener un descuento real verificado del 40% o superior.",
+                )
+            currency = current["currency"] or "COP"
+            price_display = (
+                f"$ {current['current_price']:,.0f} {currency}"
+                if currency.upper() == "COP" and current["current_price"] is not None
+                else (f"{current['current_price']:,.2f} {currency}" if current["current_price"] is not None else None)
+            )
+            payload = payload.model_copy(
+                update={
+                    "title": current["title"],
+                    "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
+                    "image_url": current["image_url"] or ((current["image_gallery"] or [None])[0]),
+                    "product_url": current["affiliate_url"] or current["product_url"],
+                    "sale_price": current["current_price"],
+                    "cost_price": None,
+                    "price_display": price_display,
+                    "opportunity_score": current["opportunity_score"],
+                }
+            )
 
             cur.execute(
                 """
                 UPDATE published_cards
                 SET title=%s, subtitle=%s, price_display=%s, image_url=%s, product_url=%s,
-                    sale_price=%s, cost_price=%s, profit_amount=%s, profit_margin_pct=%s,
+                    sale_price=%s, cost_price=NULL, profit_amount=NULL, profit_margin_pct=NULL,
                     opportunity_score=%s, footer=%s, accent=%s, is_published=%s, updated_at=NOW()
                 WHERE id=%s
                 RETURNING id, is_published
                 """,
                 (
-                    payload.title, payload.subtitle, payload.price_display, payload.image_url,
-                    payload.product_url, payload.sale_price, None,
-                    None, None,
-                    payload.opportunity_score, payload.footer, payload.accent,
-                    payload.is_published, publication_id,
+                    payload.title,
+                    payload.subtitle,
+                    payload.price_display,
+                    payload.image_url,
+                    payload.product_url,
+                    payload.sale_price,
+                    payload.opportunity_score,
+                    payload.footer,
+                    payload.accent,
+                    payload.is_published,
+                    publication_id,
                 ),
             )
             result = cur.fetchone()
             if not result:
-                raise HTTPException(
-                    status_code=404, detail="Publicación no encontrada")
+                raise HTTPException(status_code=404, detail="Publicación no encontrada")
             cur.execute(
                 "UPDATE products SET storefront_excluded = %s WHERE id = %s",
                 (not payload.is_published, current["product_id"]),
@@ -527,10 +531,7 @@ def update_publication(publication_id: int, payload: PublicationPayload):
         conn.close()
 
 
-@router.delete(
-    "/publications/{publication_id}",
-    dependencies=[Depends(require_admin)],
-)
+@router.delete("/publications/{publication_id}", dependencies=[Depends(require_admin)])
 def delete_publication(publication_id: int):
     conn = get_connection()
     try:
@@ -566,26 +567,25 @@ def delete_publication(publication_id: int):
         conn.close()
 
 
-@router.post(
-    "/publications/{publication_id}/telegram",
-    dependencies=[Depends(require_admin)],
-)
+@router.post("/publications/{publication_id}/telegram", dependencies=[Depends(require_admin)])
 def publish_publication_telegram(publication_id: int):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                """SELECT pc.id,pc.title,pc.subtitle,pc.price_display,pc.image_url,pc.product_url
-                FROM published_cards pc JOIN products p ON p.id=pc.product_id WHERE pc.id=%s""",
+                """
+                SELECT pc.id, pc.title, pc.subtitle, pc.price_display, pc.image_url, pc.product_url
+                FROM published_cards pc
+                JOIN products p ON p.id = pc.product_id
+                WHERE pc.id = %s
+                """,
                 (publication_id,),
             )
             publication = cur.fetchone()
         if not publication:
-            raise HTTPException(
-                status_code=404, detail="Publicación no encontrada")
-        base = os.getenv("PUBLIC_STORE_URL", "").rstrip("/")
-        publication["store_url"] = f"{base}/tienda" if base else publication.get(
-            "product_url")
+            raise HTTPException(status_code=404, detail="Publicación no encontrada")
+        base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+        publication["store_url"] = f"{base}/tienda" if base else publication.get("product_url")
         send_telegram_publication(publication)
         return {"status": "sent", "channel": "telegram", "publication_id": publication_id}
     except HTTPException:

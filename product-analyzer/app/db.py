@@ -1,15 +1,26 @@
 import os
 import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import psycopg2
+from psycopg2.extras import Json, RealDictCursor
 
 from marketplace_safety import install_marketplace_request_guard
 
 install_marketplace_request_guard()
 
-import requests
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
-
-import psycopg2
-from psycopg2.extras import Json, RealDictCursor
+_BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)",
+    re.I,
+)
+_ALI_PROMO_HOSTS = {
+    "aliexpress.com",
+    "aliexpress.us",
+    "aliexpress.ru",
+    "alii.pub",
+    "s.click.aliexpress.com",
+    "a.aliexpress.com",
+}
 
 
 def _database_url() -> str:
@@ -24,9 +35,15 @@ def _database_url() -> str:
 
     parsed = urlsplit(db_url)
     if not parsed.scheme.startswith("postgres") or not parsed.hostname:
-        raise RuntimeError("DATABASE_URL no es una URL PostgreSQL válida. Configura DATABASE_URL con la cadena directa de Neon y sslmode=require.")
+        raise RuntimeError(
+            "DATABASE_URL no es una URL PostgreSQL válida. "
+            "Configura DATABASE_URL con la cadena directa de Neon y sslmode=require."
+        )
     if parsed.hostname.lower() in {"un_host_publico", "localhost_placeholder"} or ":puerto" in db_url:
-        raise RuntimeError("DATABASE_URL contiene un host/puerto de ejemplo. Configura DATABASE_URL con la cadena directa de Neon y sslmode=require.")
+        raise RuntimeError(
+            "DATABASE_URL contiene un host/puerto de ejemplo. "
+            "Configura DATABASE_URL con la cadena directa de Neon y sslmode=require."
+        )
     return db_url
 
 
@@ -45,6 +62,18 @@ def _env_value(name: str, default: str = "") -> str:
     return default
 
 
+def _clean_image_url(url: str | None) -> str | None:
+    u = (url or "").strip()
+    if not u:
+        return None
+    parts = urlsplit(u)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return None
+    if _BAD_IMAGE_RE.search(u):
+        return None
+    return u
+
+
 def _affiliate_url(product: dict, platform_name: str | None = None) -> str | None:
     url = (product.get("product_url") or "").strip()
     platform = str(platform_name or product.get("platform") or "").strip().lower()
@@ -56,7 +85,7 @@ def _affiliate_url(product: dict, platform_name: str | None = None) -> str | Non
             return None
         parts = urlsplit(url)
         query = dict(parse_qsl(parts.query, keep_blank_values=True))
-        if "tag" in query and query["tag"]:
+        if query.get("tag"):
             return url
         if not re.search(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})(?:[/?]|$)", parts.path, re.I):
             return None
@@ -71,13 +100,10 @@ def _affiliate_url(product: dict, platform_name: str | None = None) -> str | Non
             parts = urlsplit(affiliate_url)
             host = (parts.hostname or "").lower().rstrip(".")
             if parts.scheme == "https" and (
-                host == "aliexpress.com"
+                host in _ALI_PROMO_HOSTS
                 or host.endswith(".aliexpress.com")
-                or host == "aliexpress.us"
                 or host.endswith(".aliexpress.us")
-                or host == "aliexpress.ru"
                 or host.endswith(".aliexpress.ru")
-                or host == "alii.pub"
                 or host.endswith(".alii.pub")
             ):
                 return affiliate_url
@@ -88,13 +114,24 @@ def _affiliate_url(product: dict, platform_name: str | None = None) -> str | Non
 def upsert_product(conn, platform_name: str, category_name: str, product: dict):
     affiliate_url = _affiliate_url(product, platform_name)
     product["affiliate_url"] = affiliate_url
+
+    clean_image = _clean_image_url(product.get("image_url"))
+    raw_gallery = product.get("gallery_urls") or ([clean_image] if clean_image else [])
+    clean_gallery = list(
+        dict.fromkeys(
+            img for img in (_clean_image_url(x) for x in raw_gallery) if img
+        )
+    )[:10]
+    if not clean_image and clean_gallery:
+        clean_image = clean_gallery[0]
+
     with conn.cursor() as cur:
-        cur.execute("SELECT id FROM platforms WHERE name = %s", (platform_name,))
+        cur.execute("SELECT id FROM platforms WHERE LOWER(name) = LOWER(%s)", (platform_name,))
         platform = cur.fetchone()
         if not platform:
             raise ValueError(f"Plataforma no registrada: {platform_name}")
 
-        cur.execute("SELECT id FROM categories WHERE name = %s", (category_name,))
+        cur.execute("SELECT id FROM categories WHERE LOWER(name) = LOWER(%s)", (category_name,))
         category = cur.fetchone()
 
         seller_data = product.get("seller") or {}
@@ -135,7 +172,13 @@ def upsert_product(conn, platform_name: str, category_name: str, product: dict):
                 seller_id = COALESCE(EXCLUDED.seller_id, products.seller_id),
                 title = CASE
                     WHEN EXCLUDED.source_metadata->>'import_method' = 'authorized_cli_url'
-                     AND (EXCLUDED.title IS NULL OR LOWER(EXCLUDED.title) IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url') OR LOWER(EXCLUDED.title) LIKE 'producto amazon %%' OR LOWER(EXCLUDED.title) LIKE 'producto aliexpress %%' OR LOWER(EXCLUDED.title) LIKE 'producto url-%%')
+                     AND (
+                         EXCLUDED.title IS NULL
+                         OR LOWER(EXCLUDED.title) IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url')
+                         OR LOWER(EXCLUDED.title) LIKE 'producto amazon %%'
+                         OR LOWER(EXCLUDED.title) LIKE 'producto aliexpress %%'
+                         OR LOWER(EXCLUDED.title) LIKE 'producto url-%%'
+                     )
                      AND products.title IS NOT NULL
                      AND LOWER(products.title) NOT IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url')
                      AND LOWER(products.title) NOT LIKE 'producto amazon %%'
@@ -146,7 +189,10 @@ def upsert_product(conn, platform_name: str, category_name: str, product: dict):
                 END,
                 description = COALESCE(EXCLUDED.description, products.description),
                 image_url = COALESCE(EXCLUDED.image_url, products.image_url),
-                image_gallery = CASE WHEN EXCLUDED.image_gallery <> '[]'::jsonb THEN EXCLUDED.image_gallery ELSE products.image_gallery END,
+                image_gallery = CASE
+                    WHEN EXCLUDED.image_gallery <> '[]'::jsonb THEN EXCLUDED.image_gallery
+                    ELSE products.image_gallery
+                END,
                 product_url = COALESCE(EXCLUDED.product_url, products.product_url),
                 affiliate_url = COALESCE(EXCLUDED.affiliate_url, products.affiliate_url),
                 current_price = COALESCE(EXCLUDED.current_price, products.current_price),
@@ -163,22 +209,18 @@ def upsert_product(conn, platform_name: str, category_name: str, product: dict):
                     )
                     WHEN EXCLUDED.source_metadata->>'import_method' = 'authorized_cli_url'
                     THEN jsonb_set(
-                        jsonb_set(
-                            COALESCE(products.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata,
-                            '{field_sources}',
-                            COALESCE(products.source_metadata->'field_sources', '{}'::jsonb) || COALESCE(EXCLUDED.source_metadata->'field_sources', '{}'::jsonb),
-                            TRUE
-                        ),
-                        '{missing_fields}',
-                        COALESCE(EXCLUDED.source_metadata->'missing_fields', '[]'::jsonb) - ARRAY(
-                            SELECT jsonb_object_keys(
-                                COALESCE(products.source_metadata->'field_sources', '{}'::jsonb) ||
-                                COALESCE(EXCLUDED.source_metadata->'field_sources', '{}'::jsonb)
-                            )
+                        COALESCE(products.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata,
+                        '{field_sources}',
+                        (
+                            CASE WHEN jsonb_typeof(products.source_metadata->'field_sources') = 'object'
+                                 THEN products.source_metadata->'field_sources' ELSE '{}'::jsonb END
+                            ||
+                            CASE WHEN jsonb_typeof(EXCLUDED.source_metadata->'field_sources') = 'object'
+                                 THEN EXCLUDED.source_metadata->'field_sources' ELSE '{}'::jsonb END
                         ),
                         TRUE
                     )
-                    ELSE EXCLUDED.source_metadata
+                    ELSE COALESCE(products.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata
                 END,
                 catalog_batch_id = NOW(),
                 catalog_expires_at = NOW() + INTERVAL '48 hours',
@@ -190,11 +232,11 @@ def upsert_product(conn, platform_name: str, category_name: str, product: dict):
                 platform["id"],
                 category["id"] if category else None,
                 seller_id,
-                product["external_id"],
+                str(product["external_id"]),
                 product["title"],
                 product.get("description"),
-                product.get("image_url"),
-                Json(product.get("gallery_urls") or ([product.get("image_url")] if product.get("image_url") else [])),
+                clean_image,
+                Json(clean_gallery),
                 product.get("product_url"),
                 affiliate_url,
                 product.get("price"),
