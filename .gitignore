@@ -41,3 +41,5 @@ out/
 .env*
 
 .vscode/
+scripts/*checkpoint*.json
+scripts/runner_60m_state.json
