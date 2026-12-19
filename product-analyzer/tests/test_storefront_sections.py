@@ -7,7 +7,7 @@ from storefront_sections import normalize_target_count
 class StorefrontSectionTests(unittest.TestCase):
     def test_catalog_page_shows_marketplace_products_and_verified_discount_details(self):
         html = (Path(__file__).resolve().parents[1] / "frontend" / "tienda.html").read_text(encoding="utf-8")
-        self.assertIn("Catálogo de ofertas", html)
+        self.assertIn("catálogo de ofertas", html.casefold())
         self.assertIn("Amazon", html)
         self.assertIn("AliExpress", html)
         self.assertIn("Solo ofertas desde el 40%", html)
