@@ -832,10 +832,10 @@ def _handle(token, chat_id, text):
         return True
 
     if command == "/inyectar":
-        target = 50
+        target_count = 12
         if argument.strip().isdigit():
-            target = min(max(int(argument.strip()), 10), 150)
-        _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP...")
+            target_count = min(max(int(argument.strip()), 5), 50)
+        _send(token, chat_id, f"Buscando e inyectando hasta <b>{target_count}</b> ofertas por tienda (Amazon y AliExpress) en COP...")
         try:
             import sys
             from pathlib import Path
@@ -843,13 +843,14 @@ def _handle(token, chat_id, text):
             if _pkg_root not in sys.path:
                 sys.path.insert(0, _pkg_root)
             from discount_harvester import harvest_discounted_products
-            res = harvest_discounted_products(min_per_store=target)
+            res = harvest_discounted_products(min_per_store=target_count, max_seconds=35, batch_commit_size=10)
             amz = res.get("amazon", {})
             ali = res.get("aliexpress", {})
+            estado = "parcial (por presupuesto de tiempo)" if res.get("partial") else "completada"
             return _send(
                 token,
                 chat_id,
-                "<b>Inyección masiva completada</b>\n"
+                f"<b>Inyección {estado}</b> ({res.get('elapsed_sec', 0)}s)\n"
                 f"• <b>Amazon:</b> encontrados {amz.get('found', 0)} | inyectados {amz.get('injected', 0)} | publicados {amz.get('published', 0)}\n"
                 f"• <b>AliExpress:</b> encontrados {ali.get('found', 0)} | inyectados {ali.get('injected', 0)} | publicados {ali.get('published', 0)}\n"
                 "Usa /ofertas para ver los mayores descuentos.",
