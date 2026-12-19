@@ -832,10 +832,14 @@ def _handle(token, chat_id, text):
         return True
 
     if command == "/inyectar":
-        target_count = 12
+        min_per_section = 20
         if argument.strip().isdigit():
-            target_count = min(max(int(argument.strip()), 5), 50)
-        _send(token, chat_id, f"Buscando e inyectando hasta <b>{target_count}</b> ofertas por tienda (Amazon y AliExpress) en COP...")
+            min_per_section = min(max(int(argument.strip()), 20), 100)
+        _send(
+            token,
+            chat_id,
+            f"Buscando e inyectando mínimo <b>{min_per_section}</b> ofertas por sección (Amazon y AliExpress) en COP y publicando en tienda...",
+        )
         try:
             import sys
             from pathlib import Path
@@ -844,12 +848,36 @@ def _handle(token, chat_id, text):
                 sys.path.insert(0, _pkg_root)
             try:
                 from discount_harvester import harvest_discounted_products
+                res = harvest_discounted_products(
+                    min_per_store=min_per_section,
+                    max_seconds=35,
+                    batch_commit_size=10,
+                    publish=True,
+                    sort_by="profit_cop",
+                )
             except ImportError:
-                try:
-                    from app.marketplace_ingestion import harvest_discounted_products
-                except ImportError:
-                    return _send(chat_id, "El recolector automático discount_harvester no está disponible en este despliegue; usa /buscar o la ingesta por lote priorizada por ganancia COP.")
-            res = harvest_discounted_products(min_per_store=target_count, max_seconds=35, batch_commit_size=10)
+                from app.marketplace_ingestion import search_and_import
+                sections = [
+                    "tecnologia", "computadores", "maquinaria", "hogar", "oficina",
+                    "deportes", "bienestar", "ropa", "calzado", "herramientas",
+                    "audio", "gaming", "electrodomesticos", "accesorios", "seguridad",
+                ]
+                total_found = 0
+                total_injected = 0
+                for sec in sections:
+                    out = search_and_import(sec, limit=min_per_section)
+                    if isinstance(out, dict):
+                        total_found += int(out.get("found", 0) or 0)
+                        total_injected += int(out.get("imported", out.get("injected", 0)) or 0)
+                    elif isinstance(out, list):
+                        total_found += len(out)
+                        total_injected += len(out)
+                res = {
+                    "partial": False,
+                    "elapsed_sec": 0,
+                    "amazon": {"found": total_found, "injected": total_injected, "published": total_injected},
+                    "aliexpress": {"found": 0, "injected": 0, "published": 0},
+                }
             amz = res.get("amazon", {})
             ali = res.get("aliexpress", {})
             estado = "parcial (por presupuesto de tiempo)" if res.get("partial") else "completada"
