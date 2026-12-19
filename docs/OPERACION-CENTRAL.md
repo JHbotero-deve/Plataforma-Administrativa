@@ -33,11 +33,11 @@ El archivo raíz `vercel.json` contiene las rutas de los servicios y la configur
 4. El enriquecedor extrae de la página pública los campos disponibles: título, precio, moneda, imagen, galería, descripción, categoría y vendedor. Los campos ausentes no se inventan.
 5. Si faltan campos esenciales, puede consultar como respaldo la API oficial de detalle del mismo producto cuando esa integración esté implementada y configurada. Actualmente existe respaldo de detalle para AliExpress. La API no es obligatoria ni reemplaza la URL; si no está disponible o falla, se conserva el resultado de la página y se marcan los campos faltantes.
 6. PostgreSQL conserva URL original, URL resuelta, estado, versión, procedencia de cada campo y campos faltantes.
-7. El worker vuelve a intentar registros parciales con espera y puntúa solo fichas con título real, precio positivo, moneda válida, imagen y categoría verificados. La publicación aplica además las reglas comerciales. No inventa descuentos ni costes.
+7. El worker vuelve a intentar registros parciales con espera y puntúa solo fichas con título real, precio positivo, moneda válida, imagen y categoría verificados. La publicación exige un descuento real verificable de al menos 40%. Central no vende productos ni calcula márgenes de reventa.
 8. Los registros con más de 48 horas no se borran ni se desactivan automáticamente: se marcan como `stale` y el worker vuelve a consultar su URL. Solo una revalidación con los datos requeridos puede reactivar un registro inactivo. Si el comercio bloquea la lectura, se conserva el registro y se reintenta más tarde.
 9. La tienda consulta publicaciones de Central; los productos incompletos no deben mostrarse como fichas de compra.
 
-Las APIs internas de Central siguen siendo necesarias para el frontend. Las APIs externas de marketplaces no son requisito para importar una URL. El flujo URL-first lee primero la página pública; el detalle oficial de AliExpress puede completar campos faltantes como respaldo opcional. Las APIs de búsqueda/discovery son un flujo separado y opcional. Telegram y Wompi son integraciones independientes.
+Las APIs internas de Central siguen siendo necesarias para el frontend. Las APIs externas de marketplaces no son requisito para importar una URL. El flujo URL-first lee primero la página pública; el detalle oficial de AliExpress puede completar campos faltantes como respaldo opcional. Las APIs de búsqueda/discovery son un flujo separado y opcional. Telegram es el canal de recepción y publicación. No hay pasarela de pagos ni checkout.
 
 ## Estados de importación
 
@@ -46,7 +46,7 @@ Las APIs internas de Central siguen siendo necesarias para el frontend. Las APIs
 - `paused`: estado histórico de versiones anteriores; el worker debe volver a procesarlo con la versión vigente.
 - `blocked`: dominio no permitido, redirección insegura, login/CAPTCHA o política de acceso. No se intenta evadir el bloqueo.
 
-Datos mínimos para mostrar una tarjeta: título real, precio positivo, imagen HTTP/HTTPS y URL de producto. La categoría mejora la navegación y se deriva solo cuando hay evidencia suficiente. Los ratings, reseñas y ventas no se rellenan por defecto. Solo se usan en el modelo si `source_metadata.field_sources` indica `public_product_page`, `aliexpress_affiliate_api` o `user`; las métricas heredadas de integraciones antiguas se muestran como N/D y no inflan el score. Los datos manuales se identifican como aportados por el usuario. Los precios antiguos de registros marcados `metadata_source=url_only` se sustituyen únicamente cuando la página pública entrega un precio verificable; los valores suministrados por el usuario se conservan.
+Datos mínimos para mostrar una tarjeta: título real, precio actual, precio anterior verificable, imagen HTTP/HTTPS y URL de producto. El descuento debe ser igual o superior al 40%. La categoría mejora la navegación y se deriva solo cuando hay evidencia suficiente. Los ratings, reseñas y ventas no se rellenan por defecto. Solo se usan en el modelo si `source_metadata.field_sources` indica `public_product_page`, `aliexpress_affiliate_api` o `user`; las métricas heredadas de integraciones antiguas se muestran como N/D y no inflan el score. Los datos manuales se identifican como aportados por el usuario. Los precios antiguos de registros marcados `metadata_source=url_only` se sustituyen únicamente cuando la página pública entrega un precio verificable; los valores suministrados por el usuario se conservan.
 
 ## Diagnóstico rápido
 
@@ -69,7 +69,7 @@ Datos mínimos para mostrar una tarjeta: título real, precio positivo, imagen H
 - Probar extracción URL-first sin credenciales externas y que la importación continúe si la API opcional no está configurada o falla.
 - Probar el respaldo de detalle de AliExpress con respuesta válida, respuesta incompleta y error de credenciales.
 - Probar que los campos aportados manualmente no sean sobrescritos por metadatos de menor calidad.
-- Confirmar que una ficha sin precio o imagen no se publique y que una ficha válida sin descuento sí pueda aparecer al precio de origen.
+- Confirmar que una ficha sin precio anterior verificable o con descuento inferior al 40% no se publique.
 - Verificar en producción health, catálogo, publicaciones, tienda, showcase 3D y el ciclo de ejecución del Daemon.
 
 ## Límites de seguridad

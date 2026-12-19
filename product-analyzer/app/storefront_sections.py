@@ -6,6 +6,7 @@ from db import get_connection
 
 PUBLIC_CARD_QUALITY_FILTER = """
 AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
+AND EXISTS (SELECT 1 FROM platforms source_platform WHERE source_platform.id = p.platform_id AND LOWER(source_platform.name) IN ('amazon', 'aliexpress'))
 AND p.current_price > 0
 AND COALESCE(p.currency, '') NOT IN ('', 'UNK', 'N/D')
 AND pc.sale_price > 0

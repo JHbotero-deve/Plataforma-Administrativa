@@ -1,64 +1,46 @@
-# Central — Product Analyzer
+# Product Analyzer
 
-Esta carpeta contiene la API, el worker y la aplicación frontend de Central.
+Backend and frontend for Central's Amazon/AliExpress offer catalog.
 
-## Componentes
+## Local setup
 
-- `app/`: API FastAPI, lógica de catálogo, autenticación, publicaciones, pedidos, pagos y worker.
-- `frontend/`: panel administrativo, tienda, fichas, estilos, service worker y showcase de audífonos.
-- `headphones/`: aplicación fuente del showcase 3D en React/Vite. Su salida compilada se publica en `frontend/headphones/`.
-- `tests/`: pruebas unitarias y de regresión.
-- `../docs/OPERACION-CENTRAL.md`: URLs de producción, endpoints, diagnóstico y recuperación.
+1. Copy `.env.example` to `.env`.
+2. Configure Neon, the admin session, Amazon/AliExpress credentials and Telegram only when those integrations are enabled.
+3. Start the local stack with `docker compose up -d --build`.
+4. Run the automated tests with `pytest -q` from this directory.
 
-## Experiencia de producto
+## Application scope
 
-La guía visual aprobada contempla un hero de producto grande, tienda por categorías y tarjetas con perspectiva 3D, profundidad e interacción de luz. Las referencias contemplan audífonos, zapatos, camisetas y portátiles, con variaciones de color y fondos. La tienda incluye catálogo, detalle, galería, carrito y checkout para productos propios.
+Central discovers, imports, verifies, displays and publishes marketplace product information. It is not a merchant checkout: there is no cart, order management, invoice flow, payment gateway or internal sale.
 
-La implementación existente de `frontend/tienda.html` incorpora tarjetas con interacción de perspectiva; los productos pueden activar `model-viewer` cuando `model_url` apunta a un modelo GLB/GLTF válido. Sin modelo se conserva la imagen real. El showcase de audífonos se sirve en `/headphones/`. No se simulan modelos ni se rellenan fichas con datos inventados.
+Supported product sources are Amazon and AliExpress. Telegram is used to receive links and distribute eligible offers. Product cards display available images, gallery, description, variants, price, verified reference price, discount, seller and ratings when the source supplies those fields.
 
-Este README conserva las decisiones de diseño como especificación persistente. No sustituye el archivo fuente de Figma ni significa que sus frames se hayan sincronizado automáticamente.
+## Publication rules
 
-## Flujo de datos
+A product is eligible only when all required fields have a verifiable source and the actual discount is at least 40%:
 
-1. Panel administrativo, Telegram o CLI envían una URL y los metadatos disponibles.
-2. La API valida URL, categoría, moneda, precio e imágenes HTTP/HTTPS.
-3. El catálogo se almacena en PostgreSQL y conserva la fuente y los datos suministrados.
-4. La capa de análisis puntúa solo productos con título, precio, moneda, imagen y categoría completos y verificados, independientemente de que cada campo proceda de la página pública, del respaldo oficial admitido o de datos manuales.
-5. La publicación comercial exige los datos reales y las reglas de precio, descuento y margen.
-6. La tienda consulta publicaciones y secciones; no muestra registros incompletos como si fueran productos listos para comprar.
+`discount = (verified_reference_price - current_price) / verified_reference_price * 100`
 
-## Integridad del catálogo
+Missing or stale prices, unknown currency, incomplete image data, unsupported sources and discounts below 40% remain outside the public catalog. The application never fabricates a price, image, rating, review count, seller or product attribute.
 
-Los campos que no se recibieron se mantienen vacíos. Un registro URL-only puede tener un identificador técnico y un título interno de referencia, pero no se presenta como nombre comercial ni se publica. No se permiten valores de respaldo para precio, imagen, reseñas, calificación o ventas.
+## Administration
 
-La URL es la entrada principal y la página pública se consulta primero. El enriquecedor extrae metadatos HTML/Open Graph/JSON-LD y resuelve enlaces cortos validando cada redirección. Si faltan campos esenciales, puede usar como respaldo una API oficial de detalle del mismo producto cuando exista una integración implementada y esté configurada; actualmente existe ese respaldo para AliExpress. La API es opcional: no se exige para importar, no sustituye la URL y su ausencia o fallo no detiene el proceso. Si ninguna fuente entrega los datos requeridos, el producto queda parcial y se informan los campos faltantes. No se evaden login, CAPTCHA ni controles de acceso.
+The administrative catalog lists active products independently of the publication cards. It supports reviewing details, publishing eligible offers, retiring products while preserving history, reordering published cards, reviewing affiliate clicks and registering commissions only when confirmed by the affiliate source.
 
-## Despliegue — Vercel + Neon
+The commission dashboard distinguishes clicks, confirmed conversions and commissions actually reported. It does not label estimated commissions or product prices as store revenue.
 
-El proyecto Vercel `central-7ykr` se configura con raíz en el repositorio y framework Services. El archivo raíz `vercel.json` define dos servicios: frontend estático desde `frontend/` y API FastAPI desde `app/`. Las rutas `/api/*` llegan directamente a FastAPI en el mismo dominio; no hay proxy externo ni URL de backend independiente.
+## Components
 
-El mismo archivo declara el Daemon `central-worker`, construido con `app/Dockerfile` y ejecutado con `python -u vercel_worker.py`. Mantiene una instancia en `iad1`, reintenta la conexión a Neon y recupera el procesamiento tras reinicios. El pipeline corre cada 15 minutos y las notificaciones pendientes cada minuto. Los trabajos usan bloqueos advisory en PostgreSQL para evitar ejecuciones simultáneas.
+- `app/api.py`: FastAPI endpoints, catalog queries, affiliate click tracking and admin operations.
+- `app/pricing.py`: discount validation and affiliate commission estimates.
+- `app/publications.py`: publication cards, detail records, ordering and drafts.
+- `app/main.py`: catalog revalidation and publication worker.
+- `frontend/tienda.html`: public product catalog and detail modal.
+- `frontend/producto.html`: complete product detail page.
+- `frontend/index.html`: administrative catalog and publication dashboard.
 
-Neon es la única base de datos. La API usa `DATABASE_URL` para consultas y el worker/migraciones prefieren `DATABASE_URL_UNPOOLED` para conexiones directas con TLS. Los secretos de administración, autenticación, Telegram, Wompi, correo, Amazon, AliExpress y TikTok se configuran en Vercel según las integraciones habilitadas; no se guardan en el repositorio.
+Legacy SQL migrations for payment and order tables are retained as historical schema records. Their runtime modules, API routes and user-facing pages have been removed.
 
-Telegram utiliza el webhook `/api/v1/telegram/webhook` del backend FastAPI. El endpoint valida el secreto de Telegram, restringe el chat autorizado y registra idempotencia en Neon. No se ejecuta long polling.
+## Safety and source integrity
 
-Vercel Services y Daemons son funciones beta de Vercel; Daemons puede generar consumo por CPU y memoria. El proyecto conectado está actualmente en Hobby, que solo permite uso personal/no comercial. Para producción comercial debe revisarse el cambio a Pro y el presupuesto antes de habilitar el Daemon. No se cambia el plan ni se inicia gasto automáticamente.
-
-## Validación
-
-- `GET /api/v1/health` debe devolver `status=ok` y `database=ok`.
-- El frontend debe resolver `/api/v1/*` mediante el servicio FastAPI del mismo proyecto Vercel.
-- El login administrativo debe funcionar desde el dominio de Vercel.
-- Telegram debe aceptar únicamente el chat configurado y procesar mensajes mediante webhook.
-- El Daemon debe ejecutar el pipeline cada 15 minutos y las notificaciones cada minuto.
-- El worker debe recuperarse tras reinicios sin duplicar ejecuciones gracias a los bloqueos advisory.
-- Las tablas operativas de Neon estaban vacías en la comprobación anterior; el despliegue no importa datos históricos.
-
-## Desarrollo local
-
-Desde esta carpeta, el Compose del proyecto levanta los servicios definidos en `docker-compose.yml`. Configura `.env` a partir de `.env.example`; no incluyas claves reales en Git.
-
-## Pruebas
-
-Desde la raíz del repositorio, el workflow `Central CI` compila el frontend, construye el showcase Headphones, compila Python, ejecuta las pruebas unitarias de `tests/` y construye la imagen Docker del backend. Ejecuta los mismos comandos del workflow antes de un cambio de arquitectura.
+Use authorized marketplace APIs and public product information. Respect platform terms, rate limits, attribution and image-use requirements. Do not bypass logins, CAPTCHAs or access restrictions. Keep credentials out of Git and logs.

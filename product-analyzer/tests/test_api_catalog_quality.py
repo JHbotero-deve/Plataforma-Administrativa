@@ -138,13 +138,36 @@ class ApiCatalogQualityTests(unittest.TestCase):
 
 
 
+    def test_admin_can_archive_product_without_deleting_history(self):
+        connection, cursor = self._connection()
+        cursor.fetchone.return_value = {"id": 19}
+        with patch.object(api, "get_connection", return_value=connection):
+            result = api.archive_product(19)
+        self.assertEqual(result, {"id": 19, "status": "archived"})
+        statements = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertTrue(any("UPDATE products" in statement and "is_active = FALSE" in statement for statement in statements))
+        self.assertTrue(any("UPDATE published_cards" in statement and "is_published = FALSE" in statement for statement in statements))
+        connection.commit.assert_called_once()
+        connection.close.assert_called_once()
+
+    def test_admin_sync_uses_the_locked_official_pipeline(self):
+        result_data = {"status": "completed", "result": {"published": 3}}
+        with patch("job_runner.run_job", return_value=result_data) as run:
+            result = api.sync_catalog()
+        run.assert_called_once_with("pipeline", include_result=True)
+        self.assertEqual(result, result_data)
+
+    def test_admin_sync_reports_an_existing_pipeline_run(self):
+        with patch("job_runner.run_job", return_value={"status": "already_running"}):
+            result = api.sync_catalog()
+        self.assertEqual(result, {"status": "already_running"})
+
     def test_api_lifespan_does_not_start_persistent_background_tasks(self):
         async def check_lifespan():
             with (
                 patch.object(api, "init_database"),
                 patch.object(api, "ensure_draft_storage"),
                 patch.object(api, "ensure_storefront_section_storage"),
-                patch.object(api, "ensure_commerce_storage"),
                 patch.object(api.asyncio, "create_task") as create_task,
             ):
                 lifespan = api.lifespan(api.app)

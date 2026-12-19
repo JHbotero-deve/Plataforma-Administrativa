@@ -38,15 +38,11 @@ from analysis import score_product
 from db import get_connection, upsert_product
 from init_db import init_database
 from notifications import send_telegram_alert
-from monetization import router as monetization_router
 from publications import ensure_draft_storage, router as publication_router
 from storefront_sections import PUBLIC_CARD_QUALITY_FILTER, ensure_storefront_section_storage, router as storefront_sections_router
-from store_orders import ensure_commerce_storage, router as store_orders_router
-from tiktok_api import router as tiktok_creator_router
 from url_import import import_url
 from product_sources import enrich_product
 from pricing import publish_catalog_product
-from wompi import router as wompi_router
 from notifications import _config as _config_telegram
 from telegram_alert import _allowed_chat, _handle as handle_telegram_update
 
@@ -59,7 +55,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_database()
     ensure_draft_storage()
     ensure_storefront_section_storage()
-    ensure_commerce_storage()
     yield
 
 
@@ -71,12 +66,8 @@ app = FastAPI(
 )
 
 
-app.include_router(monetization_router, prefix="/api/v1")
-app.include_router(wompi_router, prefix="/api/v1")
-app.include_router(tiktok_creator_router, prefix="/api/v1")
 app.include_router(publication_router, prefix="/api/v1")
 app.include_router(storefront_sections_router, prefix="/api/v1")
-app.include_router(store_orders_router, prefix="/api/v1")
 
 
 @app.middleware("http")
@@ -365,6 +356,13 @@ async def telegram_webhook(request: Request):
     return {"status": "ok"}
 
 
+@core_router.post("/catalog/sync", dependencies=[Depends(require_admin)])
+def sync_catalog():
+    """Ejecuta el ciclo oficial de descubrimiento, verificación y publicación."""
+    from job_runner import run_job
+    return run_job("pipeline", include_result=True)
+
+
 @core_router.post("/admin/inject", dependencies=[Depends(require_admin)])
 def admin_inject():
     raise HTTPException(
@@ -387,6 +385,7 @@ def pipeline_metrics():
                        MAX(p.updated_at) FILTER (WHERE p.is_active = TRUE) AS last_update
                 FROM platforms pl
                 LEFT JOIN products p ON p.platform_id = pl.id
+                WHERE LOWER(pl.name) IN ('amazon', 'aliexpress')
                 GROUP BY pl.name
                 ORDER BY pl.name
             """)
@@ -411,31 +410,29 @@ def intelligence_overview():
                     AVG(COALESCE(s.opportunity_score, 0)) AS avg_opportunity,
                     SUM(CASE WHEN catalog_expires_at <= NOW() + INTERVAL '24 hours' THEN 1 ELSE 0 END) AS expiring_24h
                 FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
+                WHERE p.is_active = TRUE AND LOWER(pl.name) IN ('amazon', 'aliexpress')
             """)
             cat_row = cur.fetchone() or {}
 
             cur.execute("""
-                SELECT
-                    COUNT(*) AS orders,
-                    SUM(CASE WHEN payment_status = 'PAID' THEN 1 ELSE 0 END) AS paid_orders,
-                    SUM(CASE WHEN payment_status = 'PAID' THEN total_amount ELSE 0 END) AS revenue,
-                    SUM(CASE WHEN payment_status = 'PAID' THEN estimated_profit ELSE 0 END) AS estimated_profit
-                FROM store_orders
+                SELECT COUNT(*) AS clicks,
+                       COUNT(*) FILTER (WHERE converted = TRUE) AS conversions,
+                       COALESCE(SUM(commission_earned) FILTER (WHERE converted = TRUE), 0) AS confirmed_commission
+                FROM affiliate_clicks
             """)
-            com_row = cur.fetchone() or {}
+            affiliate_row = cur.fetchone() or {}
 
             cur.execute("""
                 SELECT p.id, p.title, pl.name AS platform, p.current_price, p.currency,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score,
-                       COALESCE(p.sales_estimate, 0) AS clicks,
-                (SELECT COUNT(*) FROM store_orders so
-                  WHERE so.product_id=p.id AND so.payment_status='PAID') AS paid_orders
+                       (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id=p.id) AS clicks,
+                (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id=p.id AND ac.converted=TRUE) AS conversions
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
+                WHERE p.is_active = TRUE AND LOWER(pl.name) IN ('amazon', 'aliexpress')
                 ORDER BY opportunity_score DESC, p.updated_at DESC
                 LIMIT 5
             """)
@@ -449,6 +446,7 @@ def intelligence_overview():
                 FROM platforms pl
                 LEFT JOIN products p ON p.platform_id = pl.id AND p.is_active = TRUE
                 LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE LOWER(pl.name) IN ('amazon', 'aliexpress')
                 GROUP BY pl.name
                 ORDER BY products DESC
             """)
@@ -462,11 +460,10 @@ def intelligence_overview():
                     "avg_opportunity": float(cat_row.get("avg_opportunity") or 0),
                     "expiring_24h": int(cat_row.get("expiring_24h") or 0),
                 },
-                "commerce": {
-                    "orders": int(com_row.get("orders") or 0),
-                    "paid_orders": int(com_row.get("paid_orders") or 0),
-                    "revenue": float(com_row.get("revenue") or 0),
-                    "estimated_profit": float(com_row.get("estimated_profit") or 0),
+                "affiliate": {
+                    "clicks": int(affiliate_row.get("clicks") or 0),
+                    "conversions": int(affiliate_row.get("conversions") or 0),
+                    "confirmed_commission": float(affiliate_row.get("confirmed_commission") or 0),
                 },
                 "top_products": top_products,
                 "sources": sources,
@@ -487,6 +484,7 @@ def pipeline_summary():
                 FROM platforms pl
                 LEFT JOIN products p
                   ON p.platform_id = pl.id AND p.is_active = TRUE
+                WHERE LOWER(pl.name) IN ('amazon', 'aliexpress')
                 GROUP BY pl.name
                 ORDER BY pl.name
                 """
@@ -508,6 +506,9 @@ def list_products(
         with conn.cursor() as cur:
             query = """
                 SELECT p.id,
+                       pc.id AS publication_id,
+                       COALESCE(pc.is_published, FALSE) AS is_published,
+                       COALESCE(pc.sort_order, 0) AS sort_order,
                        CASE WHEN p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
                                   AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ? 'title')
                                   AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
@@ -584,7 +585,8 @@ def list_products(
                 LEFT JOIN categories c ON c.id = p.category_id
                 LEFT JOIN sellers seller ON seller.id = p.seller_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
+                LEFT JOIN published_cards pc ON pc.product_id = p.id
+                WHERE p.is_active = TRUE AND LOWER(pl.name) IN ('amazon', 'aliexpress')
             """
             params = []
             if category:
@@ -629,6 +631,8 @@ def public_product(product_id: int):
                      THEN COALESCE(p.image_gallery, '[]'::jsonb) ELSE '[]'::jsonb END AS image_gallery,
                 COALESCE(NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) AS product_url,
                 p.affiliate_url,p.sku,p.external_id,
+                p.source_metadata->>'detected_brand' AS detected_brand,
+                COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs,
                 CASE WHEN p.source_metadata->'field_sources'->>'stock' IN ('public_product_page', 'user') THEN p.stock ELSE NULL END AS stock,
                 pl.name AS platform,
                 CASE WHEN p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
@@ -651,7 +655,6 @@ def public_product(product_id: int):
     row["slug"] = _seo_slug(row["title"]) + f"-{row['product_id']}"
     base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
     row["canonical_url"] = base + "/producto/" + row["slug"]
-    row["checkout_mode"] = "CENTRAL" if str(row["platform"]).lower() == "personal" else "EXTERNAL"
     return row
 
 
@@ -681,17 +684,65 @@ def affiliate_click(payload: dict):
                 raise HTTPException(400, "El producto no tiene una URL de compra válida")
 
             cur.execute(
-                "INSERT INTO affiliate_clicks(product_id, platform) VALUES(%s, %s)",
+                "INSERT INTO affiliate_clicks(product_id, platform) VALUES(%s, %s) RETURNING id",
                 (product_id, row["platform"]),
             )
+            click = cur.fetchone()
             conn.commit()
             return {
+                "click_id": click["id"],
                 "product_id": product_id,
                 "platform": row["platform"],
                 "url": target_url,
                 "estimated_commission_cop": float(row["est_comm"] or 0),
                 "tracking": True,
             }
+    finally:
+        conn.close()
+
+
+class AffiliateConversionPayload(BaseModel):
+    commission_earned: float = Field(ge=0)
+
+
+@core_router.get("/affiliate/clicks", dependencies=[Depends(require_admin)])
+def list_affiliate_clicks(limit: int = Query(100, ge=1, le=500)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT ac.id, ac.product_id, ac.platform, ac.clicked_at, ac.converted,
+                       ac.commission_earned, p.title
+                FROM affiliate_clicks ac
+                LEFT JOIN products p ON p.id = ac.product_id
+                ORDER BY ac.clicked_at DESC, ac.id DESC
+                LIMIT %s
+            """, (limit,))
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@core_router.patch("/affiliate/clicks/{click_id}/conversion", dependencies=[Depends(require_admin)])
+def confirm_affiliate_conversion(click_id: int, payload: AffiliateConversionPayload):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                UPDATE affiliate_clicks
+                SET converted = TRUE, commission_earned = %s
+                WHERE id = %s RETURNING id
+            """, (payload.commission_earned, click_id))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Clic de afiliación no encontrado")
+        conn.commit()
+        return {"id": click_id, "status": "confirmed"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -916,79 +967,6 @@ def import_products_from_cli_batch(
     }
 
 
-class PersonalProduct(BaseModel):
-    title: str = Field(min_length=2, max_length=500)
-    description: Optional[str] = Field(default=None, max_length=5000)
-    price: float = Field(gt=0)
-    previous_price: Optional[float] = Field(default=None, gt=0)
-    currency: str = Field(default="COP", min_length=3, max_length=10)
-    category: str = Field(default="otros", min_length=2, max_length=100)
-    image_url: Optional[str] = Field(default=None, max_length=2_000_000)
-    image_gallery: list[str] = Field(default_factory=list, max_length=5)
-    product_url: Optional[str] = Field(default=None, max_length=2000)
-    sku: Optional[str] = Field(default=None, max_length=150)
-    stock: Optional[int] = Field(default=None, ge=0)
-
-
-@core_router.post("/products/personal")
-def create_personal_product(
-    payload: PersonalProduct,
-    x_central_ingest_key: str = Header(default="", alias="X-Central-Ingest-Key"),
-):
-    expected_key = (os.getenv("CENTRAL_INGEST_API_KEY") or "").strip()
-    if not expected_key:
-        raise HTTPException(status_code=503, detail="La carga personal no está configurada.")
-    if not x_central_ingest_key or not secrets.compare_digest(x_central_ingest_key, expected_key):
-        raise HTTPException(status_code=401, detail="Credencial de ingesta inválida.")
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT id FROM platforms WHERE name='personal'")
-            platform = cur.fetchone()
-            if not platform:
-                raise HTTPException(status_code=500, detail="Fuente personal no configurada")
-            category_name = payload.category.lower().strip()
-            cur.execute("SELECT id FROM categories WHERE name=%s", (category_name,))
-            category = cur.fetchone()
-            if not category:
-                cur.execute("INSERT INTO categories(name) VALUES(%s) RETURNING id", (category_name,))
-                category = cur.fetchone()
-            sku = (payload.sku or "").strip() or f"PERSONAL-{int(time.time()*1000)}"
-            cur.execute("""
-                INSERT INTO products (
-                    platform_id,category_id,external_id,sku,title,description,image_url,image_gallery,
-                    product_url,current_price,previous_price,currency,stock,is_active,
-                    catalog_expires_at,updated_at
-                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,NULL,NOW())
-                ON CONFLICT(platform_id,external_id) DO UPDATE SET
-                    category_id=EXCLUDED.category_id,sku=EXCLUDED.sku,title=EXCLUDED.title,
-                    description=EXCLUDED.description,image_url=EXCLUDED.image_url,
-                    product_url=EXCLUDED.product_url,current_price=EXCLUDED.current_price,
-                    previous_price=EXCLUDED.previous_price,currency=EXCLUDED.currency,
-                    stock=EXCLUDED.stock,is_active=TRUE,catalog_expires_at=NULL,updated_at=NOW()
-                RETURNING id
-            """, (platform["id"], category["id"], sku, sku, payload.title.strip(), payload.description,
-                  payload.image_url, Json(payload.image_gallery or []), payload.product_url, payload.price, payload.previous_price,
-                  payload.currency.upper(), payload.stock))
-            product_id = cur.fetchone()["id"]
-            cur.execute("INSERT INTO price_history(product_id,price) VALUES(%s,%s)", (product_id, payload.price))
-            cur.execute("""SELECT p.id,p.title,pl.name AS platform,c.name AS category,p.current_price,
-                p.previous_price,p.currency,p.image_url,p.image_gallery,p.product_url,p.stock,p.sku,p.description,p.updated_at
-                FROM products p JOIN platforms pl ON pl.id=p.platform_id LEFT JOIN categories c ON c.id=p.category_id
-                WHERE p.id=%s""", (product_id,))
-            saved = cur.fetchone()
-        conn.commit()
-        return {"product": saved}
-    except HTTPException:
-        conn.rollback()
-        raise
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
 class ProductImages(BaseModel):
     images: list[str] = Field(default_factory=list, max_length=5)
 
@@ -1046,6 +1024,28 @@ def set_product_model(product_id: int, update: ModelUpdate):
                 raise HTTPException(status_code=404, detail="Producto no encontrado")
         conn.commit()
         return result
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@core_router.delete("/products/{product_id}", dependencies=[Depends(require_admin)])
+def archive_product(product_id: int):
+    """Retira el producto del catálogo sin borrar historial ni referencias."""
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE products SET is_active = FALSE, storefront_excluded = TRUE, updated_at = NOW() WHERE id = %s RETURNING id", (product_id,))
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Producto no encontrado")
+            cur.execute("UPDATE published_cards SET is_published = FALSE, updated_at = NOW() WHERE product_id = %s", (product_id,))
+        conn.commit()
+        return {"id": product_id, "status": "archived"}
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception:
         conn.rollback()
         raise
@@ -1114,6 +1114,7 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.is_active = TRUE
                   AND p.current_price > 0
+                  AND LOWER(pl.name) IN ('amazon', 'aliexpress')
                   AND p.currency NOT IN ('UNK', 'N/D')
                   AND p.title IS NOT NULL
                   AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')

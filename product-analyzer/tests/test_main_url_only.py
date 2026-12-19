@@ -9,11 +9,12 @@ sys.path.insert(0, str(APP_PATH))
 import main
 
 
-class URLFirstWorkerTests(unittest.TestCase):
-    def test_worker_has_no_marketplace_discovery_path(self):
-        self.assertFalse(hasattr(main, "run_marketplace_ingestion"))
-        self.assertFalse(hasattr(main, "_start_marketplace_discovery"))
-        self.assertFalse(hasattr(main, "_run_marketplace_discovery_safely"))
+class MarketplaceWorkerTests(unittest.TestCase):
+    def test_worker_uses_official_marketplace_discovery(self):
+        self.assertTrue(callable(main.run_marketplace_ingestion))
+        self.assertFalse(hasattr(main, "creator_configured"))
+        self.assertFalse(hasattr(main, "_run_internal_high_revenue_harvest"))
+        self.assertFalse(hasattr(main, "_broadcast_top_harvested_deals"))
 
     def test_expired_catalog_products_are_marked_stale_without_deactivation(self):
         connection = MagicMock()

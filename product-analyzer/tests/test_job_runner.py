@@ -25,6 +25,19 @@ class JobRunnerTests(unittest.TestCase):
         pipeline.assert_called_once_with()
         connection.close.assert_called_once()
 
+    def test_include_result_returns_pipeline_summary(self):
+        connection, _ = self._connection()
+        summary = {"published": 4}
+        with (
+            patch.object(job_runner, "init_database"),
+            patch.object(job_runner.psycopg2, "connect", return_value=connection),
+            patch.object(job_runner, "_postgres_dsn", return_value="postgresql://direct"),
+            patch.object(job_runner, "run_pipeline", return_value=summary),
+        ):
+            result = job_runner.run_job("pipeline", include_result=True)
+        self.assertEqual(result, {"status": "completed", "result": summary})
+        connection.close.assert_called_once()
+
     def test_duplicate_job_is_skipped(self):
         connection, _ = self._connection(acquired=False)
         with (
@@ -37,23 +50,10 @@ class JobRunnerTests(unittest.TestCase):
         pipeline.assert_not_called()
         connection.close.assert_called_once()
 
-    def test_notifications_job_dispatches_pending_records(self):
-        connection, _ = self._connection()
-        result = {"sent": 3, "failed": 1}
-        with (
-            patch.object(job_runner, "init_database"),
-            patch.object(job_runner.psycopg2, "connect", return_value=connection),
-            patch.object(job_runner, "_postgres_dsn", return_value="postgresql://direct"),
-            patch.object(job_runner, "process_pending_notifications", return_value=result) as dispatch,
-        ):
-            self.assertTrue(job_runner.run_job("notifications"))
-        dispatch.assert_called_once_with(limit=100)
-        connection.close.assert_called_once()
-
     def test_unknown_job_is_rejected_before_database_access(self):
         with patch.object(job_runner, "init_database") as initialize:
             with self.assertRaisesRegex(ValueError, "Trabajo desconocido"):
-                job_runner.run_job("unknown")
+                job_runner.run_job("notifications")
         initialize.assert_not_called()
 
 
