@@ -378,6 +378,7 @@ def pipeline_metrics():
                        MAX(p.updated_at) FILTER (WHERE p.is_active = TRUE) AS last_update
                 FROM platforms pl
                 LEFT JOIN products p ON p.platform_id = pl.id
+                WHERE LOWER(pl.name) IN ('amazon', 'aliexpress')
                 GROUP BY pl.name
                 ORDER BY pl.name
             """)
@@ -402,8 +403,9 @@ def intelligence_overview():
                     AVG(COALESCE(s.opportunity_score, 0)) AS avg_opportunity,
                     SUM(CASE WHEN catalog_expires_at <= NOW() + INTERVAL '24 hours' THEN 1 ELSE 0 END) AS expiring_24h
                 FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
+                WHERE p.is_active = TRUE AND LOWER(pl.name) IN ('amazon', 'aliexpress')
             """)
             cat_row = cur.fetchone() or {}
 
@@ -418,13 +420,12 @@ def intelligence_overview():
             cur.execute("""
                 SELECT p.id, p.title, pl.name AS platform, p.current_price, p.currency,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score,
-                       COALESCE(p.sales_estimate, 0) AS clicks,
-                (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id=p.id) AS clicks,
+                       (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id=p.id) AS clicks,
                 (SELECT COUNT(*) FROM affiliate_clicks ac WHERE ac.product_id=p.id AND ac.converted=TRUE) AS conversions
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
+                WHERE p.is_active = TRUE AND LOWER(pl.name) IN ('amazon', 'aliexpress')
                 ORDER BY opportunity_score DESC, p.updated_at DESC
                 LIMIT 5
             """)
@@ -438,6 +439,7 @@ def intelligence_overview():
                 FROM platforms pl
                 LEFT JOIN products p ON p.platform_id = pl.id AND p.is_active = TRUE
                 LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE LOWER(pl.name) IN ('amazon', 'aliexpress')
                 GROUP BY pl.name
                 ORDER BY products DESC
             """)
@@ -475,6 +477,7 @@ def pipeline_summary():
                 FROM platforms pl
                 LEFT JOIN products p
                   ON p.platform_id = pl.id AND p.is_active = TRUE
+                WHERE LOWER(pl.name) IN ('amazon', 'aliexpress')
                 GROUP BY pl.name
                 ORDER BY pl.name
                 """
@@ -621,6 +624,8 @@ def public_product(product_id: int):
                      THEN COALESCE(p.image_gallery, '[]'::jsonb) ELSE '[]'::jsonb END AS image_gallery,
                 COALESCE(NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) AS product_url,
                 p.affiliate_url,p.sku,p.external_id,
+                p.source_metadata->>'detected_brand' AS detected_brand,
+                COALESCE(p.source_metadata->'detected_specs', '[]'::jsonb) AS detected_specs,
                 CASE WHEN p.source_metadata->'field_sources'->>'stock' IN ('public_product_page', 'user') THEN p.stock ELSE NULL END AS stock,
                 pl.name AS platform,
                 CASE WHEN p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
@@ -1102,6 +1107,7 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.is_active = TRUE
                   AND p.current_price > 0
+                  AND LOWER(pl.name) IN ('amazon', 'aliexpress')
                   AND p.currency NOT IN ('UNK', 'N/D')
                   AND p.title IS NOT NULL
                   AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')

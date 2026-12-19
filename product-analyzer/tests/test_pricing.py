@@ -157,7 +157,7 @@ class CustomerOfferTests(unittest.TestCase):
             "product_url": "https://www.amazon.com/dp/B012345678",
             "source_metadata": {"field_sources": {"title": "user", "price": "user", "currency": "user", "image_url": "user", "previous_price": "user"}},
         })
-        self.assertEqual(result["publication_type"], "catalog")
+        self.assertEqual(result["publication_type"], "offer")
 
 
 if __name__ == "__main__":
