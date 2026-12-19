@@ -1913,7 +1913,7 @@ function card(p) {
           ? '<div class="radar-gallery" data-gallery data-gallery-images="' + esc(JSON.stringify(images)) + '" data-gallery-index="0"><img data-gallery-image src="' + esc(images[0]) + '" alt="' + esc(p.title) + '" loading="lazy" referrerpolicy="no-referrer"><span class="noimg" data-gallery-fallback hidden>Imagen no disponible</span>' + (images.length > 1 ? '<div class="radar-gallery-controls"><button type="button" data-gallery-step="-1" aria-label="Imagen anterior">‹</button><span data-gallery-count>1 / ' + images.length + '</span><button type="button" data-gallery-step="1" aria-label="Imagen siguiente">›</button></div>' : '') + '</div>'
           : '<span class="noimg">Imagen no disponible</span>';
         const platform = String(p.platform || "Origen").toLowerCase();
-        const label = platform === "amazon" ? "Amazon" : platform === "aliexpress" ? "AliExpress" : platform === "tiktok" ? "TikTok" : "Central";
+        const label = platform === "amazon" ? "Amazon" : "AliExpress";
         const destination = p.affiliate_url || p.product_url || "/tienda";
         return '<article class="card radar-card" data-product="' + esc(id) + '">' +
           '<div class="card-media">' + image +

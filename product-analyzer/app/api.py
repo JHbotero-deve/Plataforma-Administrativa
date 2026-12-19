@@ -643,7 +643,6 @@ def public_product(product_id: int):
     row["slug"] = _seo_slug(row["title"]) + f"-{row['product_id']}"
     base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
     row["canonical_url"] = base + "/producto/" + row["slug"]
-    row["checkout_mode"] = "CENTRAL" if str(row["platform"]).lower() == "personal" else "EXTERNAL"
     return row
 
 

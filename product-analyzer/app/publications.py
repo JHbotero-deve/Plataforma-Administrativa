@@ -137,8 +137,6 @@ def list_publications(
                 row["slug"] = row["slug"] + "-" + str(row["product_id"])
                 row["canonical_url"] = os.getenv(
                     "PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip() + "/producto/" + row["slug"]
-                row["checkout_mode"] = "CENTRAL" if str(
-                    row["platform"]).lower() == "personal" else "EXTERNAL"
             return rows
     finally:
         conn.close()
