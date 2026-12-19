@@ -37,13 +37,6 @@
       }
     },
     {
-      "source": "/admin",
-      "destination": {
-        "service": "frontend",
-        "path": "/index.html"
-      }
-    },
-    {
       "source": "/",
       "destination": {
         "service": "frontend",
@@ -140,6 +133,11 @@
     {
       "source": "/producto/:slug",
       "destination": "/producto.html",
+      "permanent": false
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html",
       "permanent": false
     }
   ]
