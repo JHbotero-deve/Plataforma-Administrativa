@@ -1718,7 +1718,7 @@
           </div><button class="btn small" id="reloadSections" type="button">Actualizar</button>
         </div>
         <div id="sectionSettings" class="section-settings" aria-live="polite">Cargando secciones…</div>
-        <div class="section-settings-head"><div><strong>Catálogo completo</strong><p>Todos los productos importados, publicados o pendientes. Solo se publican ofertas verificadas desde el 40%.</p></div><button class="btn small" id="reloadAdminCatalog" type="button">Actualizar catálogo</button></div>
+        <div class="section-settings-head"><div><strong>Catálogo completo</strong><p>Todos los productos importados, publicados o pendientes. Solo se publican ofertas verificadas desde el 40%.</p></div><button class="btn small" id="reloadAdminCatalog" type="button">Actualizar catálogo</button><button class="btn primary small" id="syncSources" type="button">Buscar y verificar ofertas</button></div>
         <div id="adminCatalogSummary" class="pub-empty">Cargando productos del catálogo…</div><div id="adminCatalogList" class="pub-grid"></div>
         <div id="publicationMessage" class="pub-empty">Comprobando sesión administrativa…</div>
         <div class="publication-table-header" aria-hidden="true"><span>Orden</span><span>Producto y canal</span><span>Precio / descuento</span><span>Acciones</span></div>
@@ -2240,6 +2240,31 @@ function card(p) {
           await loadAffiliateAdmin(); await load();
         } catch (error) { if (!requireSession(error)) $("affiliateList").textContent = error.message; }
         finally { button.disabled = false; }
+      });
+      const syncSources = $("syncSources");
+      if (syncSources) syncSources.addEventListener("click", async () => {
+        syncSources.disabled = true;
+        const original = syncSources.textContent;
+        syncSources.textContent = "Consultando Amazon y AliExpress…";
+        try {
+          const response = await fetch(API + "/catalog/sync", requestOptions({ method: "POST", headers: adminHeaders({ Accept: "application/json" }) }));
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || "No se pudo actualizar el catálogo");
+          if (data.status === "already_running") {
+            $("adminCatalogSummary").textContent = "Ya hay una sincronización en curso.";
+          } else {
+            const discovery = data.result?.discovery || {};
+            const sourceSummary = Object.entries(discovery).map(([source, item]) => source + ": " + Number(item.verified_and_saved || 0) + "/" + Number(item.received || 0) + " productos verificados" + (item.status === "configuration_error" ? " (revisar credenciales)" : "")).join(" · ");
+            $("adminCatalogSummary").textContent = "Sincronización finalizada. " + (sourceSummary || "Sin resultados de las fuentes.");
+          }
+          await loadPublications();
+          await load();
+        } catch (error) {
+          if (!requireSession(error)) $("adminCatalogSummary").textContent = "Error de sincronización: " + error.message;
+        } finally {
+          syncSources.disabled = false;
+          syncSources.textContent = original;
+        }
       });
       const reloadAdminCatalog = $("reloadAdminCatalog");
       if (reloadAdminCatalog) reloadAdminCatalog.addEventListener("click", loadAdminCatalog);

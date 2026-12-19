@@ -356,6 +356,13 @@ async def telegram_webhook(request: Request):
     return {"status": "ok"}
 
 
+@core_router.post("/catalog/sync", dependencies=[Depends(require_admin)])
+def sync_catalog():
+    """Ejecuta el ciclo oficial de descubrimiento, verificación y publicación."""
+    from job_runner import run_job
+    return run_job("pipeline", include_result=True)
+
+
 @core_router.post("/admin/inject", dependencies=[Depends(require_admin)])
 def admin_inject():
     raise HTTPException(

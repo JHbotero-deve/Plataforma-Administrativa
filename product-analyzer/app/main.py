@@ -54,11 +54,13 @@ def expire_catalog():
 
 def run_pipeline():
     print("== Iniciando catálogo oficial Amazon/AliExpress ==")
+    discovery = {}
     try:
         discovery = run_marketplace_ingestion(target_per_platform=8)
         for platform, result in discovery.items():
             print(f"[discovery:{platform}] recibidos={result.get('received', 0)} verificados={result.get('verified_and_saved', 0)} estado={result.get('status', 'ok')}")
     except Exception as exc:
+        discovery = {"status": "error", "error": type(exc).__name__}
         print(f"[discovery] ciclo de búsqueda omitido: {type(exc).__name__}: {str(exc)[:180]}")
 
     conn = get_connection()
@@ -138,8 +140,9 @@ def run_pipeline():
     finally:
         conn.close()
 
-    _broadcast_top_verified_offers(limit=5)
+    telegram_result = _broadcast_top_verified_offers(limit=5)
     print("== Ciclo de catálogo completo ==")
+    return {"discovery": discovery, "published": published, "telegram": telegram_result}
 
 
 def _broadcast_top_verified_offers(limit: int = 5):
@@ -194,5 +197,6 @@ def _broadcast_top_verified_offers(limit: int = 5):
                 except Exception as exc:
                     print(f"[telegram-autopost] producto {deal['id']}: {type(exc).__name__}")
         print(f"[telegram-autopost] ofertas verificadas publicadas: {sent}")
+        return {"sent": sent}
     finally:
         conn.close()

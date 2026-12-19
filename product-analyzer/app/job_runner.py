@@ -7,7 +7,7 @@ from main import run_pipeline
 LOCK_KEYS = {"pipeline": 2026121701}
 
 
-def run_job(name: str) -> bool:
+def run_job(name: str, include_result: bool = False):
     if name not in LOCK_KEYS:
         raise ValueError("Trabajo desconocido.")
     init_database()
@@ -20,9 +20,9 @@ def run_job(name: str) -> bool:
             acquired = bool(cursor.fetchone()[0])
         if not acquired:
             print(f"[job:{name}] ya existe una ejecución activa; se omite esta instancia.")
-            return False
-        run_pipeline()
-        return True
+            return {"status": "already_running"} if include_result else False
+        result = run_pipeline()
+        return {"status": "completed", "result": result} if include_result else True
     finally:
         if acquired:
             try:

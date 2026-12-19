@@ -25,6 +25,19 @@ class JobRunnerTests(unittest.TestCase):
         pipeline.assert_called_once_with()
         connection.close.assert_called_once()
 
+    def test_include_result_returns_pipeline_summary(self):
+        connection, _ = self._connection()
+        summary = {"published": 4}
+        with (
+            patch.object(job_runner, "init_database"),
+            patch.object(job_runner.psycopg2, "connect", return_value=connection),
+            patch.object(job_runner, "_postgres_dsn", return_value="postgresql://direct"),
+            patch.object(job_runner, "run_pipeline", return_value=summary),
+        ):
+            result = job_runner.run_job("pipeline", include_result=True)
+        self.assertEqual(result, {"status": "completed", "result": summary})
+        connection.close.assert_called_once()
+
     def test_duplicate_job_is_skipped(self):
         connection, _ = self._connection(acquired=False)
         with (

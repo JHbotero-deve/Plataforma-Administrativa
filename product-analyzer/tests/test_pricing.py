@@ -155,6 +155,7 @@ class CustomerOfferTests(unittest.TestCase):
             "currency": "USD",
             "image_url": "https://images.example/manual.jpg",
             "product_url": "https://www.amazon.com/dp/B012345678",
+            "platform": "amazon",
             "source_metadata": {"field_sources": {"title": "user", "price": "user", "currency": "user", "image_url": "user", "previous_price": "user"}},
         })
         self.assertEqual(result["publication_type"], "offer")
