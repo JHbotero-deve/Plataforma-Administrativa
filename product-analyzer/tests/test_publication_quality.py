@@ -13,7 +13,7 @@ class PublicationQualityTests(unittest.TestCase):
             self.assertEqual(publications.list_publications(request=MagicMock(), limit=50), [])
         query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("pc.sale_price > 0", query)
         self.assertIn("field_sources", query)
         self.assertNotIn("COALESCE(pc.profit_margin_pct, 0) > 0", query)

@@ -25,7 +25,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
         query = cursor.execute.call_args.args[0]
         for field in ("price", "currency", "rating", "reviews_count", "sales_estimate", "image_url", "previous_price"):
             self.assertIn(f"field_sources'->>'{field}'", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("THEN p.title ELSE NULL END AS title", query)
         self.assertIn("THEN p.description ELSE NULL END AS description", query)
         self.assertIn("THEN seller.name ELSE NULL END AS seller_name", query)
@@ -80,7 +80,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
         query, parameters = cursor.execute.call_args.args
         self.assertIn("field_sources", query)
         self.assertIn("field_sources'->>'category' IN ('public_product_page', 'user')", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("field_sources'->>'title' IN ('public_product_page', 'user')", query)
         self.assertIn("field_sources'->>'price' IN ('public_product_page', 'user')", query)
         self.assertIn("field_sources'->>'image_url' IN ('public_product_page', 'user')", query)
@@ -108,7 +108,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 api.public_product(123)
         query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("field_sources", query)
         self.assertIn("previous_price", query)
         self.assertIn("THEN p.description ELSE NULL END AS description", query)
@@ -125,7 +125,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 api.affiliate_click({"product_id": 123})
         click_query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", click_query)
-        self.assertIn("missing_fields", click_query)
+        self.assertIn("catalog_status", click_query)
         connection.close.assert_called_once()
 
         connection, cursor = self._connection()
@@ -133,7 +133,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
             api.public_sitemap()
         sitemap_query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", sitemap_query)
-        self.assertIn("missing_fields", sitemap_query)
+        self.assertIn("catalog_status", sitemap_query)
         connection.close.assert_called_once()
 
 

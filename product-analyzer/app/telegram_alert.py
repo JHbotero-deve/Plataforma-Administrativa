@@ -832,18 +832,10 @@ def _handle(token, chat_id, text):
         return True
 
     if command == "/inyectar":
-        arg = argument.strip().lower()
-        requested = 50
-        section_filter = None
-        if arg.isdigit():
-            requested = min(max(int(arg), 10), 150)
-        elif arg:
-            section_filter = arg
-        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
-        target = min(requested, 12) if is_serverless else requested
-        sec_label = f" · sección <b>{html.escape(section_filter)}</b>" if section_filter else ""
-        note_cap = " (lote acotado en webhook)" if (is_serverless and target < requested) else ""
-        _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP{sec_label}{note_cap}...")
+        target = 50
+        if argument.strip().isdigit():
+            target = min(max(int(argument.strip()), 10), 150)
+        _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP...")
         try:
             import sys
             from pathlib import Path
@@ -851,10 +843,7 @@ def _handle(token, chat_id, text):
             if _pkg_root not in sys.path:
                 sys.path.insert(0, _pkg_root)
             from discount_harvester import harvest_discounted_products
-            try:
-                res = harvest_discounted_products(min_per_store=target, section=section_filter)
-            except TypeError:
-                res = harvest_discounted_products(min_per_store=target)
+            res = harvest_discounted_products(min_per_store=target)
             amz = res.get("amazon", {})
             ali = res.get("aliexpress", {})
             return _send(
@@ -890,49 +879,300 @@ def _handle(token, chat_id, text):
             if result is None:
                 return _send(token, chat_id, "<b>No pude importar el enlace</b>\n" + html.escape(str(payload)))
             return _send_imported(token, chat_id, result, payload, score, "<b>Producto importado desde URL</b>")
-        if not term:
-            return _send(token, chat_id, "Usa <b>/buscar término</b> para buscar en vivo en Amazon y AliExpress (>=40% OFF, COP) o pega una URL.")
-        is_serverless = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
-        limit_per_store = 6 if is_serverless else 15
-        _send(token, chat_id, f"Buscando en vivo en <b>Amazon y AliExpress</b>: <b>{html.escape(term[:80])}</b> (>=40% OFF · mayor ganancia COP)...")
-        items = []
-        try:
-            import sys
-            from pathlib import Path as _Path
-            _pkg_root = str(_Path(__file__).resolve().parent.parent)
-            if _pkg_root not in sys.path:
-                sys.path.insert(0, _pkg_root)
-            try:
-                from marketplace_search import search_and_publish
-                res = search_and_publish(term, limit=limit_per_store)
-                if isinstance(res, list):
-                    items.extend(res)
-                elif isinstance(res, dict):
-                    items.extend(res.get("items") or res.get("results") or [])
-            except Exception:
-                pass
-            if not items:
-                try:
-                    from amazon_creators import search_and_publish_amazon
-                    res_amz = search_and_publish_amazon(term, limit=limit_per_store)
-                    if isinstance(res_amz, list):
-                        items.extend(res_amz)
-                    elif isinstance(res_amz, dict):
-                        items.extend(res_amz.get("items") or res_amz.get("results") or [])
-                except Exception:
-                    pass
-        except Exception as exc:
-            return _send(token, chat_id, f"<b>Error buscando en tiendas:</b> {html.escape(str(exc)[:220])}")
-        if not items:
-            return _send(token, chat_id, "No encontré ofertas nuevas con >=40% OFF en Amazon/AliExpress para ese término. Prueba con /inyectar o /amazon.")
-        def _profit_key(x):
-            if not isinstance(x, dict):
-                return 0.0
-            return float(x.get("estimated_commission_cop") or x.get("profit_amount") or x.get("opportunity_score") or 0.0)
-        ranked = sorted([x for x in items if isinstance(x, dict)], key=_profit_key, reverse=True)[:8]
-        _send(token, chat_id, f"<b>Oportunidades en vivo (Amazon/AliExpress · top {len(ranked)})</b>")
-        for idx, prod in enumerate(ranked, 1):
-            copy_prod = dict(prod)
-            copy_prod["title"] = f"{idx}. {copy_prod.get('title', 'Producto')}"
-            _send_product(token, chat_id, copy_prod)
+        local_products = _search_products(term[:100] if term else "", limit=8)
+        if not local_products:
+            message = "No hay coincidencias en el catálogo local."
+            message += "\nImporta directamente con /agregar URL o /producto URL."
+            return _send(token, chat_id, message)
+        heading = f"<b>Resultados del catálogo ({len(local_products)})</b>"
+        if not _send(token, chat_id, heading):
+            return False
+        for index, product in enumerate(local_products, 1):
+            product["title"] = f"{index}. {product['title']}"
+            if not _send_product(token, chat_id, product):
+                return False
         return True
+
+    if command in ("/agregar", "/producto"):
+        if not argument.strip():
+            return _send(
+                token,
+                chat_id,
+                "Uso: /agregar URL\n"
+                "Opcional: /agregar categoría|URL|precio|título|imagen|moneda",
+            )
+        result, payload, score = _add_url(argument.strip())
+        if result is None:
+            return _send(token, chat_id, f"<b>Error de importación</b>\n{html.escape(str(payload))}")
+        return _send_imported(token, chat_id, result, payload, score, "<b>Producto agregado</b>")
+
+    if command == "/amazon":
+        query = argument.strip()
+        if not query:
+            return _send(token, chat_id, "Uso: /amazon término\nEjemplo: /amazon audifonos bluetooth")
+        try:
+            from amazon_creators import search_and_publish_amazon
+            _send(token, chat_id, f"Buscando <b>{html.escape(query)}</b> en Amazon...")
+            res = search_and_publish_amazon(query, category="tecnologia", limit=6)
+            lines = [
+                f"<b>Búsqueda Amazon: {html.escape(query)}</b>",
+                f"Encontrados: {res['found']} | Importados: {res['imported']} | Publicados en tienda: {res['published']}",
+            ]
+            for item in res["items"][:5]:
+                lines.append(f"• {html.escape(item['title'][:65])} ({item['currency']} {item['price']}) — Score {item['score']:.0f}")
+            if not res["items"] and res["found"] > 0:
+                lines.append("Los productos se guardaron en catálogo pero no tenían descuento activo para autopublicarse.")
+            return _send(token, chat_id, "\n".join(lines))
+        except Exception as exc:
+            return _send(token, chat_id, f"<b>Error en búsqueda Amazon:</b> {html.escape(str(exc)[:240])}")
+
+    if command == "/rellenar":
+        try:
+            from amazon_creators import run_amazon_storefront_refill
+            from promotion_bots import run_storefront_refill
+            _send(token, chat_id, "Buscando ofertas reales en Amazon y AliExpress...")
+            amz = run_amazon_storefront_refill()
+            ali = run_storefront_refill()
+            return _send(
+                token,
+                chat_id,
+                f"<b>Relleno completado</b>\n"
+                f"Amazon: {amz.get('status')} (publicados: {amz.get('published', 0)})\n"
+                f"AliExpress: {ali.get('status')} (publicados: {ali.get('published', 0)})"
+            )
+        except Exception as exc:
+            return _send(token, chat_id, f"<b>Error en relleno:</b> {html.escape(str(exc)[:200])}")
+
+    if command == "/publicar":
+        return _send(
+            token,
+            chat_id,
+            "La publicación se gestiona desde Studio: selecciona el producto y usa "
+            "«Publicar en Central». Telegram no publica directamente.",
+        )
+
+    if command == "/modelar":
+        if not argument.strip():
+            try:
+                if not _send(token, chat_id, "Iniciando modelado del catálogo local..."):
+                    return False
+                scored, missing_price, errors, remaining, enriched, recovery, retry = _model_active_products()
+                return _send(
+                    token, chat_id,
+                    "<b>Modelado del catálogo</b>\n"
+                    f"Productos puntuados: {scored}\n"
+                    f"Sin datos suficientes: {missing_price}\n"
+                    f"Pendientes de recuperación: {recovery}\n"
+                    f"Reintentos pendientes: {retry}\n"
+                    f"Pendientes por límite de lote: {remaining}\n"
+                    f"Datos recuperados desde URLs públicas: {enriched}\n"
+                    f"Errores al puntuar: {errors}\n"
+                    "El sistema usa exclusivamente las URLs públicas y los datos manuales; no consulta APIs de búsqueda ni detalle de marketplaces."
+                )
+            except Exception as exc:
+                print(f"[telegram-bot] batch modeling error: {type(exc).__name__}: {exc}")
+                return _send(token, chat_id, "No pude modelar el catálogo. Revisa la conexión a PostgreSQL y los logs.")
+        result, error = _model_product(argument.strip())
+        if result is None:
+            return _send(token, chat_id, f"<b>Error de modelado</b>\n{html.escape(str(error))}")
+        return _send(token, chat_id, f"<b>Producto modelado</b>\nID: {result}\nOportunidad: {float(error):.1f}/100")
+
+    if command == "/estado":
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT COUNT(*) AS total,
+                           COUNT(*) FILTER (WHERE is_active = TRUE) AS active,
+                           COUNT(*) FILTER (WHERE is_active = FALSE) AS inactive,
+                           COUNT(*) FILTER (WHERE source_metadata->>'catalog_status' = 'stale' OR (catalog_expires_at IS NOT NULL AND catalog_expires_at <= NOW())) AS stale,
+                           COUNT(*) FILTER (WHERE product_url IS NOT NULL AND product_url <> '') AS with_url,
+                           COUNT(*) FILTER (WHERE is_active = TRUE AND current_price IS NULL) AS missing_price,
+                           COUNT(*) FILTER (WHERE is_active = TRUE AND image_url IS NULL) AS missing_image,
+                           COUNT(*) FILTER (WHERE is_active = TRUE AND category_id IS NULL) AS missing_category,
+                           COUNT(*) FILTER (WHERE is_active = TRUE AND source_metadata->>'enrichment_status' IN ('partial','retry','blocked')) AS pending_recovery
+                    FROM products
+                """)
+                counts = cur.fetchone()
+                total = int(counts["total"] or 0)
+                active = int(counts["active"] or 0)
+                inactive = int(counts["inactive"] or 0)
+                stale = int(counts["stale"] or 0)
+                with_url = int(counts["with_url"] or 0)
+                missing_price = int(counts.get("missing_price") or 0)
+                missing_image = int(counts.get("missing_image") or 0)
+                missing_category = int(counts.get("missing_category") or 0)
+                pending_recovery = int(counts.get("pending_recovery") or 0)
+                cur.execute(
+                    """
+                    SELECT COUNT(DISTINCT p.id) AS modeled
+                    FROM products p
+                    JOIN product_scores s ON s.product_id = p.id
+                    WHERE p.is_active = TRUE AND p.current_price IS NOT NULL AND p.currency NOT IN ('UNK', 'N/D')
+                      AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
+                      AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                      AND p.image_url IS NOT NULL AND p.category_id IS NOT NULL
+                      AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                      AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                      AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                    """
+                )
+                modeled = cur.fetchone()["modeled"]
+            message = (
+                f"<b>Estado del catálogo</b>\nProductos registrados: {total}\n"
+                f"Productos activos: {active}\nProductos inactivos: {inactive}\n"
+                f"Productos por revalidar: {stale}\nProductos con URL: {with_url}\n"
+                f"Pendientes de recuperación: {pending_recovery}\n"
+                f"Sin precio: {missing_price} | Sin imagen: {missing_image} | Sin categoría: {missing_category}\n"
+                f"Productos modelados y verificados: {modeled}"
+            )
+            if not total:
+                message += "\nAgrega el primer producto con /agregar URL."
+            return _send(token, chat_id, message)
+        finally:
+            conn.close()
+
+    return _send(token, chat_id, "Comando no reconocido. Usa /help.")
+
+
+def _clear_webhook(token):
+    try:
+        response = requests.post(
+            f"{API_BASE}/bot{token}/deleteWebhook",
+            json={"drop_pending_updates": False},
+            timeout=10,
+        )
+        payload = response.json()
+        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
+            print(f"[telegram-bot] no se pudo limpiar webhook: HTTP {response.status_code}")
+            return False
+        return True
+    except (requests.RequestException, ValueError) as exc:
+        print(f"[telegram-bot] error limpiando webhook: {type(exc).__name__}")
+        return False
+
+
+def _acquire_polling_lock():
+    conn = get_connection()
+    try:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_lock(%s) AS locked", (834271,))
+            locked = bool(cur.fetchone()["locked"])
+        if not locked:
+            with conn.cursor() as diagnostic_cursor:
+                diagnostic_cursor.execute("""
+                    SELECT a.pid, COALESCE(a.application_name, '') AS application_name,
+                           COALESCE(a.state, '') AS state, a.backend_start
+                    FROM pg_locks l
+                    JOIN pg_stat_activity a ON a.pid = l.pid
+                    WHERE l.locktype = 'advisory' AND l.granted
+                      AND l.classid = 0 AND l.objid = 834271 AND l.objsubid = 1
+                    LIMIT 3
+                """)
+                owners = diagnostic_cursor.fetchall()
+            if owners:
+                details = "; ".join(
+                    f"pid={row['pid']} app={row['application_name']} "
+                    f"state={row['state']} since={row['backend_start']}"
+                    for row in owners
+                )
+                print(f"[telegram-bot] propietario del bloqueo de polling: {details[:360]}")
+            else:
+                print("[telegram-bot] bloqueo de polling ocupado; propietario no visible")
+            conn.close()
+            return None
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def run_bot():
+    polling_enabled = os.getenv("ENABLE_TELEGRAM_POLLING", "false").strip().lower() in ("true", "1", "yes")
+    if not polling_enabled:
+        print("[telegram-bot] long polling deshabilitado; usa el webhook de la API.")
+        return
+    token = _token()
+    if not token:
+        print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_BOT_TOKEN.")
+        return
+    if not (_env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")):
+        print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_CHAT_ID.")
+        return
+
+    while True:
+        try:
+            init_database()
+            break
+        except Exception as exc:
+            print(f"[telegram-bot] base de datos no disponible; nuevo intento en 30 s: {type(exc).__name__}")
+            time.sleep(30)
+
+    lock_conn = None
+    while lock_conn is None:
+        try:
+            lock_conn = _acquire_polling_lock()
+        except Exception as exc:
+            # El detalle de la excepción SQL permite diagnosticar el bloqueo sin imprimir credenciales.
+            detail = " ".join(str(exc).split())[:240]
+            print(f"[telegram-bot] No se pudo obtener el bloqueo de polling ({type(exc).__name__}: {detail}); se reintentará.")
+        if lock_conn is None:
+            print("[telegram-bot] Bloqueo de polling ocupado; se reintentará sin detener el servicio.")
+            time.sleep(max(POLL_INTERVAL, 10))
+
+    try:
+        _clear_webhook(token)
+        offset = None
+        print("[telegram-bot] Bot interactivo iniciado.")
+
+        while True:
+            try:
+                params = {"timeout": 25}
+                if offset is not None:
+                    params["offset"] = offset
+                response = requests.get(
+                    f"{API_BASE}/bot{token}/getUpdates",
+                    params=params,
+                    timeout=35,
+                )
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict) or payload.get("ok") is not True:
+                    raise RuntimeError("Respuesta inválida de Telegram")
+                for update in payload.get("result", []):
+                    if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
+                        print("[telegram-bot] update inválido recibido; se ignora.")
+                        continue
+                    offset = update["update_id"] + 1
+                    chat_id = None
+                    try:
+                        message = update.get("message") or {}
+                        chat = message.get("chat") or {}
+                        text = message.get("text") or ""
+                        chat_id = chat.get("id")
+                        if chat_id is not None and _allowed_chat(chat_id) and text:
+                            _handle(token, chat_id, text)
+                    except Exception as exc:
+                        print(f"[telegram-bot] error procesando mensaje: {type(exc).__name__}")
+                        if chat_id is not None:
+                            _send(token, chat_id, "No pude procesar el mensaje. Usa /help para ver los comandos.")
+            except requests.HTTPError as exc:
+                response = getattr(exc, "response", None)
+                status = response.status_code if response is not None else "?"
+                if status == 409:
+                    print("[telegram-bot] polling bloqueado por otro consumidor externo.")
+                    time.sleep(max(POLL_INTERVAL, 20))
+                else:
+                    print(f"[telegram-bot] polling HTTP error: {status}")
+                    time.sleep(max(POLL_INTERVAL, 5))
+            except (requests.RequestException, ValueError, RuntimeError) as exc:
+                print(f"[telegram-bot] polling error: {type(exc).__name__}")
+                time.sleep(max(POLL_INTERVAL, 5))
+    finally:
+        lock_conn.close()
+        
+
