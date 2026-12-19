@@ -415,7 +415,10 @@ def run_amazon_storefront_refill():
 
 def search_and_publish_amazon(query, category="tecnologia", limit=5):
     """Busca por término libre en Amazon Creators API, puntúa y publica en la tienda."""
-    _configuration()
+    try:
+        _configuration()
+    except RuntimeError as exc:
+        return {"status": "disabled", "reason": str(exc), "found": 0, "imported": 0, "published": 0, "items": []}
     ensure_storefront_section_storage()
     candidates = search_products(query, category, limit=max(1, min(10, int(limit))), page=1) or []
     conn = get_connection()

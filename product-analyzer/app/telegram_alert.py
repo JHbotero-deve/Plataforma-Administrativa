@@ -847,8 +847,11 @@ def _handle(token, chat_id, text):
             if _pkg_root not in sys.path:
                 sys.path.insert(0, _pkg_root)
             try:
-                from discount_harvester import harvest_discounted_products
-                res = harvest_discounted_products(
+                try:
+                    from discount_harvester import harvest_discounted_products
+                except ImportError:
+                    harvest_discounted_products = None
+                    res = harvest_discounted_products(
                     min_per_store=min_per_section,
                     max_seconds=35,
                     batch_commit_size=10,
@@ -899,7 +902,7 @@ def _handle(token, chat_id, text):
         products = _top_products(limit=limit)
         if not products:
             return _send(token, chat_id, "No hay oportunidades con score 60+ disponibles en este momento.")
-        if not _send(token, chat_id, f"<b>Top oportunidades (score 60+, mostrando {len(products)})</b>"):
+        if not _send(token, chat_id, f"<b>Catálogo Neon — Top oportunidades (score 60+, mostrando {len(products)})</b>"):
             return False
         for i, product in enumerate(products, 1):
             product["title"] = f"{i}. {product['title']}"
@@ -919,7 +922,7 @@ def _handle(token, chat_id, text):
             message = "No hay coincidencias en el catálogo local."
             message += "\nImporta directamente con /agregar URL o /producto URL."
             return _send(token, chat_id, message)
-        heading = f"<b>Resultados del catálogo ({len(local_products)})</b>"
+        heading = f"<b>Catálogo Neon — Resultados ({len(local_products)})</b>"
         if not _send(token, chat_id, heading):
             return False
         for index, product in enumerate(local_products, 1):

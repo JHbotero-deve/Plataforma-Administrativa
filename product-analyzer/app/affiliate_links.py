@@ -231,3 +231,12 @@ def build_affiliate_url(source_url: str, platform: str | None = None) -> str:
 
     _AFFILIATE_URL_CACHE[clean_url] = result
     return result
+
+def safe_generate_affiliate_link(*args, **kwargs):
+    try:
+        fn = globals().get("generate_affiliate_link") or globals().get("build_affiliate_link")
+        if not callable(fn):
+            return {"status": "disabled", "reason": "AliExpress affiliate helper no disponible", "url": None}
+        return {"status": "ok", "url": fn(*args, **kwargs)}
+    except RuntimeError as exc:
+        return {"status": "disabled", "reason": str(exc), "url": None}
