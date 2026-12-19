@@ -1572,6 +1572,7 @@
         <a href="#oportunidades">Oportunidades</a>
         <a href="#importar">Importar URL</a>
         <a href="#publicaciones">Publicaciones</a>
+        <a href="#affiliateAdmin">Afiliación</a>
         <a href="#telegram">Telegram</a>
         <a href="#estado">Estado del sistema</a>
       </div>
@@ -1692,7 +1693,7 @@
         <p class="import-help">Pega una URL pública de Amazon o AliExpress. Central intenta extraer nombre, descripción, fotos y
           precios. Si la tienda bloquea la lectura, completa los datos manualmente para que el producto pueda entrar al catálogo.</p>
         <p class="import-help">Solo se publican ofertas con al menos 40% de descuento real y un precio anterior verificable. No se calculan márgenes de venta porque Central no vende productos.</p>
-        <div class="import-fallback"><a class="btn small" href="https://central-7ykr.vercel.app/tarjetas">Ver catálogo</a></div>
+        <div class="import-fallback"><a class="btn small" href="/tienda">Ver tienda</a></div>
         <div class="import-result" id="importResult" role="status" aria-live="polite"></div>
       </div>
     </section>
@@ -1720,12 +1721,20 @@
         <div class="section-settings-head"><div><strong>Catálogo completo</strong><p>Todos los productos importados, publicados o pendientes. Solo se publican ofertas verificadas desde el 40%.</p></div><button class="btn small" id="reloadAdminCatalog" type="button">Actualizar catálogo</button></div>
         <div id="adminCatalogSummary" class="pub-empty">Cargando productos del catálogo…</div><div id="adminCatalogList" class="pub-grid"></div>
         <div id="publicationMessage" class="pub-empty">Comprobando sesión administrativa…</div>
-        <div class="publication-table-header" aria-hidden="true"><span>Orden</span><span>Producto y
-            canal</span><span>Precio / margen</span><span>Acciones</span></div>
+        <div class="publication-table-header" aria-hidden="true"><span>Orden</span><span>Producto y canal</span><span>Precio / descuento</span><span>Acciones</span></div>
         <div id="publicationList" class="pub-grid"></div>
       </div>
     </section>
 
+    <section id="affiliateAdmin">
+      <div class="wrap">
+        <div class="section-head">
+          <div><div class="eyebrow">Administración · afiliación</div><h2>Resultados de afiliación</h2><p>Consulta clics y registra comisiones únicamente cuando Amazon o AliExpress confirme una conversión.</p></div>
+        </div>
+        <div class="pub-actions" style="margin-bottom:14px"><button class="btn small" id="reloadAffiliate" type="button">Actualizar resultados</button></div>
+        <div id="affiliateList" class="pub-grid">Cargando resultados de afiliación…</div>
+      </div>
+    </section>
     <section id="telegram">
       <div class="wrap">
         <div class="section-head">
