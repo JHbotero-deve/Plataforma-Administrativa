@@ -699,8 +699,11 @@ def public_sitemap():
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT pc.product_id,pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER}
-                AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])")
+            cur.execute(
+                f"SELECT pc.product_id,pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id "
+                f"WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER} "
+                "AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])"
+            )
             rows = cur.fetchall()
     finally:
         conn.close()
