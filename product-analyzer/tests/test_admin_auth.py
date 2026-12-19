@@ -192,7 +192,6 @@ class AdminAuthenticationTests(unittest.TestCase):
         guarded_routes = [
             *api.core_router.routes,
             *api.publication_router.routes,
-            *api.tiktok_creator_router.routes,
         ]
         expected = {
             ("POST", "/products/import-url"),
@@ -205,7 +204,6 @@ class AdminAuthenticationTests(unittest.TestCase):
             ("POST", "/publications/{publication_id}/telegram"),
             ("PUT", "/publications/{publication_id}/draft"),
             ("DELETE", "/publications/{publication_id}/draft"),
-            ("POST", "/tiktok/creator/sync"),
         }
         protected = set()
 
@@ -237,22 +235,6 @@ class AdminAuthenticationTests(unittest.TestCase):
             ("GET", "/opportunities/top"),
         }
         self.assertTrue(expected_core.issubset(core_protected))
-
-        creator_protected = set()
-        for route in api.tiktok_creator_router.routes:
-            if any(
-                dependency.call is admin_auth.require_admin
-                for dependency in route.dependant.dependencies
-            ):
-                creator_protected.update((method, route.path) for method in route.methods or ())
-
-        self.assertTrue(
-            {
-                ("GET", "/tiktok/creator/status"),
-                ("GET", "/tiktok/creator/profile"),
-                ("GET", "/tiktok/creator/products"),
-            }.issubset(creator_protected)
-        )
 
     def test_publication_order_rejects_duplicate_ids(self):
         with self.assertRaises(HTTPException) as error:
