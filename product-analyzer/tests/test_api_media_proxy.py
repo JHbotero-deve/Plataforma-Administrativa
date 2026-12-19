@@ -37,7 +37,7 @@ class ImageLoadingSecurityTests(unittest.TestCase):
         self.assertIn("const imgs=images(p)", STORE_SOURCE)
         self.assertIn("data-image", STORE_SOURCE)
         self.assertIn("mainImage", STORE_SOURCE)
-        self.assertIn('images(p)[Number(thumb.dataset.image)]', STORE_SOURCE)
+        self.assertIn('images(activeProduct)[Number(thumb.dataset.image)]', STORE_SOURCE)
 
     def test_publication_api_returns_the_complete_product_gallery(self):
         self.assertIn("p.image_gallery", PUBLICATION_SOURCE)
