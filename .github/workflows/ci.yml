@@ -125,11 +125,6 @@ jobs:
           backend = services.get("backend", {})
           assert backend.get("root") == "product-analyzer/app/", "FastAPI service root is incorrect"
           assert backend.get("framework") == "fastapi" and backend.get("entrypoint") == "api:app", "FastAPI service entrypoint is incorrect"
-          daemon = cfg.get("daemons", {}).get("central-worker", {})
-          assert daemon.get("root") == "product-analyzer/app/", "Worker daemon root is incorrect"
-          assert daemon.get("entrypoint") == "Dockerfile", "Worker daemon must use the backend image"
-          assert daemon.get("command") == ["python", "-u", "vercel_worker.py"], "Worker daemon command is incorrect"
-          assert daemon.get("instances", {}).get("iad1") == 1, "Exactly one worker instance must be configured"
           rewrites = cfg.get("rewrites", [])
           assert any(r.get("source") == "/api/(.*)" and r.get("destination", {}).get("service") == "backend" for r in rewrites), "API requests must route to FastAPI"
           assert any(r.get("source") == "/(.*)" and r.get("destination", {}).get("service") == "frontend" for r in rewrites), "Frontend catch-all route is missing"

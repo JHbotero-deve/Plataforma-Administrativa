@@ -142,19 +142,5 @@
       "destination": "/producto.html",
       "permanent": false
     }
-  ],
-  "daemons": {
-    "central-worker": {
-      "root": "product-analyzer/app/",
-      "entrypoint": "Dockerfile",
-      "command": [
-        "python",
-        "-u",
-        "vercel_worker.py"
-      ],
-      "instances": {
-        "iad1": 1
-      }
-    }
-  }
+  ]
 }
