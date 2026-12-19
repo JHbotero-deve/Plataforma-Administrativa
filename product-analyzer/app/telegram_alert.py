@@ -1,4 +1,5 @@
-﻿from pathlib import Path as _Path
+import inspect
+from pathlib import Path as _Path
 import sys as _sys
 
 _APP_DIR = _Path(__file__).resolve().parent
@@ -619,6 +620,64 @@ def _model_active_products():
     finally:
         conn.close()
 
+
+
+
+SECTION_QUERIES = {
+    "tecnologia": ["audifonos bluetooth", "smartwatch", "cargador rapido usb c"],
+    "hogar": ["freidora de aire", "lampara led escritorio", "organizador cocina"],
+    "ropa": ["camiseta basica hombre", "sudadera capucha", "chaqueta ligera"],
+    "calzado": ["tenis correr", "zapatillas deportivas", "sandalias casuales"],
+    "accesorios": ["billetera hombre", "reloj pulsera", "mochila laptop"],
+    "moda": ["gafas sol polarizadas", "cinturon cuero", "gorra beisbol"],
+    "deportes": ["esterilla yoga", "bandas resistencia", "botella deportiva"],
+    "belleza": ["serum facial acido hialuronico", "protector solar", "cepillo facial"],
+    "bienestar": ["masajeador cervical", "difusor aceites esenciales", "almohada ergonomica"],
+    "juguetes": ["bloques construccion", "juego mesa familiar", "robot educativo"],
+    "oficina": ["mouse ergonomico inalambrico", "soporte laptop", "teclado mecanico"],
+}
+
+
+def _auto_search_and_publish_sections(target_category: str | None = None, per_query_limit: int = 4) -> dict:
+    from amazon_creators import search_and_publish_amazon
+    try:
+        from marketplace_search import search_and_publish as _mp_search_and_publish
+    except Exception:
+        _mp_search_and_publish = None
+
+    sections = [target_category] if target_category else sorted(SECTION_QUERIES.keys())
+    summary = {"sections": 0, "found": 0, "imported": 0, "published": 0, "errors": []}
+
+    for cat in sections:
+        if cat not in SECTION_QUERIES:
+            continue
+        summary["sections"] += 1
+        for query in SECTION_QUERIES[cat]:
+            try:
+                res = search_and_publish_amazon(query, category=cat, limit=per_query_limit) or {}
+                summary["found"] += int(res.get("found", 0))
+                summary["imported"] += int(res.get("imported", 0))
+                summary["published"] += int(res.get("published", 0))
+            except Exception as exc:
+                summary["errors"].append(f"{cat}/{query}: {str(exc)[:90]}")
+
+            if _mp_search_and_publish is not None:
+                try:
+                    sig = inspect.signature(_mp_search_and_publish)
+                    kwargs = {}
+                    if "category" in sig.parameters:
+                        kwargs["category"] = cat
+                    if "limit" in sig.parameters:
+                        kwargs["limit"] = per_query_limit
+                    mp_res = _mp_search_and_publish(query, **kwargs) if kwargs else _mp_search_and_publish(query)
+                    if isinstance(mp_res, dict):
+                        summary["found"] += int(mp_res.get("found", 0) or 0)
+                        summary["imported"] += int(mp_res.get("imported", 0) or 0)
+                        summary["published"] += int(mp_res.get("published", 0) or 0)
+                except Exception as exc:
+                    summary["errors"].append(f"mp/{cat}/{query}: {str(exc)[:90]}")
+
+    return summary
 
 
 def _multi_inject_sections(target_category: str | None = None) -> dict:
