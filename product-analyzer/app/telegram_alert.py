@@ -620,6 +620,68 @@ def _model_active_products():
         conn.close()
 
 
+
+def _multi_inject_sections(target_category: str | None = None) -> dict:
+    seed_path = Path(__file__).resolve().parent.parent / "seed_sections.json"
+    if not seed_path.exists():
+        raise FileNotFoundError("No existe seed_sections.json en product-analyzer/")
+    raw = json.loads(seed_path.read_text(encoding="utf-8"))
+    base_url = (os.getenv("CENTRAL_API_BASE_URL") or "https://central-7ykr.vercel.app").rstrip("/")
+    api_key = (os.getenv("CENTRAL_INGEST_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("Falta CENTRAL_INGEST_API_KEY.")
+
+    items = []
+    for cat, entries in raw.items():
+        cat_norm = str(cat).strip().lower()
+        if cat_norm not in ALLOWED_CATEGORIES:
+            continue
+        if target_category and cat_norm != target_category:
+            continue
+        for entry in (entries or []):
+            url = (entry.get("url") or "").strip()
+            if not url:
+                continue
+            item = {"url": url, "category": cat_norm}
+            for k in ("title", "price", "previous_price", "currency", "image_url", "description"):
+                if entry.get(k) is not None:
+                    item[k] = entry[k]
+            items.append(item)
+
+    imported = failed = notified = 0
+    per_cat = {}
+    for i in range(0, len(items), 5):
+        chunk = items[i:i + 5]
+        resp = requests.post(
+            f"{base_url}/api/v1/products/import-cli/batch",
+            json={"products": chunk},
+            headers={"Content-Type": "application/json", "X-Central-Ingest-Key": api_key},
+            timeout=90,
+        )
+        if not resp.ok:
+            failed += len(chunk)
+            continue
+        data = resp.json()
+        imported += int(data.get("imported", 0))
+        failed += int(data.get("failed", 0))
+        notified += int(data.get("telegram_notified", 0))
+        for idx, it in enumerate(data.get("items") or []):
+            cat_name = chunk[idx]["category"] if idx < len(chunk) else "general"
+            bucket = per_cat.setdefault(cat_name, {"ok": 0, "fail": 0})
+            if it.get("ok"):
+                bucket["ok"] += 1
+            else:
+                bucket["fail"] += 1
+
+    return {
+        "total": len(items),
+        "imported": imported,
+        "failed": failed,
+        "telegram_notified": notified,
+        "per_category": per_cat,
+    }
+
+
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
     if match:

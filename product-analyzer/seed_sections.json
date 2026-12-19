@@ -1,0 +1,107 @@
+{
+  "tecnologia": [
+    {
+      "url": "https://www.amazon.com/dp/B09XS7JWHH",
+      "title": "Sony WH-1000XM5 Wireless Headphones",
+      "price": 229.0,
+      "previous_price": 399.0,
+      "currency": "USD"
+    },
+    {
+      "url": "https://www.amazon.com/dp/b09xs7jwhh"
+    },
+    {
+      "url": "https://www.amazon.com/dp/b08n5wrwnw"
+    }
+  ],
+  "ropa": [
+    {
+      "url": "https://www.amazon.com/dp/B077Z5464X",
+      "title": "Hanes Men's EcoSmart Fleece Hoodie",
+      "price": 11.99,
+      "previous_price": 24.0,
+      "currency": "USD"
+    }
+  ],
+  "calzado": [
+    {
+      "url": "https://www.amazon.com/dp/B08N5WRWNW",
+      "title": "Athletic Running Sneakers",
+      "price": 49.99,
+      "previous_price": 89.99,
+      "currency": "USD"
+    }
+  ],
+  "accesorios": [
+    {
+      "url": "https://www.aliexpress.com/item/1005006000000001.html",
+      "title": "Minimalist Leather Wallet",
+      "price": 8.99,
+      "previous_price": 19.99,
+      "currency": "USD"
+    }
+  ],
+  "hogar": [
+    {
+      "url": "https://www.amazon.com/dp/B09G9FPHY6",
+      "title": "Air Fryer Digital Compact",
+      "price": 54.99,
+      "previous_price": 99.99,
+      "currency": "USD"
+    }
+  ],
+  "moda": [
+    {
+      "url": "https://www.aliexpress.com/item/1005006000000002.html",
+      "title": "Polarized UV400 Sunglasses",
+      "price": 6.5,
+      "previous_price": 14.99,
+      "currency": "USD"
+    }
+  ],
+  "deportes": [
+    {
+      "url": "https://www.amazon.com/dp/B07D586V9Z",
+      "title": "Non-Slip Yoga Mat",
+      "price": 16.99,
+      "previous_price": 34.99,
+      "currency": "USD"
+    }
+  ],
+  "belleza": [
+    {
+      "url": "https://www.amazon.com/dp/B01M8L5Z3Y",
+      "title": "Hydrating Facial Serum",
+      "price": 12.99,
+      "previous_price": 25.99,
+      "currency": "USD"
+    }
+  ],
+  "bienestar": [
+    {
+      "url": "https://www.amazon.com/dp/B08KG1T6F6",
+      "title": "Deep Tissue Percussion Massager",
+      "price": 39.99,
+      "previous_price": 79.99,
+      "currency": "USD"
+    }
+  ],
+  "juguetes": [
+    {
+      "url": "https://www.amazon.com/dp/B09B8V1LZ3",
+      "title": "STEM Building Blocks Set",
+      "price": 17.99,
+      "previous_price": 34.99,
+      "currency": "USD"
+    }
+  ],
+  "oficina": [
+    {
+      "url": "https://www.amazon.com/dp/B083V9K6Y2",
+      "title": "Ergonomic Wireless Mouse",
+      "price": 14.99,
+      "previous_price": 29.99,
+      "currency": "USD"
+    }
+  ]
+}
