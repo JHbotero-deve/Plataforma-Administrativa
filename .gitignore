@@ -43,3 +43,5 @@ out/
 .vscode/
 scripts/*checkpoint*.json
 scripts/runner_60m_state.json
+cola_enriquecida.jsonl
+lote_secciones.txt
