@@ -851,10 +851,13 @@ def _handle(token, chat_id, text):
                     from discount_harvester import harvest_discounted_products
                 except ImportError:
                     harvest_discounted_products = None
+                if harvest_discounted_products is None:
+                    res = {"status": "disabled", "reason": "discount_harvester no disponible"}
+                else:
                     res = harvest_discounted_products(
-                    min_per_store=min_per_section,
-                    max_seconds=35,
-                    batch_commit_size=10,
+                        min_per_store=min_per_section,
+                        max_seconds=35,
+                        batch_commit_size=10,
                     publish=True,
                     sort_by="profit_cop",
                 )
