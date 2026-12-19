@@ -1,4 +1,4 @@
-from app.competitive_analyzer import ProductCandidate, evaluate_competitive_product
+from competitive_analyzer import ProductCandidate, evaluate_competitive_product
 
 
 def assess_harvester_product(store: str, prod: dict, default_rate: float = 0.075) -> dict:

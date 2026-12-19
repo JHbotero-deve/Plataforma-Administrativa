@@ -1,4 +1,4 @@
-﻿"""Descubrimiento e inyección interna priorizada por ingreso de afiliación (>= 40% OFF real en COP)."""
+"""Descubrimiento e inyección interna priorizada por ingreso de afiliación (>= 40% OFF real en COP)."""
 
 import html as html_lib
 import re
@@ -10,7 +10,7 @@ from affiliate_links import build_affiliate_url
 from analysis import score_product
 from db import get_connection, upsert_product
 try:
-    from app.competitive_hook import assess_harvester_product
+    from competitive_hook import assess_harvester_product
 except ModuleNotFoundError:
     import sys
     from pathlib import Path
