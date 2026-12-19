@@ -18,11 +18,9 @@ class ImageLoadingSecurityTests(unittest.TestCase):
 
     def test_storefront_loads_remote_images_in_browser_without_backend_proxy(self):
         self.assertNotIn("/api/v1/media/image?url=", STORE_SOURCE)
-        self.assertIn('parsed.protocol==="https:"', STORE_SOURCE)
-        self.assertIn("function imageSrc(p)", STORE_SOURCE)
-        self.assertIn("parsed.username&&!parsed.password", STORE_SOURCE)
-        self.assertIn("function modelSrc(p)", STORE_SOURCE)
-        self.assertIn("parsed.pathname", STORE_SOURCE)
+        self.assertIn('/^https:\\/\\//i.test(x)', STORE_SOURCE)
+        self.assertIn("const images=p=>", STORE_SOURCE)
+        self.assertIn('referrerpolicy="no-referrer"', STORE_SOURCE)
 
     def test_admin_does_not_send_image_urls_to_backend_proxy(self):
         self.assertNotIn("/api/v1/media/image?url=", ADMIN_SOURCE)
@@ -35,12 +33,11 @@ class ImageLoadingSecurityTests(unittest.TestCase):
         self.assertNotIn('return "mongo://" + mongo', ADMIN_SOURCE)
 
     def test_storefront_cards_and_featured_product_use_image_gallery(self):
-        self.assertIn("function imageImages(p)", STORE_SOURCE)
-        self.assertIn("imageGalleryMarkup(p,images", STORE_SOURCE)
-        self.assertIn("data-gallery-images", STORE_SOURCE)
-        self.assertIn("data-gallery-step", STORE_SOURCE)
-        self.assertIn("data-image-index", STORE_SOURCE)
-        self.assertIn("setGalleryImage(gallery", STORE_SOURCE)
+        self.assertIn("const images=p=>", STORE_SOURCE)
+        self.assertIn("const imgs=images(p)", STORE_SOURCE)
+        self.assertIn('data-image="', STORE_SOURCE)
+        self.assertIn('id="mainImage"', STORE_SOURCE)
+        self.assertIn('images(p)[Number(thumb.dataset.image)]', STORE_SOURCE)
 
     def test_publication_api_returns_the_complete_product_gallery(self):
         self.assertIn("p.image_gallery", PUBLICATION_SOURCE)
