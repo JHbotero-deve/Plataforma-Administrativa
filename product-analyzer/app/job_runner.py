@@ -3,9 +3,8 @@ import psycopg2
 
 from init_db import _postgres_dsn, init_database
 from main import run_pipeline
-from store_notifications import process_pending_notifications
 
-LOCK_KEYS = {"pipeline": 2026121701, "notifications": 2026121702}
+LOCK_KEYS = {"pipeline": 2026121701}
 
 
 def run_job(name: str) -> bool:
@@ -22,14 +21,7 @@ def run_job(name: str) -> bool:
         if not acquired:
             print(f"[job:{name}] ya existe una ejecución activa; se omite esta instancia.")
             return False
-        if name == "pipeline":
-            run_pipeline()
-        else:
-            result = process_pending_notifications(limit=100)
-            print(
-                "[job:notifications] "
-                f"sent={result.get('delivered', 0)} failed={result.get('failed', 0)}"
-            )
+        run_pipeline()
         return True
     finally:
         if acquired:
@@ -43,7 +35,7 @@ def run_job(name: str) -> bool:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Central scheduled jobs")
+    parser = argparse.ArgumentParser(description="Central scheduled catalog pipeline")
     parser.add_argument("job", choices=tuple(LOCK_KEYS))
     args = parser.parse_args()
     run_job(args.job)

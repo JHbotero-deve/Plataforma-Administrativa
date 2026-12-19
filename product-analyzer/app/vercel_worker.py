@@ -48,21 +48,19 @@ def run_worker():
     _stopping = False
     schedule.clear()
     _wait_for_database()
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="central") as executor:
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="central") as executor:
         active = {}
         schedule.every(15).minutes.do(_dispatch, executor, active, "pipeline")
-        schedule.every(1).minutes.do(_dispatch, executor, active, "notifications")
-        _dispatch(executor, active, "notifications")
         try:
             seeded = seed_catalog()
             print(
                 f"[worker] catálogo inicial: Amazon {seeded.get('amazon', 0)} | "
-                f"AliExpress {seeded.get('aliexpress', 0)} | propios {seeded.get('personal', 0)}"
+                f"AliExpress {seeded.get('aliexpress', 0)}"
             )
         except Exception as exc:
             print(f"[worker] precarga omitida; el pipeline continuará: {type(exc).__name__}: {str(exc)[:180]}")
         _dispatch(executor, active, "pipeline")
-        print("[worker] pipeline cada 15 minutos; notificaciones cada minuto; ejecución independiente.")
+        print("[worker] pipeline de catálogo cada 15 minutos; ejecución independiente.")
         while not _stopping:
             schedule.run_pending()
             time.sleep(1)
