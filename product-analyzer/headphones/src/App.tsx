@@ -101,14 +101,14 @@ const marketplaceDomains = [
 ];
 
 function isSafeImageSource(value: string) {
-  if (/^data:image\\/(?:png|jpeg|webp);base64,/i.test(value)) return true;
+  if (/^data:image\/(?:png|jpeg|webp);base64,/i.test(value)) return true;
   try {
     const url = new URL(value);
     const isMarketplace = marketplaceDomains.some(domain =>
       url.hostname === domain || url.hostname.endsWith("." + domain)
     );
     return ["https:", "http:"].includes(url.protocol) &&
-      (!isMarketplace || /\\.(?:avif|gif|jpe?g|png|webp)$/i.test(url.pathname));
+      (!isMarketplace || /\.(?:avif|gif|jpe?g|png|webp)$/i.test(url.pathname));
   } catch {
     return false;
   }
