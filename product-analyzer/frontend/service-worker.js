@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "central-admin-shell-v8";
+const CACHE_NAME = "central-admin-shell-v9";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -18,7 +18,7 @@ self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async cache => {
       await Promise.allSettled(
-        APP_SHELL.map(url => cache.add(url).catch(() => {}))
+        APP_SHELL.map(url => cache.add(new Request(url, { cache: "reload" })).catch(() => {}))
       );
       return self.skipWaiting();
     })
@@ -44,27 +44,29 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  if (
+  const isNavigation =
     request.mode === "navigate" ||
-    (request.headers.get("accept") && request.headers.get("accept").includes("text/html"))
-  ) {
+    (request.headers.get("accept") || "").includes("text/html");
+
+  if (isNavigation) {
     event.respondWith(
-      fetch(request, { cache: "no-store" })
+      fetch(request)
         .then(async response => {
-          if (response.ok) {
+          if (response.ok && response.type === "basic") {
             const cache = await caches.open(CACHE_NAME);
             await cache.put(request, response.clone()).catch(() => {});
           }
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
+          const cached = await caches.match(request, { ignoreSearch: true });
           if (cached) return cached;
-          const adminCached = await caches.match("/admin");
-          if (adminCached) return adminCached;
-          const indexCached = await caches.match("/index.html");
-          if (indexCached) return indexCached;
-          return caches.match("/offline.html");
+          if (url.pathname.startsWith("/admin")) {
+            const adminCached = await caches.match("/admin");
+            if (adminCached) return adminCached;
+          }
+          const offlineCached = await caches.match("/offline.html");
+          return offlineCached || Response.error();
         })
     );
     return;
@@ -73,12 +75,15 @@ self.addEventListener("fetch", event => {
   event.respondWith(
     fetch(request)
       .then(async response => {
-        if (response.ok) {
+        if (response.ok && response.type === "basic") {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(request, response.clone()).catch(() => {});
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(async () => {
+        const cached = await caches.match(request, { ignoreSearch: true });
+        return cached || Response.error();
+      })
   );
 });
