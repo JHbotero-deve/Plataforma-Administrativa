@@ -134,7 +134,7 @@ def _cookie_secure() -> bool:
 
 
 def _cookie_samesite() -> str:
-    value = os.getenv("CENTRAL_ADMIN_COOKIE_SAMESITE", "lax").strip().lower()
+    value = os.getenv("CENTRAL_ADMIN_COOKIE_SAMESITE", "strict").strip().lower()
     return value if value in {"lax", "strict", "none"} else "lax"
 
 
@@ -148,7 +148,7 @@ def require_admin(request: Request) -> str:
         )
     if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin", "")
-        if origin and not _admin_origin_allowed(origin):
+        if not origin or not _admin_origin_allowed(origin):
             raise HTTPException(status_code=403, detail="Origen de solicitud no permitido.")
     return configured_email
 
