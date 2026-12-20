@@ -50,6 +50,7 @@ html[data-theme="light"] .price,html[data-theme="light"] .detail-price,html[data
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle"><div class="dialog"><header class="dialog-head"><h2>Información del producto</h2><button class="close" id="close" type="button">Cerrar ✕</button></header><div id="detailContent"></div></div></div>
 <script>
 (()=>{"use strict";
+const $=id=>document.getElementById(id);
 const API="/api/v1";
 const themeButton=$("theme-toggle");
 function setTheme(light){
@@ -64,7 +65,6 @@ try{storedTheme=localStorage.getItem("central-theme")}catch{}
 setTheme(storedTheme==="light"||(storedTheme===null&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches));
 themeButton.addEventListener("click",()=>setTheme(document.documentElement.dataset.theme!=="light"));
 
-const $=id=>document.getElementById(id);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const BAD_IMG=/(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)/i;
 const validImg=u=>typeof u==="string"&&/^https:\/\//i.test(u)&&!BAD_IMG.test(u);
