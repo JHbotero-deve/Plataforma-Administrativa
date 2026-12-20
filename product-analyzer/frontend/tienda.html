@@ -55,7 +55,7 @@ const API="/api/v1";
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const BAD_IMG=/(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)/i;
-const validImg=u=>typeof u==="string"&&/^https:\/\//i.test(u)&&!BAD_IMG.test(u);
+const validImg=x=>typeof x==="string"&&/^https:\/\//i.test(x)&&!BAD_IMG.test(x);
 const images=p=>[p.image_url,...(Array.isArray(p.image_gallery)?p.image_gallery:[])].filter((x,i,a)=>validImg(x)&&a.indexOf(x)===i);
 const discount=p=>{const c=Number(p.current_price??p.sale_price),o=Number(p.original_price??p.previous_price);return Number.isFinite(c)&&Number.isFinite(o)&&c>0&&o>c?(o-c)/o*100:0};
 const sourceName=p=>String(p.platform||"").toLowerCase()==="aliexpress"?"AliExpress":"Amazon";
