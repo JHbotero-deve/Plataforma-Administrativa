@@ -460,7 +460,8 @@ def _handle(token, chat_id, text):
         result, payload, score = _add_url(argument)
         if result is None:
             return _send(token, chat_id, "<b>Error</b>\n" + html.escape(str(payload)))
-        return _send_imported(token, chat_id, result, payload, score, "<b>URL registrada</b>")
+        header = "<b>URL registrada</b>" if isinstance(payload, dict) and payload.get("queued") else "<b>Producto agregado</b>"
+        return _send_imported(token, chat_id, result, payload, score, header)
 
     if command == "/rellenar":
         qpath = _queue_path()

@@ -47,10 +47,9 @@ def _wait_for_database():
             return
         except Exception as exc:
             _log(f"[worker] Neon no disponible; reintento en 30 s: {type(exc).__name__}")
-            for _ in range(30):
-                if _stopping:
-                    return
-                time.sleep(1)
+            if _stopping:
+                return
+            time.sleep(30)
 
 
 def run_worker():
@@ -83,7 +82,9 @@ def run_worker():
             time.sleep(1)
     finally:
         schedule.clear()
-        executor.shutdown(wait=False, cancel_futures=True)
+        shutdown = getattr(executor, "shutdown", None)
+        if callable(shutdown):
+            shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":
