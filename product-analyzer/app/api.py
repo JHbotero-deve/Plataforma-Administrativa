@@ -594,6 +594,12 @@ def list_products(
                        p.source_metadata->>'seller_url' AS seller_url,
                        COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) AS missing_fields,
                        p.source_metadata->'field_sources' AS field_sources,
+                       COALESCE(p.source_metadata->>'catalog_status', 'current') AS catalog_status,
+                       CASE
+                           WHEN COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
+                            AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                           THEN 'verified' ELSE 'incomplete'
+                       END AS data_quality,
                        s.opportunity_score
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
@@ -909,6 +915,9 @@ def import_product_from_url(payload: ProductImport):
                 field_sources[field] = "user"
         if not product.get("image_url") and product.get("gallery_urls"):
             product["image_url"] = product["gallery_urls"][0]
+            if product["image_url"] in payload.gallery_urls:
+                manual_fields.add("image_url")
+                field_sources["image_url"] = "user"
         metadata["manual_fields"] = sorted(manual_fields)
         metadata["field_sources"] = field_sources
         product["source_metadata"] = metadata
@@ -1223,15 +1232,25 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                 SELECT p.id, p.title, pl.name AS platform,
                        p.current_price, p.currency,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score,
-                       p.image_url, p.product_url, p.affiliate_url
+                       p.image_url, p.product_url, p.affiliate_url,
+                       c.name AS category,
+                       p.source_metadata->'field_sources' AS field_sources,
+                       COALESCE(p.source_metadata->>'catalog_status', 'current') AS catalog_status
                   FROM products p
                   JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN product_scores s ON s.product_id = p.id
+                  LEFT JOIN categories c ON c.id = p.category_id
+                  LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.is_active = TRUE
                   AND p.current_price > 0
                   AND LOWER(pl.name) IN ('amazon', 'aliexpress')
                   AND p.currency NOT IN ('UNK', 'N/D')
                   AND p.title IS NOT NULL
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
                   AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
                   AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto aliexpress %%'
                   AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto url-%%'
@@ -1239,6 +1258,7 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                   AND p.image_url IS NOT NULL
                   AND p.image_url <> ''
                   AND p.image_url !~* '(\\.svg($|\\?)|01rrzVoKd5L|placeholder|example\\.com|enlace-de-la-imagen\\.jpg)'
+                  AND LOWER(p.image_url) NOT LIKE '%enlace-de-la-imagen.jpg%'
                   AND p.product_url IS NOT NULL
                   AND p.product_url <> ''
                   AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
