@@ -1,46 +1,50 @@
-# Product Analyzer
+# Central
 
-Backend and frontend for Central's Amazon/AliExpress offer catalog.
+Central es una plataforma de descubrimiento, verificación, consulta y publicación de ofertas de Amazon y AliExpress. No es una tienda transaccional: no vende productos, no procesa pagos, no administra carritos ni recibe pedidos.
 
-## Local setup
+## Objetivo
 
-1. Copy `.env.example` to `.env`.
-2. Configure Neon, the admin session, Amazon/AliExpress credentials and Telegram only when those integrations are enabled.
-3. Start the local stack with `docker compose up -d --build`.
-4. Run the automated tests with `pytest -q` from this directory.
+Reunir en un solo catálogo productos de Amazon y AliExpress con descuentos reales verificados de al menos el 40 %. Cada ficha muestra únicamente los datos entregados por fuentes autorizadas (nombre, marca, descripción, imágenes, galería, precio actual, precio anterior, descuento, categoría, vendedor, variantes y valoraciones cuando estén disponibles).
 
-## Application scope
+## Reglas de integridad
 
-Central discovers, imports, verifies, displays and publishes marketplace product information. It is not a merchant checkout: there is no cart, order management, invoice flow, payment gateway or internal sale.
+El cálculo de elegibilidad exige `precio_anterior` y `precio_actual` verificables:
 
-Supported product sources are Amazon and AliExpress. Telegram is used to receive links and distribute eligible offers. Product cards display available images, gallery, description, variants, price, verified reference price, discount, seller and ratings when the source supplies those fields.
+descuento = (precio_anterior - precio_actual) / precio_anterior * 100
 
-## Publication rules
+No se publica una oferta si falta alguno de los precios, si el descuento es menor al 40 %, si la moneda/precio está desactualizado o si falta procedencia verificable. No se inventan campos ni se presentan estimaciones como comisiones confirmadas.
 
-A product is eligible only when all required fields have a verifiable source and the actual discount is at least 40%:
+## Arquitectura y flujo
 
-`discount = (verified_reference_price - current_price) / verified_reference_price * 100`
+- Frontend y panel: Vercel (`central-7ykr.vercel.app`, escaparate y administración).
+- API: FastAPI (`app/api.py`) en Vercel Services.
+- Worker: Vercel Daemons (revalidación y actualización de catálogo).
+- Base de datos: Neon PostgreSQL (las tablas/migraciones históricas de pagos y pedidos quedan solo como archivo).
+- Fuentes y canal: conectores/enlaces de Amazon y AliExpress, más Telegram (`@CentralApp_bot`) para recepción y publicación.
 
-Missing or stale prices, unknown currency, incomplete image data, unsupported sources and discounts below 40% remain outside the public catalog. The application never fabricates a price, image, rating, review count, seller or product attribute.
+## Variables de entorno esperadas
 
-## Administration
+| Variable | Uso | Obligatoria |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | Conexión a Neon PostgreSQL | Sí |
+| `CENTRAL_INGEST_API_KEY` | Autenticación para lotes CLI / ingesta | Sí (si usas ingesta) |
+| `TELEGRAM_BOT_TOKEN` | Recepción de enlaces y publicación en Telegram | Si usas el bot |
+| `TELEGRAM_CHANNEL_ID` | Canal destino de ofertas elegibles | Si usas el bot |
+| `AMAZON_PARTNER_TAG` | Tag de afiliado en URLs de Amazon | Recomendada |
+| `ENABLE_TELEGRAM_BOT` | Control de arranque del bot en API/worker | Opcional (`false` en API) |
+| `ENABLE_BACKGROUND_WORKER` | Control del worker en procesos HTTP | Opcional (`false` en API) |
 
-The administrative catalog lists active products independently of the publication cards. It supports reviewing details, publishing eligible offers, retiring products while preserving history, reordering published cards, reviewing affiliate clicks and registering commissions only when confirmed by the affiliate source.
+## Endpoints principales (FastAPI)
 
-The commission dashboard distinguishes clicks, confirmed conversions and commissions actually reported. It does not label estimated commissions or product prices as store revenue.
+| Método y ruta | Propósito |
+| :--- | :--- |
+| `GET /publications` | Consulta catálogo/publicaciones y filtros |
+| `POST /products/import-url` | Importación individual por URL |
+| `POST /products/import-cli` | Ingesta individual desde CLI |
+| `POST /products/import-cli/batch` | Ingesta por lotes con credencial |
 
-## Components
+## Validación y despliegue
 
-- `app/api.py`: FastAPI endpoints, catalog queries, affiliate click tracking and admin operations.
-- `app/pricing.py`: discount validation and affiliate commission estimates.
-- `app/publications.py`: publication cards, detail records, ordering and drafts.
-- `app/main.py`: catalog revalidation and publication worker.
-- `frontend/tienda.html`: public product catalog and detail modal.
-- `frontend/producto.html`: complete product detail page.
-- `frontend/index.html`: administrative catalog and publication dashboard.
-
-Legacy SQL migrations for payment and order tables are retained as historical schema records. Their runtime modules, API routes and user-facing pages have been removed.
-
-## Safety and source integrity
-
-Use authorized marketplace APIs and public product information. Respect platform terms, rate limits, attribution and image-use requirements. Do not bypass logins, CAPTCHAs or access restrictions. Keep credentials out of Git and logs.
+- Ejecutar Central CI y CodeQL antes de integrar cambios.
+- Validar importación de Amazon y AliExpress, filtro del 40 %, fichas/galería, catálogo administrativo (retiro sin borrar historial y reordenamiento), clics y publicación en Telegram.
+- Limpiar residuos de comercio transaccional (como enlaces de Wompi o rutas heredadas de pagos) y no desplegar ni modificar servicios remotos sin autorización explícita.
