@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101827">
+<meta name="theme-color" content="#0b1220">
 <meta name="description" content="Catálogo independiente de ofertas verificadas de Amazon y AliExpress con descuentos reales desde el 40%.">
 <title>Central | Ofertas verificadas</title>
 <style>
-:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#18263a;--line:#2a3b52;--text:#f4f7fb;--muted:#a7b5c8;--accent:#75e0b0;--gold:#f6c76b;--danger:#ff8d8d}
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#18263a;--line:#243449;--text:#f4f7fb;--muted:#9fb0c6;--accent:#75e0b0}
 *{box-sizing:border-box}
 html,body{max-width:100%;overflow-x:hidden}
-body{margin:0;background:radial-gradient(circle at 10% 0,#1b2c43 0,transparent 35%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+body{margin:0;background:radial-gradient(circle at 12% 0,#18283e 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
 a{color:inherit;text-decoration:none}
 button,input,select{font:inherit;max-width:100%}
 .shell{width:min(1440px,calc(100% - 32px));margin:auto}
@@ -31,48 +31,56 @@ button,input,select{font:inherit;max-width:100%}
 .field{width:100%;min-width:0;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:11px 13px;outline:none}
 .field:focus{border-color:var(--accent)}
 .count{color:var(--muted);font-size:13px;white-space:nowrap}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:24px 0 56px}
-.card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:linear-gradient(160deg,#17253a,#101a2a);transition:transform .18s,border-color .18s}
-.card:hover{transform:translateY(-3px);border-color:#5a8d82}
-.media{height:212px;background:#f4f7fb;position:relative;display:grid;place-items:center;padding:14px;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.06)}
-.media img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:6px}
-.media-fallback{color:#334155;font-size:12px;font-weight:700}
-.discount{position:absolute;top:10px;left:10px;background:#b8f4d9;color:#0c3828;border-radius:7px;padding:4px 8px;font-size:12px;font-weight:900;box-shadow:0 2px 8px #0003}
-.source{position:absolute;right:10px;top:10px;background:#101827eb;color:#fff;border:1px solid #52647a;border-radius:7px;padding:4px 8px;font-size:10px;font-weight:800;letter-spacing:.04em}
-.card-body{display:flex;flex-direction:column;flex:1;padding:14px;min-width:0}
-.meta{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.07em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.card h2{font-size:14px;line-height:1.38;margin:8px 0 12px;min-height:2.76em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.prices{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:auto}
-.price{font-size:18px;font-weight:850;color:var(--accent);overflow-wrap:anywhere}
-.old{color:#8391a4;text-decoration:line-through;font-size:12px;overflow-wrap:anywhere}
-.actions{display:grid;grid-template-columns:1fr 1.15fr;gap:8px;margin-top:14px}
-.btn{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:9px 10px;border-radius:9px;font-weight:750;font-size:12px;text-align:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#0d2a20}
+
+/* Tarjeta minimalista: imagen limpia + título + acciones */
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;padding:26px 0 56px}
+.card{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--panel);transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.card:hover{transform:translateY(-3px);border-color:#4b7c73;box-shadow:0 16px 36px rgba(0,0,0,.28)}
+.media{height:225px;background:#ffffff;display:flex;align-items:center;justify-content:center;padding:18px;overflow:hidden;cursor:pointer}
+.media img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transition:transform .25s ease}
+.card:hover .media img{transform:scale(1.03)}
+.media-fallback{color:#475569;font-size:12px;font-weight:700}
+.card-body{display:flex;flex-direction:column;flex:1;padding:16px;min-width:0;border-top:1px solid rgba(255,255,255,.04)}
+.meta{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card h2{font-size:14.5px;font-weight:650;line-height:1.42;color:#eef3f9;margin:8px 0 16px;min-height:2.84em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.actions{display:grid;grid-template-columns:1fr 1.15fr;gap:8px;margin-top:auto}
+.btn{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:10px 12px;border-radius:10px;font-weight:700;font-size:12.5px;text-align:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .15s,border-color .15s}
+.btn:hover{border-color:#5b7494}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#0b261d}
+.btn.primary:hover{opacity:.92}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .empty{grid-column:1/-1;border:1px dashed var(--line);border-radius:16px;padding:36px 20px;text-align:center;color:var(--muted)}
 .footer{border-top:1px solid var(--line);padding:20px 0 34px;color:var(--muted);font-size:12px}
-.modal{display:none;position:fixed;inset:0;z-index:20;background:#050a12e6;overflow:auto;padding:16px}
+
+/* Modal de detalles: toda la información comercial y técnica */
+.modal{display:none;position:fixed;inset:0;z-index:20;background:rgba(4,9,17,.88);backdrop-filter:blur(6px);overflow:auto;padding:16px}
 .modal.open{display:block}
-.dialog{width:min(1050px,100%);margin:12px auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 30px 100px #0009}
-.dialog-head{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line);gap:12px}
-.dialog-head h2{font-size:17px;margin:0}
-.close{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:6px 12px;cursor:pointer;flex:0 0 auto}
-.detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;padding:20px}
-.gallery-main{height:340px;background:#f4f7fb;border-radius:12px;display:grid;place-items:center;padding:16px;overflow:hidden}
+.dialog{width:min(1040px,100%);margin:14px auto;background:var(--panel);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 32px 96px rgba(0,0,0,.6)}
+.dialog-head{display:flex;justify-content:space-between;align-items:center;padding:16px 22px;border-bottom:1px solid var(--line);gap:12px}
+.dialog-head h2{font-size:16px;font-weight:750;margin:0;color:var(--muted);letter-spacing:.02em}
+.close{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:7px 14px;cursor:pointer;font-size:13px;font-weight:600;flex:0 0 auto}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:26px;padding:24px}
+.gallery-main{height:360px;background:#ffffff;border-radius:14px;display:flex;align-items:center;justify-content:center;padding:20px;overflow:hidden}
 .gallery-main img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
-.thumbs{display:flex;gap:8px;overflow-x:auto;padding-top:10px;-webkit-overflow-scrolling:touch}
-.thumb{width:64px;height:64px;flex:0 0 64px;background:#f4f7fb;border:2px solid transparent;border-radius:8px;padding:6px;cursor:pointer;display:grid;place-items:center}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding-top:12px;-webkit-overflow-scrolling:touch}
+.thumb{width:64px;height:64px;flex:0 0 64px;background:#ffffff;border:2px solid transparent;border-radius:9px;padding:6px;cursor:pointer;display:grid;place-items:center}
 .thumb.active{border-color:var(--accent)}
 .thumb img{max-width:100%;max-height:100%;object-fit:contain}
-.detail h3{font-size:clamp(19px,2.4vw,24px);line-height:1.24;margin:8px 0 12px;overflow-wrap:anywhere}
-.detail p{color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
-.detail-price{font-size:26px;font-weight:900;color:var(--accent)}
+.detail h3{font-size:clamp(19px,2.3vw,23px);line-height:1.28;margin:8px 0 14px;overflow-wrap:anywhere}
+.price-box{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+.price-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.detail-price{font-size:28px;font-weight:900;color:var(--accent);letter-spacing:-.02em}
+.discount-pill{background:#b8f4d9;color:#0c3828;border-radius:7px;padding:3px 8px;font-size:12px;font-weight:850}
+.old-row{color:var(--muted);font-size:13px;margin-top:4px}
+.old-row s{color:#8391a4}
 .specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0}
 .spec{background:var(--panel2);border:1px solid rgba(255,255,255,.04);border-radius:10px;padding:10px 12px;min-width:0}
 .spec b{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px}
-.spec span{display:block;overflow-wrap:anywhere;font-size:13px;font-weight:600}
-.description{border-top:1px solid var(--line);padding:16px 20px;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
-.description h4{margin:0 0 8px;color:var(--text)}
+.spec span{display:block;overflow-wrap:anywhere;font-size:13px;font-weight:650}
+.detail p.legal-note{color:var(--muted);font-size:11.5px;margin:10px 0 0}
+.description{border-top:1px solid var(--line);padding:18px 24px 24px;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
+.description h4{margin:0 0 8px;color:var(--text);font-size:14px}
+
 @media(max-width:1100px){
   .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .toolbar{grid-template-columns:minmax(200px,1fr) 170px 170px}
@@ -84,20 +92,19 @@ button,input,select{font:inherit;max-width:100%}
   .toolbar{grid-template-columns:1fr 1fr}
   .toolbar #search{grid-column:1/-1}
   .toolbar .count{grid-column:1/-1;text-align:left}
-  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:18px 0 44px}
-  .media{height:164px;padding:10px}
-  .card-body{padding:11px}
-  .card h2{font-size:13px;margin:6px 0 10px}
-  .price{font-size:16px}
-  .detail{grid-template-columns:1fr;gap:16px;padding:14px}
-  .gallery-main{height:240px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:18px 0 44px}
+  .media{height:175px;padding:12px}
+  .card-body{padding:12px}
+  .card h2{font-size:13.5px;margin:6px 0 12px}
+  .detail{grid-template-columns:1fr;gap:18px;padding:16px}
+  .gallery-main{height:250px}
 }
 @media(max-width:520px){
   .shell{width:calc(100% - 16px)}
   .top{padding:14px 0}
   .toolbar{grid-template-columns:1fr}
-  .grid{grid-template-columns:1fr;gap:12px}
-  .media{height:200px}
+  .grid{grid-template-columns:1fr;gap:14px}
+  .media{height:210px}
   .actions{grid-template-columns:1fr}
   .specs{grid-template-columns:1fr}
   .modal{padding:8px}
@@ -167,11 +174,6 @@ const discount=p=>{
   return previous>current&&previous>0?(previous-current)/previous*100:0;
 };
 const sourceName=p=>String(p.platform||"").toLowerCase()==="aliexpress"?"AliExpress":"Amazon";
-const cleanBrand=p=>{
-  const raw=String(p.detected_brand||"").trim();
-  if(!raw||/^(gen[eé]rica|generic|n\/d|no informado)$/i.test(raw))return sourceName(p);
-  return raw;
-};
 
 function render(){
   const q=$("search").value.trim().toLowerCase(),source=$("source").value,category=$("category").value;
@@ -182,15 +184,21 @@ function render(){
   );
   $("count").textContent=filtered.length+" ofertas verificadas";
   $("grid").innerHTML=filtered.length?filtered.map(p=>{
-    const d=discount(p),img=images(p)[0],curr=p.currency,curPrice=p.current_price??p.sale_price,oldPrice=p.original_price??p.previous_price;
-    return '<article class="card"><div class="media">'+
-      (img?'<img src="'+esc(img)+'" alt="'+esc(p.title)+'" loading="lazy" referrerpolicy="no-referrer">':'<span class="media-fallback">Imagen no disponible</span>')+
-      '<span class="discount">-'+Math.round(d)+'%</span><span class="source">'+sourceName(p)+'</span></div><div class="card-body">'+
-      '<div class="meta">'+esc(p.category||"Producto")+' · '+esc(cleanBrand(p))+'</div>'+
-      '<h2>'+esc(p.title)+'</h2>'+
-      '<div class="prices"><span class="price">'+money(curPrice,curr)+'</span>'+(oldPrice?'<span class="old">'+money(oldPrice,curr)+'</span>':'')+'</div>'+
-      '<div class="actions"><button class="btn" type="button" data-detail="'+p.product_id+'">Ver detalles</button><button class="btn primary" type="button" data-open="'+p.product_id+'">Ver en '+sourceName(p)+'</button></div></div></article>';
-  }).join(""): '<div class="empty">No hay productos que coincidan con la búsqueda. El catálogo solo muestra ofertas que superan el filtro de descuento.</div>';
+    const img=images(p)[0];
+    return '<article class="card">'+
+      '<div class="media" data-detail="'+p.product_id+'">'+
+        (img?'<img src="'+esc(img)+'" alt="'+esc(p.title)+'" loading="lazy" referrerpolicy="no-referrer">':'<span class="media-fallback">Imagen no disponible</span>')+
+      '</div>'+
+      '<div class="card-body">'+
+        '<div class="meta">'+esc(p.category||"Producto")+' · '+sourceName(p)+'</div>'+
+        '<h2>'+esc(p.title)+'</h2>'+
+        '<div class="actions">'+
+          '<button class="btn" type="button" data-detail="'+p.product_id+'">Ver detalles</button>'+
+          '<button class="btn primary" type="button" data-open="'+p.product_id+'">Ver en '+sourceName(p)+'</button>'+
+        '</div>'+
+      '</div>'+
+    '</article>';
+  }).join(""):'<div class="empty">No hay productos que coincidan con la búsqueda. El catálogo solo muestra ofertas que superan el filtro de descuento.</div>';
 }
 
 function showDetails(p){
@@ -198,25 +206,28 @@ function showDetails(p){
   const imgs=images(p),d=discount(p),specs=Array.isArray(p.detected_specs)?p.detected_specs:[];
   const curr=p.currency,curPrice=p.current_price??p.sale_price,oldPrice=p.original_price??p.previous_price;
   const rawSpecs=[
-    ["Marca",p.detected_brand&&!/^(gen[eé]rica|generic)$/i.test(String(p.detected_brand))?p.detected_brand:null],
+    ["Marca",p.detected_brand&&!/^(gen[eé]rica|generic|no informado|n\/d)$/i.test(String(p.detected_brand))?p.detected_brand:null],
+    ["Tienda",sourceName(p)],
+    ["Categoría",p.category],
     ["Vendedor",p.seller_name],
     ["Calificación",p.rating==null?null:Number(p.rating).toFixed(1)+" / 5"],
     ["Reseñas",p.reviews_count>0?p.reviews_count:null],
     ["Disponibilidad",p.stock],
     ["SKU / ID",p.sku||p.external_id],
     ["Última actualización",p.updated_at?new Date(p.updated_at).toLocaleString("es-CO"):null],
-    ["Precio actualizado",money(curPrice,curr)],
   ].filter(([,val])=>val!=null&&String(val).trim()!==""&&!/^no informado$/i.test(String(val).trim()));
 
   $("detailContent").innerHTML='<div class="detail"><div><div class="gallery-main">'+
     (imgs[0]?'<img id="mainImage" src="'+esc(imgs[0])+'" alt="'+esc(p.title)+'" referrerpolicy="no-referrer">':'<span class="media-fallback">Imagen no disponible</span>')+
     '</div>'+(imgs.length>1?'<div class="thumbs">'+imgs.map((src,i)=>'<button class="thumb '+(!i?"active":"")+'" data-image="'+i+'" type="button"><img src="'+esc(src)+'" alt="Imagen '+(i+1)+'" referrerpolicy="no-referrer"></button>').join("")+'</div>':'')+
     '</div><div><div class="eyebrow">'+sourceName(p)+' · '+esc(p.category||"Producto")+'</div><h3 id="detailTitle">'+esc(p.title)+'</h3>'+
-    '<div class="detail-price">'+money(curPrice,curr)+'</div>'+
-    (oldPrice?'<div class="old">'+money(oldPrice,curr)+' · -'+d.toFixed(1)+'%</div>':'')+
-    '<div class="specs">'+rawSpecs.map(x=>'<div class="spec"><b>'+esc(x[0])+'</b><span>'+esc(x[1])+'</span></div>').join("")+
-    '</div><button class="btn primary" style="width:100%;padding:13px" type="button" data-open="'+p.product_id+'">Consultar en '+sourceName(p)+'</button>'+
-    '<p style="font-size:11px">El enlace abre la publicación original. El precio y la disponibilidad final se confirman en el comercio.</p></div></div>'+
+    '<div class="price-box">'+
+      '<div class="price-row"><span class="detail-price">'+money(curPrice,curr)+'</span>'+(d>0?'<span class="discount-pill">-'+Math.round(d)+'%</span>':'')+'</div>'+
+      (oldPrice?'<div class="old-row">Antes: <s>'+money(oldPrice,curr)+'</s></div>':'')+
+    '</div>'+
+    '<div class="specs">'+rawSpecs.map(x=>'<div class="spec"><b>'+esc(x[0])+'</b><span>'+esc(x[1])+'</span></div>').join("")+'</div>'+
+    '<button class="btn primary" style="width:100%;padding:13px;font-size:13.5px" type="button" data-open="'+p.product_id+'">Consultar en '+sourceName(p)+'</button>'+
+    '<p class="legal-note">El enlace abre la publicación original. El precio y la disponibilidad final se confirman en el comercio.</p></div></div>'+
     '<section class="description"><h4>Descripción</h4>'+esc(p.description||"La fuente no proporcionó una descripción adicional.")+
     (specs.length?'<h4 style="margin-top:18px">Características</h4>'+specs.map(s=>'<div>• '+esc(typeof s==="string"?s:JSON.stringify(s))+'</div>').join(""):"")+'</section>';
   $("modal").classList.add("open");
@@ -259,17 +270,20 @@ $("source").addEventListener("change",render);
 $("category").addEventListener("change",render);
 $("grid").addEventListener("click",e=>{
   const img=e.target.closest(".media img");
-  if(img&&img.parentElement){
-    const span=document.createElement("span");
-    span.className="media-fallback";
-    span.textContent="Imagen no disponible";
-    img.replaceWith(span);
-    return;
-  }
+  if(img&&img.parentElement&&e.type==="error")return;
   const detail=e.target.closest("[data-detail]"),open=e.target.closest("[data-open]");
   if(detail){const p=products.find(x=>String(x.product_id)===detail.dataset.detail);if(p)showDetails(p)}
   if(open)openSource(open.dataset.open);
 });
+$("grid").addEventListener("error",e=>{
+  const img=e.target.closest(".media img");
+  if(img){
+    const span=document.createElement("span");
+    span.className="media-fallback";
+    span.textContent="Imagen no disponible";
+    img.replaceWith(span);
+  }
+},true);
 $("detailContent").addEventListener("click",e=>{
   const thumb=e.target.closest("[data-image]"),open=e.target.closest("[data-open]");
   if(thumb&&activeProduct){
