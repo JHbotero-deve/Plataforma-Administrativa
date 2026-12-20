@@ -180,7 +180,11 @@ def health():
 def _publish_external_product(conn, product_id, product, platform_label):
     price = product.get("price")
     currency = product.get("currency") or "COP"
-    price_display = f"{price:,.2f} {currency}" if price is not None else "Consultar"
+    if price is not None:
+        curr_u = str(currency).upper()
+        price_display = f"$ {float(price):,.0f} {curr_u}" if curr_u == "COP" else f"$ {float(price):,.2f} {curr_u}"
+    else:
+        price_display = "Consultar"
     image_url = product.get("image_url") if _is_valid_raster_image_url(product.get("image_url")) else None
     product_url = product.get("product_url") or None
     score = product.get("_score")
@@ -985,6 +989,9 @@ def import_product_from_cli(
             "platform": product.get("platform"),
             "category": product.get("category"),
             "affiliate_link_generated": bool(product.get("affiliate_url")),
+            "previous_price": product.get("previous_price"),
+            "currency": product.get("currency"),
+            "image_url": product.get("image_url"),
         }
     )
     return {
@@ -1024,6 +1031,9 @@ def import_products_from_cli_batch(
                     "platform": product.get("platform"),
                     "category": product.get("category"),
                     "affiliate_link_generated": bool(product.get("affiliate_url")),
+                    "previous_price": product.get("previous_price"),
+                    "currency": product.get("currency"),
+                    "image_url": product.get("image_url"),
                 }
             )
             items.append(
@@ -1240,10 +1250,14 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                   AND p.product_url <> ''
                   AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
                   AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                  AND (
+                      NULLIF(p.source_metadata->>'estimated_commission_cop', '') IS NULL
+                      OR (p.source_metadata->>'estimated_commission_cop')::numeric >= %s
+                  )
                 ORDER BY opportunity_score DESC, p.updated_at DESC
                 LIMIT %s
                 """,
-                (limit,),
+                (float(os.getenv("CENTRAL_MIN_COMMISSION_COP", "0") or 0), limit),
             )
             return cur.fetchall()
     finally:
