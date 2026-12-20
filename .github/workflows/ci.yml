@@ -133,7 +133,7 @@ jobs:
           rewrites = cfg.get("rewrites", [])
           assert any(r.get("source") == "/api/(.*)" and r.get("destination", {}).get("service") == "backend" for r in rewrites), "API requests must route to FastAPI"
           assert any(r.get("source") == "/(.*)" and r.get("destination", {}).get("service") == "frontend" for r in rewrites), "Frontend catch-all route is missing"
-          assert any(r.get("source") == "/admin" and r.get("destination", {}).get("path") == "/index.html" for r in rewrites), "Admin route must serve index.html"
+          assert any(r.get("source") == "/admin" and r.get("destination") == "/index.html" for r in cfg.get("redirects", [])), "Admin route must redirect to index.html"
           assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store route is missing"
           frontend = Path("product-analyzer/frontend")
           for name in ("index.html", "central.css", "admin-login.html", "tienda.html"):
