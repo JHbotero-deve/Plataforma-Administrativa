@@ -439,6 +439,8 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, "Envía una URL real (Amazon/AliExpress) o usa /help.")
         candidate = url_match.group(0).rstrip(".,;)")
         title = re.sub(r"^[\s:–—-]+|[\s:–—-]+$", "", (text[:url_match.start()] + " " + text[url_match.end():]).strip())[:500] or None
+        if title:
+            title = re.sub(r"^He encontrado esto en AliExpress:\s*", "", title, flags=re.I).strip() or None
         result, payload, score = _add_url(candidate, title=title)
         if result is None:
             return _send(token, chat_id, "<b>No pude encolar el enlace</b>\n" + html.escape(str(payload)))
