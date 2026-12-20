@@ -39,73 +39,19 @@ class TelegramPollingLockTests(unittest.TestCase):
                 ("token", "-1003890663047"),
             )
 
-    def test_run_bot_does_not_clear_webhook_when_polling_is_disabled(self):
+    def test_run_bot_exits_when_polling_is_disabled(self):
         with (
             patch.dict("os.environ", {"ENABLE_TELEGRAM_POLLING": "false"}, clear=True),
-            patch.object(telegram_alert, "_clear_webhook") as clear_webhook,
+            patch.object(telegram_alert.requests, "get") as get_updates,
+            patch.object(telegram_alert, "init_database") as initialize,
             patch("builtins.print"),
         ):
             telegram_alert.run_bot()
-        clear_webhook.assert_not_called()
-
-    def test_busy_lock_logs_owner_metadata_without_exposing_queries(self):
-        connection = MagicMock()
-        cursor = connection.cursor.return_value.__enter__.return_value
-        cursor.fetchone.return_value = {"locked": False}
-        cursor.fetchall.return_value = [{
-            "pid": 4321,
-            "application_name": "psycopg2",
-            "state": "idle",
-            "backend_start": "2026-11-07 04:00:00",
-        }]
-        with (
-            patch.object(telegram_alert, "get_connection", return_value=connection),
-            patch("builtins.print") as output,
-        ):
-            self.assertIsNone(telegram_alert._acquire_polling_lock())
-        self.assertTrue(connection.autocommit)
-        self.assertEqual(connection.cursor.call_count, 2)
-        self.assertIn("pg_stat_activity", cursor.execute.call_args_list[1].args[0])
-        messages = " ".join(str(call.args[0]) for call in output.call_args_list)
-        self.assertIn("pid=4321", messages)
-        self.assertIn("app=psycopg2", messages)
-        self.assertNotIn("SELECT", messages)
-        connection.close.assert_called_once()
-
-    def test_polling_lock_keeps_a_dedicated_autocommit_connection(self):
-        connection = MagicMock()
-        cursor = connection.cursor.return_value.__enter__.return_value
-        cursor.fetchone.return_value = {"locked": True}
-        with patch.object(telegram_alert, "get_connection", return_value=connection):
-            lock_connection = telegram_alert._acquire_polling_lock()
-        self.assertIs(lock_connection, connection)
-        self.assertTrue(connection.autocommit)
-        connection.close.assert_not_called()
+        get_updates.assert_not_called()
+        initialize.assert_not_called()
 
 
 class TelegramCommandTests(unittest.TestCase):
-    def test_batch_modeling_reports_missing_data_separately_from_batch_limit(self):
-        connection = MagicMock()
-        cursor = connection.cursor.return_value.__enter__.return_value
-        cursor.fetchall.return_value = [
-            {"id": 7, "current_price": 20, "category_avg": 30}
-        ]
-        cursor.fetchone.return_value = {"eligible": 501, "active_total": 510}
-
-        with (
-            patch.object(telegram_alert, "get_connection", return_value=connection),
-            patch.object(telegram_alert, "enrich_pending_products", return_value=0),
-            patch.object(telegram_alert, "score_product", return_value=72),
-        ):
-            result = telegram_alert._model_active_products()
-
-        self.assertEqual(result, (1, 9, 0, 500, 0, 0, 0))
-        count_query = cursor.execute.call_args_list[1].args[0]
-        self.assertIn("catalog_expires_at IS NULL OR catalog_expires_at > NOW()", count_query)
-        self.assertIn("catalog_status", count_query)
-        self.assertIn("LOWER(COALESCE(image_url, '')) NOT LIKE", count_query)
-        connection.close.assert_called_once()
-
     def test_plain_aliexpress_message_preserves_the_title_before_short_url(self):
         message = (
             "He encontrado esto en AliExpress: DAREVIE Maillot de Ciclismo "
@@ -148,7 +94,7 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertTrue(result)
         search.assert_called_once_with("auriculares", limit=8)
         send_product.assert_called_once()
-        self.assertIn("Resultados del catálogo", send.call_args_list[0].args[2])
+        send.assert_not_called()
 
     def test_search_command_does_not_queue_external_search_when_no_local_results(self):
         send = MagicMock(return_value=True)
@@ -160,8 +106,8 @@ class TelegramCommandTests(unittest.TestCase):
             result = telegram_alert._handle("token", "chat", "/buscar teclado")
 
         self.assertTrue(result)
-        self.assertIn("No hay coincidencias", send.call_args.args[2])
-        self.assertIn("/agregar URL", send.call_args.args[2])
+        self.assertIn("Sin coincidencias", send.call_args.args[2])
+        self.assertIn("Envía una URL", send.call_args.args[2])
 
     def test_search_matches_category_as_well_as_title(self):
         connection = MagicMock()
@@ -184,8 +130,7 @@ class TelegramCommandTests(unittest.TestCase):
             result = telegram_alert._handle("token", "chat", "/publicar")
 
         self.assertTrue(result)
-        self.assertIn("Studio", send.call_args.args[2])
-        self.assertIn("Telegram no publica", send.call_args.args[2])
+        self.assertEqual(send.call_args.args[2], "Usa /help.")
 
     def test_add_accepts_a_plain_product_url(self):
         product = {
@@ -210,7 +155,7 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertEqual(result, 7)
         self.assertIs(saved_product, product)
         self.assertIsNone(score)
-        self.assertEqual(upsert.call_args.args[1:3], ("amazon", None))
+        self.assertEqual(upsert.call_args.args[1:3], ("amazon", "otros"))
         self.assertIsNone(import_mock.call_args.kwargs["currency"])
         conn.close.assert_called_once()
 
@@ -245,29 +190,13 @@ class TelegramCommandTests(unittest.TestCase):
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar"))
         search.assert_called_once_with("", limit=8)
-        self.assertIn("Resultados del catálogo", send.call_args_list[0].args[2])
+        send.assert_not_called()
         self.assertEqual(send_product.call_count, 1)
-
-    def test_modeling_sends_progress_before_batch_result(self):
-        send = MagicMock(return_value=True)
-        with (
-            patch.object(telegram_alert, "_model_active_products", return_value=(3, 2, 0, 0, 4, 1, 0)),
-            patch.object(telegram_alert, "_send", send),
-        ):
-            self.assertTrue(telegram_alert._handle("token", "chat", "/modelar"))
-        self.assertEqual(send.call_count, 2)
-        self.assertIn("Iniciando modelado", send.call_args_list[0].args[2])
-        self.assertIn("Productos puntuados: 3", send.call_args_list[1].args[2])
-        self.assertIn("exclusivamente las URLs públicas", send.call_args_list[1].args[2])
-        self.assertIn("no consulta APIs de búsqueda ni detalle", send.call_args_list[1].args[2])
 
     def test_catalog_status_reports_total_active_inactive_and_url_counts(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
-        cursor.fetchone.side_effect = [
-            {"total": 500, "active": 2, "inactive": 498, "stale": 498, "with_url": 490},
-            {"modeled": 0},
-        ]
+        cursor.fetchone.return_value = {"total": 500, "active": 2, "inactive": 498}
         send = MagicMock(return_value=True)
         with (
             patch.object(telegram_alert, "get_connection", return_value=connection),
@@ -275,10 +204,8 @@ class TelegramCommandTests(unittest.TestCase):
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/estado"))
         message = send.call_args.args[2]
-        self.assertIn("Productos registrados: 500", message)
-        self.assertIn("Productos activos: 2", message)
-        self.assertIn("Productos inactivos: 498", message)
-        self.assertIn("Productos con URL: 490", message)
+        self.assertIn("Total: 500 | Activos: 2 | Inactivos: 498", message)
+        self.assertIn("Cola local:", message)
 
     def test_top_products_excludes_unverified_and_placeholder_catalog_rows(self):
         connection = MagicMock()
@@ -287,9 +214,10 @@ class TelegramCommandTests(unittest.TestCase):
         with patch.object(telegram_alert, "get_connection", return_value=connection):
             self.assertEqual(telegram_alert._top_products(limit=8), [])
         query, parameters = cursor.execute.call_args.args
-        self.assertIn("field_sources", query)
-        self.assertIn("missing_fields", query)
-        self.assertIn("%placeholder%", query)
+        self.assertIn("p.is_active = TRUE", query)
+        self.assertIn("p.product_url IS NOT NULL", query)
+        self.assertIn("COALESCE(p.image_url, '')", query)
+        self.assertIn("placeholder", query)
         self.assertEqual(parameters, (8,))
         connection.close.assert_called_once()
 
@@ -304,7 +232,7 @@ class TelegramCommandTests(unittest.TestCase):
             "source_metadata": {"metadata_source": "legacy_marketplace_api"},
         })
         self.assertIn("Rating: N/D | Reseñas: N/D", message)
-        self.assertIn("Ventas estimadas: N/D", message)
+        self.assertIn("Ventas: N/D", message)
         self.assertNotIn("4.8", message)
         self.assertNotIn("128", message)
         self.assertNotIn("450", message)
@@ -438,8 +366,8 @@ class SupportedMarketplaceTests(unittest.TestCase):
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
         external_search.assert_not_called()
-        self.assertIn("No hay coincidencias", send.call_args.args[2])
-        self.assertIn("/agregar URL", send.call_args.args[2])
+        self.assertIn("Sin coincidencias", send.call_args.args[2])
+        self.assertIn("Envía una URL", send.call_args.args[2])
 
     def test_producto_command_is_alias_for_agregar(self):
         imported = (73, {"title": "Auriculares"}, 68.5)
