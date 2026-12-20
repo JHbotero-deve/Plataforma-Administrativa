@@ -1,5 +1,7 @@
 import sys
 import unittest
+import os
+from unittest.mock import patch
 from pathlib import Path
 
 import requests
@@ -116,12 +118,13 @@ class MarketplaceSafetyTests(unittest.TestCase):
             "https://api-sg.aliexpress.com/sync",
             "https://eco.taobao.com/router/rest",
         )
-        for url in cases:
-            with self.subTest(url=url):
-                session = requests.Session()
-                session.mount("https://", StaticAdapter())
-                response = session.post(url, data={"signed": "request"}, timeout=1)
-                self.assertEqual(response.status_code, 200)
+        with patch.dict(os.environ, {"ALLOW_ALIEXPRESS_API_REQUESTS": "true"}):
+            for url in cases:
+                with self.subTest(url=url):
+                    session = requests.Session()
+                    session.mount("https://", StaticAdapter())
+                    response = session.post(url, data={"signed": "request"}, timeout=1)
+                    self.assertEqual(response.status_code, 200)
 
     def test_allows_only_get_requests_for_marketplace_image_cdn_paths(self):
         cases = (
