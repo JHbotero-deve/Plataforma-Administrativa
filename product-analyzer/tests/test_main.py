@@ -37,7 +37,7 @@ class WorkerPipelineTests(unittest.TestCase):
             main.run_pipeline()
         initialize.assert_called_once_with()
         discover.assert_called_once_with(target_per_platform=8)
-        expire.assert_called_once_with()
+        expire.assert_called_once_with(connection)
         enrich.assert_called_once_with(connection, limit=80, max_workers=4)
         publish.assert_not_called()
         score.assert_called_once_with(connection, 7, 30.0)
