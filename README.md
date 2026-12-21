@@ -1,33 +1,97 @@
 # Central
 
-Central es una plataforma de descubrimiento, verificación, consulta y publicación de ofertas de Amazon y AliExpress. No es una tienda transaccional: no vende productos, no procesa pagos, no administra carritos ni recibe pedidos.
+Central es una plataforma de descubrimiento, análisis y publicación de productos de Amazon y AliExpress mediante enlaces de afiliado. Su modelo comercial tiene dos objetivos separados: atraer compradores externos con ofertas de grandes descuentos y encontrar internamente productos que generen buenas comisiones.
 
-## Objetivo
+Central no es una tienda transaccional para productos afiliados: no vende esos productos, no procesa sus pagos, no administra sus pedidos ni recibe el dinero de la compra. El cliente consulta la ficha y continúa la compra en Amazon o AliExpress mediante el enlace correspondiente. Wompi se reserva para productos propios de Central y no debe intervenir en compras de Amazon o AliExpress.
 
-Reunir en un solo catálogo productos de Amazon y AliExpress con descuentos reales verificados de al menos el 40%. Cada ficha muestra los datos que las fuentes autorizadas proporcionen: nombre, marca, descripción, imágenes, galería, precio actual, precio anterior, descuento, categoría, vendedor, variantes y valoraciones cuando estén disponibles.
+## Objetivo comercial
+
+### 1. Vitrina pública: atraer clientes con descuentos reales
+
+La tienda pública debe mostrar productos de Amazon y AliExpress que tengan un descuento real, verificable y de al menos el **40 %**. El descuento alto es el principal argumento comercial para llamar la atención del cliente y motivarlo a visitar la ficha y comprar en la plataforma de origen.
+
+Reglas de publicación pública:
+
+- Solo publicar productos de Amazon o AliExpress con descuento real verificado igual o superior al 40 %.
+- Calcular el descuento a partir de un precio anterior válido y verificable y del precio actual.
+- No presentar como descuento una comparación inventada, un precio anterior no comprobado o información desactualizada.
+- Mantener fichas completas y fieles a la fuente: título, marca, descripción, imágenes y galería, precio, moneda, precio anterior, porcentaje de descuento, categoría, vendedor, variantes y valoraciones, cuando esos datos estén disponibles y verificados.
+- Si el producto deja de cumplir las condiciones, retirar o actualizar su publicación sin borrar el historial.
+- La tienda pública debe facilitar la consulta y redirigir al cliente al marketplace mediante el enlace de afiliado válido.
+
+### 2. Gestión interna: descubrir productos con buenas comisiones
+
+El panel y los procesos internos deben explorar ampliamente las categorías y secciones disponibles en Amazon y AliExpress. El objetivo no es buscar únicamente descuentos: también es encontrar productos que puedan producir una comisión atractiva por cada compra atribuida.
+
+La meta comercial de referencia es identificar oportunidades que puedan generar aproximadamente **$30.000 a $40.000 COP de comisión por producto vendido**, cuando las tasas, la categoría, el precio, el país y las condiciones reales del programa de afiliados lo permitan. Es una meta de búsqueda y priorización, no una garantía de ingresos.
+
+Reglas del análisis interno:
+
+- No descartar del catálogo interno un producto únicamente porque su descuento sea inferior al 40 % o porque no tenga descuento.
+- Evaluar por separado el descuento para el cliente y la comisión potencial para Central.
+- Considerar todas las categorías y secciones pertinentes de Amazon y AliExpress, no limitar la búsqueda a unas pocas categorías.
+- Priorizar oportunidades según comisión estimada en COP, tasa de comisión aplicable y verificable, precio, categoría, disponibilidad de datos, vigencia del producto y calidad del enlace de afiliado.
+- Utilizar tasas de comisión reales y vigentes obtenidas de fuentes autorizadas del programa de afiliados. No asumir una comisión fija para todas las categorías ni inventar porcentajes.
+- Si la tasa, la elegibilidad o el valor de la comisión no se pueden verificar, marcar el dato como desconocido o estimado y no presentarlo como ingreso confirmado.
+- Distinguir claramente entre comisión potencial/estimada, conversión atribuida, comisión aprobada y comisión efectivamente pagada.
+- Conservar en el panel los productos que sirven para análisis comercial aunque todavía no sean elegibles para la vitrina pública.
+
+## Separación obligatoria de criterios
+
+El descuento mínimo del 40 % aplica a la **publicación en la tienda pública**, no a la admisión ni al análisis del catálogo interno.
+
+| Caso | Catálogo interno | Tienda pública |
+|---|---|---|
+| Descuento real de 40 % o más | Analizar comisión y calidad | Elegible si también cumple las validaciones de publicación |
+| Descuento inferior al 40 % | Conservar y evaluar su rentabilidad | No publicar como oferta pública |
+| Sin descuento verificable | Conservar si aporta al análisis interno | No publicar |
+| Comisión potencial alta, pero descuento menor al 40 % | Priorizar para análisis interno | No publicar hasta que cumpla el 40 % |
+| Descuento alto, pero comisión baja o desconocida | Puede publicarse si cumple todos los controles | Elegible por descuento; no etiquetar como alta rentabilidad |
+
+Por tanto, deben existir criterios y estados diferenciados para **calidad del producto**, **elegibilidad de publicación**, **descuento verificado** y **rentabilidad/comisión**. No reutilizar el filtro público del 40 % como filtro global de importación, descubrimiento, enriquecimiento o análisis interno.
+
+## Cálculo y trazabilidad
+
+El descuento se calcula con valores verificables:
+
+`descuento = (precio_anterior - precio_actual) / precio_anterior × 100`
+
+La comisión potencial debe calcularse usando el precio y la tasa aplicable y verificada para el producto/categoría y el programa correspondiente. La conversión a COP debe usar una tasa de cambio identificable y registrar su referencia o fecha. Cuando falten datos, el resultado debe quedar como no disponible o estimado, nunca como comisión confirmada.
+
+Los registros deben permitir identificar, cuando la fuente lo proporcione:
+
+- Marketplace y categoría/sección.
+- Identificador y URL original del producto.
+- Enlace de afiliado y estado de su generación.
+- Precio actual, precio anterior y moneda.
+- Descuento calculado y procedencia de ambos precios.
+- Tasa de comisión, fuente y fecha de verificación.
+- Comisión potencial estimada en moneda original y COP.
+- Estado de atribución, aprobación y pago de la comisión.
+- Estado de calidad, vigencia y publicación.
+
+No inventar imágenes, reseñas, marcas, especificaciones, precios, descuentos, tasas de comisión ni ventas. Los campos no entregados o no verificables por la fuente se deben mostrar como no disponibles.
 
 ## Funciones
 
 - Importación por URL y conectores autorizados de Amazon y AliExpress.
-- Validación de precios, moneda, imágenes y procedencia de los datos.
-- Filtro obligatorio de descuento real mínimo del 40%.
+- Descubrimiento amplio de productos en las categorías y secciones de ambos marketplaces, respetando los límites y permisos de sus fuentes.
+- Catálogo interno que permita analizar productos aunque no cumplan el descuento público del 40 %.
+- Validación de precios, moneda, imágenes, procedencia, vigencia y calidad de datos.
+- Cálculo independiente del descuento real y de la comisión potencial.
+- Priorización interna de productos por oportunidad de comisión, con objetivo de referencia de $30.000–$40.000 COP cuando sea viable.
+- Vitrina pública limitada a ofertas verificadas con descuento real mínimo del 40 %.
 - Fichas detalladas y galerías de imágenes.
-- Panel administrativo con catálogo completo, estado de publicación, retiro de productos y reordenamiento de tarjetas.
-- Seguimiento de clics y registro de comisiones afiliadas confirmadas por la fuente.
-- Telegram para recibir enlaces y publicar ofertas.
-- Worker independiente para revalidar productos y actualizar el catálogo.
-
-## Reglas de integridad
-
-El descuento se calcula usando un precio anterior verificable y el precio actual:
-
-`descuento = (precio_anterior - precio_actual) / precio_anterior × 100`
-
-No se publica un producto si falta alguno de esos precios, si el descuento es inferior al 40%, si el precio está desactualizado o si la información no tiene procedencia verificable. No se inventan imágenes, reseñas, marcas, especificaciones ni precios. Los campos no entregados por la fuente se muestran como no disponibles.
+- Panel administrativo con catálogo completo, estado de publicación, calidad de datos, datos de comisión, retiro de productos y reordenamiento de tarjetas.
+- Seguimiento de clics y registro separado de conversiones y comisiones afiliadas atribuidas, aprobadas y pagadas cuando la fuente lo permita.
+- Telegram para recibir enlaces y publicar ofertas elegibles.
+- Worker independiente para revalidar productos, renovar datos y actualizar el catálogo.
 
 ## Administración
 
-La administración consulta el catálogo de productos, no solo las tarjetas publicadas. Permite revisar detalles, publicar ofertas elegibles, retirar productos sin borrar su historial, reordenar tarjetas y consultar clics. Las comisiones solo se consideran confirmadas cuando Amazon o AliExpress las reportan y se registran en Central; no se presentan estimaciones como ingresos recibidos.
+La administración debe permitir revisar el universo de productos importados, no solo las tarjetas públicas. Debe facilitar la comparación entre descuento y rentabilidad, identificar oportunidades de comisión alta, revisar la procedencia de los datos y decidir qué productos cumplen las reglas de publicación.
+
+Un producto puede permanecer en el catálogo interno sin estar publicado. Retirarlo de la vitrina no debe borrar su historial ni sus datos útiles para análisis. Las comisiones estimadas nunca deben confundirse con ingresos recibidos; solo se consideran confirmadas o pagadas cuando el marketplace o el programa de afiliados informa ese estado y existe trazabilidad del registro.
 
 ## Arquitectura
 
@@ -38,8 +102,19 @@ La administración consulta el catálogo de productos, no solo las tarjetas publ
 - Fuentes: Amazon y AliExpress.
 - Canal de recepción/publicación: Telegram.
 
-Las migraciones antiguas de pagos y pedidos se conservan como historial de esquema, pero sus rutas, módulos y pantallas ya no forman parte de la aplicación activa.
+Las migraciones antiguas de pagos y pedidos se conservan como historial de esquema, pero sus rutas, módulos y pantallas ya no forman parte de la aplicación activa para productos afiliados. Wompi no debe procesar compras de Amazon o AliExpress.
 
-## Validación y despliegue
+## Criterios de validación
 
-Ejecutar Central CI y CodeQL antes de integrar cambios. Validar la importación de ambas fuentes, el filtro del 40%, las fichas, la galería, el catálogo administrativo, el retiro y reordenamiento de tarjetas, los clics y la publicación en Telegram. No desplegar ni modificar servicios remotos sin autorización explícita.
+Antes de integrar cambios, ejecutar Central CI y CodeQL. Validar por separado:
+
+1. Importación y análisis interno de productos de ambas plataformas sin exigir el 40 % de descuento.
+2. Cobertura de categorías/secciones, paginación, deduplicación y actualización del catálogo.
+3. Verificación del precio actual, precio anterior, descuento, moneda, imágenes, procedencia y vigencia.
+4. Cálculo de comisión potencial con tasas verificadas, conversión COP trazable y estados diferenciados de estimación, atribución, aprobación y pago.
+5. Regla pública estricta: solo publicar productos con descuento real verificado de al menos el 40 % y con los demás controles de calidad satisfechos.
+6. Fichas, galerías, catálogo administrativo, retiro y reordenamiento de tarjetas.
+7. Enlaces de afiliado, seguimiento de clics y redirección al marketplace; sin checkout ni cobros Wompi para productos afiliados.
+8. Publicación en Telegram únicamente de ofertas que cumplan las reglas correspondientes.
+
+No desplegar ni modificar servicios remotos, variables de entorno o integraciones externas sin autorización explícita.
