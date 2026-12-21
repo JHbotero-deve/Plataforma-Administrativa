@@ -1465,6 +1465,15 @@
         }
       }
 
+      const isMarketplaceImage = value => {
+        try {
+          const host = new URL(value, location.origin).hostname.toLowerCase();
+          return host === "media-amazon.com" || host.endsWith(".media-amazon.com") ||
+            host === "ssl-images-amazon.com" || host.endsWith(".ssl-images-amazon.com") ||
+            host === "aliexpress-media.com" || host.endsWith(".aliexpress-media.com") ||
+            host === "alicdn.com" || host.endsWith(".alicdn.com");
+        } catch { return false; }
+      };
       const productImages = p => {
         const seen = new Set();
         return [p?.image_url, ...(Array.isArray(p?.image_gallery) ? p.image_gallery : [])]

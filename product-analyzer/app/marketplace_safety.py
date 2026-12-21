@@ -44,6 +44,8 @@ ALIEXPRESS_API_PATHS = {
     "eco.taobao.com": {"/router/rest"},
 }
 
+OFFICIAL_API_HOSTS = set(AMAZON_API_PATHS) | set(ALIEXPRESS_API_PATHS)
+
 
 class MarketplaceAccessBlocked(requests.RequestException):
     """Raised before a prohibited marketplace request can leave the application."""
@@ -149,6 +151,8 @@ def _is_official_redirect_request(request):
         ):
             return False
     except ValueError:
+        return False
+    if host in OFFICIAL_API_HOSTS or referer_host in OFFICIAL_API_HOSTS:
         return False
     marketplace = marketplace_for_url(parsed.geturl())
     if not marketplace or marketplace_for_url(referer.geturl()) != marketplace:

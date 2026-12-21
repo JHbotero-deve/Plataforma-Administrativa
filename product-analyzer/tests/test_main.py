@@ -24,6 +24,7 @@ class WorkerPipelineTests(unittest.TestCase):
             "aliexpress": {"received": 4, "verified_and_saved": 3, "status": "ok"},
         }
         with (
+            patch.object(main, "init_database") as initialize,
             patch.object(main, "run_marketplace_ingestion", return_value=discovery) as discover,
             patch.object(main, "get_connection", return_value=connection),
             patch.object(main, "expire_catalog") as expire,
@@ -34,8 +35,9 @@ class WorkerPipelineTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             main.run_pipeline()
+        initialize.assert_called_once_with()
         discover.assert_called_once_with(target_per_platform=8)
-        expire.assert_called_once_with()
+        expire.assert_called_once_with(connection)
         enrich.assert_called_once_with(connection, limit=80, max_workers=4)
         publish.assert_not_called()
         score.assert_called_once_with(connection, 7, 30.0)
@@ -49,6 +51,7 @@ class WorkerPipelineTests(unittest.TestCase):
         cursor = connection.cursor.return_value.__enter__.return_value
         cursor.fetchall.side_effect = [[], [], []]
         with (
+            patch.object(main, "init_database") as initialize,
             patch.object(main, "run_marketplace_ingestion", side_effect=RuntimeError("API unavailable")),
             patch.object(main, "get_connection", return_value=connection),
             patch.object(main, "expire_catalog"),
@@ -59,6 +62,7 @@ class WorkerPipelineTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             main.run_pipeline()
+        initialize.assert_called_once_with()
         connection.close.assert_called_once()
 
 

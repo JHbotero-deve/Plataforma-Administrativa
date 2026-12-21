@@ -24,6 +24,7 @@ class AliExpressPromotionBotTests(unittest.TestCase):
                 os.environ,
                 {
                     "ALIEXPRESS_APP_KEY": "app-key",
+                    "ALIEXPRESS_API_ENABLED": "true",
                     "ALIEXPRESS_APP_SECRET": "app-secret",
                     "ALIEXPRESS_TRACKING_ID": "v1",
                 },
@@ -74,6 +75,7 @@ class AliExpressPromotionBotTests(unittest.TestCase):
                 os.environ,
                 {
                     "ALIEXPRESS_APP_KEY": "app-key",
+                    "ALIEXPRESS_API_ENABLED": "true",
                     "ALIEXPRESS_APP_SECRET": "app-secret",
                     "ALIEXPRESS_TRACKING_ID": "v1",
                 },
@@ -111,6 +113,7 @@ class AliExpressPromotionBotTests(unittest.TestCase):
         with (
             patch.dict(os.environ, {
                 "ALIEXPRESS_APP_KEY": "app-key",
+                    "ALIEXPRESS_API_ENABLED": "true",
                 "ALIEXPRESS_APP_SECRET": "app-secret",
             }, clear=True),
             patch.object(affiliate_links.requests, "post", return_value=response),
@@ -290,6 +293,7 @@ class AliExpressPromotionBotTests(unittest.TestCase):
                 os.environ,
                 {
                     "ALIEXPRESS_APP_KEY": "app-key",
+                    "ALIEXPRESS_API_ENABLED": "true",
                     "ALIEXPRESS_APP_SECRET": "app-secret",
                     "ALIEXPRESS_TRACKING_ID": "v1",
                 },

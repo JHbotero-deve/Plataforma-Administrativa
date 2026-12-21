@@ -241,6 +241,16 @@ def normalize_item(item, category, marketplace="www.amazon.com"):
     asin = str(item.get("asin") or "").strip().upper()
     info = item.get("itemInfo") or {}
     title = str(_display_value(info.get("title")) or "").strip()
+    features_data = info.get("features") or {}
+    features = features_data.get("displayValues") or [] if isinstance(features_data, dict) else []
+    brand_data = (info.get("byLineInfo") or {}).get("brand") or {}
+    brand = str(_display_value(brand_data) or "").strip()
+    description_parts = ([f"Marca: {brand}"] if brand else []) + [
+        str(_display_value(feature)).strip()
+        for feature in features
+        if _display_value(feature) and str(_display_value(feature)).strip()
+    ]
+    description = " · ".join(dict.fromkeys(description_parts))[:5000] or None
     raw_url = _safe_url(item.get("detailPageURL"))
     url = _ensure_partner_tag(raw_url) if raw_url else None
     images = item.get("images") or {}
@@ -271,7 +281,7 @@ def normalize_item(item, category, marketplace="www.amazon.com"):
         "platform": "amazon",
         "external_id": asin,
         "title": title[:500],
-        "description": None,
+        "description": description,
         "image_url": image,
         "gallery_urls": gallery[:10],
         "product_url": url,
@@ -288,6 +298,7 @@ def normalize_item(item, category, marketplace="www.amazon.com"):
             "metadata_source": "amazon_creators_api",
             "marketplace": marketplace,
             "partner_tag": _partner_tag(),
+            **({"brand": brand} if brand else {}),
         },
     }
 

@@ -95,8 +95,23 @@ function isSafeExternalUrl(value: string) {
   }
 }
 
+const marketplaceDomains = [
+  "amazon.com", "media-amazon.com", "ssl-images-amazon.com", "images-amazon.com",
+  "aliexpress.com", "aliexpress-media.com", "alicdn.com",
+];
+
 function isSafeImageSource(value: string) {
-  return /^data:image\/(?:png|jpeg|webp);base64,/i.test(value) || isSafeExternalUrl(value);
+  if (/^data:image\/(?:png|jpeg|webp);base64,/i.test(value)) return true;
+  try {
+    const url = new URL(value);
+    const isMarketplace = marketplaceDomains.some(domain =>
+      url.hostname === domain || url.hostname.endsWith("." + domain)
+    );
+    return ["https:", "http:"].includes(url.protocol) &&
+      (!isMarketplace || /\.(?:avif|gif|jpe?g|png|webp)$/i.test(url.pathname));
+  } catch {
+    return false;
+  }
 }
 
 function readStoredProducts(): Product[] {
