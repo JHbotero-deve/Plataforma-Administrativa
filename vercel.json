@@ -139,6 +139,11 @@
       "source": "/admin",
       "destination": "/index.html",
       "permanent": false
+    },
+    {
+      "source": "/publicaciones",
+      "destination": "/admin#publicaciones",
+      "permanent": false
     }
   ]
 }
