@@ -36,6 +36,39 @@ Reglas del análisis interno:
 - Distinguir claramente entre comisión potencial/estimada, conversión atribuida, comisión aprobada y comisión efectivamente pagada.
 - Conservar en el panel los productos que sirven para análisis comercial aunque todavía no sean elegibles para la vitrina pública.
 
+## Presentación de las tarjetas públicas
+
+La tarjeta principal de la tienda debe priorizar la exposición visual del producto y facilitar una decisión rápida. No debe funcionar como una ficha técnica ni mostrar toda la información comercial.
+
+Reglas de diseño de la tarjeta:
+
+- Dar prioridad al espacio de la imagen del producto; usar una imagen grande, clara y representativa, con recorte consistente y sin deformarla.
+- Cuando la fuente proporcione varias imágenes, elegir una imagen principal de calidad para la tarjeta. La galería completa se consulta dentro del módulo de detalles.
+- Mostrar únicamente el nombre/título breve del producto, el precio actual y el porcentaje o valor del descuento.
+- El descuento debe destacarse en rojo y ser fácil de identificar visualmente.
+- No mostrar en la tarjeta principal descripción extensa, especificaciones, vendedor, reseñas, variantes, comisiones ni metadatos internos.
+- Al entrar al detalle, mostrar la ficha completa disponible, galería, descripción, características, variantes, precio, procedencia de los datos y enlace de afiliado.
+- Mantener la tarjeta limpia, visual y consistente en escritorio y móvil, sin sacrificar legibilidad del precio ni del descuento.
+
+La tarjeta pública es una pieza de exposición comercial; el módulo de detalles es el lugar para consultar la información completa.
+
+## Integración con Amazon mientras no exista acceso a API
+
+Actualmente Central no dispone de credenciales ni acceso habilitado a Amazon Creators API/PA-API. No se debe diseñar el funcionamiento actual como si esa API estuviera disponible ni asumir que Amazon entregará credenciales antes de que la cuenta cumpla sus requisitos comerciales.
+
+Mientras no exista acceso autorizado a la API, el flujo de Amazon debe ser **URL-first**:
+
+- El usuario o un proceso autorizado aporta la URL real del producto de Amazon.
+- Central normaliza y resuelve la URL, identifica el producto y recupera desde la página pública únicamente los datos que sean accesibles y permitidos.
+- Intentar completar la ficha y la galería desde la página pública, metadatos estructurados e imágenes accesibles, sin inventar campos ni afirmar que se consultó una API.
+- Conservar la URL original, la URL resuelta, la fecha de consulta y la procedencia de cada campo recuperado.
+- Si Amazon bloquea la consulta o no expone un dato, registrar el campo como pendiente/no disponible y permitir reintentos; no descartar automáticamente el producto antes de intentar completar los datos disponibles.
+- No automatizar eludir controles de acceso, CAPTCHA, autenticación, bloqueos ni límites de Amazon. Respetar sus condiciones de uso y políticas aplicables.
+- No marcar precios, descuentos, disponibilidad, imágenes o comisiones como verificados si no existe evidencia suficiente y reciente.
+- Cuando Central obtenga acceso oficial a una API de Amazon, incorporar el conector autorizado como fuente adicional y mantener URL-first como mecanismo de importación/revalidación permitido, sin duplicar productos.
+
+La ausencia de API no significa que debamos inventar datos ni dejar de desarrollar el flujo de importación por URL. Significa que debemos ser explícitos sobre los límites de extracción pública y diseñar una recuperación progresiva y trazable.
+
 ## Separación obligatoria de criterios
 
 El descuento mínimo del 40 % aplica a la **publicación en la tienda pública**, no a la admisión ni al análisis del catálogo interno.
