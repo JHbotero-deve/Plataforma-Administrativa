@@ -72,7 +72,7 @@ const money=(v,c)=>{
 const images=p=>[p.image_url,...(Array.isArray(p.image_gallery)?p.image_gallery:[])]
   .filter((x,i,a)=>typeof x==="string"&&/^https:\/\//i.test(x)&&!BAD_IMG.test(x)&&a.indexOf(x)===i);
 const source=p=>String(p.platform||"").toLowerCase()==="aliexpress"?"AliExpress":"Amazon";
-const slug=location.pathname.split("/").filter(Boolean).pop()||"";
+const slug=new URLSearchParams(location.search).get("slug")||location.pathname.split("/").filter(Boolean).pop()||"";
 const match=slug.match(/-(\d+)$/);
 const routeId=match?Number(match[1]):0;
 let currentImgs=[];
