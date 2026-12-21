@@ -132,7 +132,7 @@
     },
     {
       "source": "/producto/:slug",
-      "destination": "/producto.html",
+      "destination": "/producto.html?slug=:slug",
       "permanent": false
     },
     {
