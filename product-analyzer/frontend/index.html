@@ -1798,18 +1798,28 @@
           get("/intelligence/overview"),
           get("/pipeline/metrics")
         ]);
-        const items = itemsRes.status === "fulfilled" ? itemsRes.value : [];
-        const top = topRes.status === "fulfilled" ? topRes.value : [];
-        if (itemsRes.status === "fulfilled") {
+        const itemsOk = itemsRes.status === "fulfilled" && Array.isArray(itemsRes.value);
+        const topOk = topRes.status === "fulfilled" && Array.isArray(topRes.value);
+        const items = itemsOk ? itemsRes.value : [];
+        const top = topOk ? topRes.value : [];
+        if (itemsOk) {
           $("count").textContent = items.length;
           $("last").textContent = date(items.map(x => x.updated_at).filter(Boolean).sort().pop());
           $("aeCount").textContent = items.filter(x => String(x.platform || "").toLowerCase() === "aliexpress").length;
           $("amzCount").textContent = items.filter(x => String(x.platform || "").toLowerCase() === "amazon").length;
           $("updated").textContent = new Date().toLocaleTimeString("es-CO");
+        } else {
+          ["count", "last", "aeCount", "amzCount"].forEach(id => $(id).textContent = "—");
         }
-        const displayProducts = top.length ? top : items.slice().sort((a, b) => Number(b.opportunity_score || 0) - Number(a.opportunity_score || 0));
-        radarProducts = displayProducts;
-        $("featured").innerHTML = displayProducts.length ? displayProducts.map(card).join("") : '<div class="empty">Sin oportunidades activas por ahora.</div>';
+        radarProducts = top;
+        if (topOk) {
+          $("featured").innerHTML = top.length ? top.map(card).join("") : '<div class="empty">No hay oportunidades verificadas disponibles.</div>';
+        } else {
+          const error = topRes.status === "rejected" ? topRes.reason : new Error("La respuesta de oportunidades no tiene el formato esperado.");
+          const sessionRequired = requireSession(itemsRes.status === "rejected" ? itemsRes.reason : null) || requireSession(error);
+          $("featured").innerHTML = '<div class="empty">' + esc(sessionRequired ? "Inicia sesión para consultar las oportunidades." : "No fue posible consultar las oportunidades: " + error.message) + '</div>';
+        }
+        if (itemsRes.status === "rejected") requireSession(itemsRes.reason);
         if (intelRes.status === "fulfilled") renderIntelligence(intelRes.value);
         if (pipeRes.status === "fulfilled") {
           const platforms = Array.isArray(pipeRes.value.platforms) ? pipeRes.value.platforms : [];
@@ -1817,7 +1827,8 @@
           const ae = platforms.find(x => x.platform === "aliexpress") || {};
           $("pipelineMeta").textContent = "Amazon " + Number(amz.product_count || 0) + " · AliExpress " + Number(ae.product_count || 0) + " · Obs " + date(pipeRes.value.observed_at);
         }
-        setStatus(itemsRes.status === "fulfilled" ? "ok" : "warn", itemsRes.status === "fulfilled" ? "Central conectado" : "Modo parcial");
+        const connected = itemsOk && topOk;
+        setStatus(connected ? "ok" : "warn", connected ? "Central conectado" : "Conexión parcial");
       }
 
       document.addEventListener("click", async event => {
