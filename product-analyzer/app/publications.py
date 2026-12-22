@@ -356,25 +356,25 @@ def publish_card(payload: PublicationPayload):
                 category=product.get("category"),
                 platform=product.get("platform"),
             )
-            if not offer:
-                raise HTTPException(
-                    status_code=422,
-                    detail="Solo se pueden publicar productos con descuento real verificado del 40% o superior.",
-                )
             canonical_title = product["title"]
             canonical_image = product["image_url"] or ((product["image_gallery"] or [None])[0])
             canonical_url = product["affiliate_url"] or product["product_url"]
             canonical_price = product["current_price"]
-            currency = product["currency"] or "COP"
+            currency = product["currency"] or ("USD" if str(product["platform"]).lower() == "amazon" else "COP")
             price_display = (
                 f"$ {canonical_price:,.0f} {currency}"
                 if currency.upper() == "COP" and canonical_price is not None
                 else (f"{canonical_price:,.2f} {currency}" if canonical_price is not None else None)
             )
+            subtitle_text = (
+                f"-{offer['discount_pct']:.0f}% OFF · descuento verificado"
+                if offer
+                else "Disponible en comercio"
+            )
             payload = payload.model_copy(
                 update={
                     "title": canonical_title,
-                    "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
+                    "subtitle": subtitle_text,
                     "image_url": canonical_image,
                     "product_url": canonical_url,
                     "sale_price": canonical_price,
@@ -471,21 +471,21 @@ def update_publication(publication_id: int, payload: PublicationPayload):
                 category=current.get("category"),
                 platform=current.get("platform"),
             )
-            if not offer:
-                raise HTTPException(
-                    status_code=422,
-                    detail="La publicación debe mantener un descuento real verificado del 40% o superior.",
-                )
-            currency = current["currency"] or "COP"
+            currency = current["currency"] or ("USD" if str(current["platform"]).lower() == "amazon" else "COP")
             price_display = (
                 f"$ {current['current_price']:,.0f} {currency}"
                 if currency.upper() == "COP" and current["current_price"] is not None
                 else (f"{current['current_price']:,.2f} {currency}" if current["current_price"] is not None else None)
             )
+            subtitle_text = (
+                f"-{offer['discount_pct']:.0f}% OFF · descuento verificado"
+                if offer
+                else "Disponible en comercio"
+            )
             payload = payload.model_copy(
                 update={
                     "title": current["title"],
-                    "subtitle": f"-{offer['discount_pct']:.0f}% OFF · descuento verificado",
+                    "subtitle": subtitle_text,
                     "image_url": current["image_url"] or ((current["image_gallery"] or [None])[0]),
                     "product_url": current["affiliate_url"] or current["product_url"],
                     "sale_price": current["current_price"],
@@ -532,6 +532,9 @@ def update_publication(publication_id: int, payload: PublicationPayload):
         conn.commit()
         return result
     except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
         conn.rollback()
         raise
     finally:
