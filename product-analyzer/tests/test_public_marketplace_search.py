@@ -1,0 +1,53 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+APP_PATH = Path(__file__).resolve().parents[1] / "app"
+sys.path.insert(0, str(APP_PATH))
+
+import public_marketplace_search
+
+
+class PublicMarketplaceSearchTests(unittest.TestCase):
+    def _feed(self, link, title="Producto de prueba - Amazon.com"):
+        return f"<rss><channel><item><title>{title}</title><link>{link}</link></item></channel></rss>".encode()
+
+    def test_amazon_search_returns_only_real_product_detail_urls(self):
+        response = MagicMock()
+        response.content = self._feed("https://www.amazon.com/dp/B000000001")
+        response.raise_for_status.return_value = None
+        with patch.object(public_marketplace_search.requests, "get", return_value=response) as request:
+            results = public_marketplace_search.search_public_marketplace("amazon", "auriculares", 2)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["external_id"], "B000000001")
+        self.assertEqual(results[0]["source_metadata"]["discovery_source"], "bing_public_rss")
+        self.assertEqual(request.call_args.kwargs["params"]["format"], "rss")
+
+    def test_aliexpress_search_returns_item_page_without_api_credentials(self):
+        response = MagicMock()
+        response.content = self._feed("https://www.aliexpress.com/item/1005001234567890.html", "Audífonos - AliExpress")
+        response.raise_for_status.return_value = None
+        with patch.object(public_marketplace_search.requests, "get", return_value=response):
+            results = public_marketplace_search.search_public_marketplace("aliexpress", "audifonos", 2)
+        self.assertEqual(results[0]["external_id"], "1005001234567890")
+        self.assertEqual(results[0]["platform"], "aliexpress")
+
+    def test_search_pages_and_non_marketplace_links_are_rejected(self):
+        response = MagicMock()
+        response.content = self._feed("https://www.amazon.com/s?k=auriculares")
+        response.raise_for_status.return_value = None
+        with patch.object(public_marketplace_search.requests, "get", return_value=response):
+            self.assertEqual(public_marketplace_search.search_public_marketplace("amazon", "auriculares"), [])
+
+    def test_invalid_feed_is_reported(self):
+        response = MagicMock()
+        response.content = b"<rss>"
+        response.raise_for_status.return_value = None
+        with patch.object(public_marketplace_search.requests, "get", return_value=response):
+            with self.assertRaises(RuntimeError):
+                public_marketplace_search.search_public_marketplace("amazon", "auriculares")
+
+
+if __name__ == "__main__":
+    unittest.main()
