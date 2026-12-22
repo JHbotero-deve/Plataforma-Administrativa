@@ -1273,7 +1273,7 @@
           </div>
           <div class="pub-actions">
             <button class="btn small" id="reloadAdminCatalog" type="button">Actualizar catálogo</button>
-            <button class="btn primary small" id="syncSources" type="button">Buscar y verificar ofertas</button>
+            <button class="btn primary small" id="syncSources" type="button">Revalidar y publicar ofertas</button>
           </div>
         </div>
         <div id="adminCatalogSummary" class="pub-empty">Cargando productos del catálogo…</div>
@@ -1746,7 +1746,8 @@
           summary.textContent = rows.length + " productos · " + published + " publicados.";
           host.innerHTML = rows.map(r => {
             const img = productImage(r);
-            return '<article class="pub-row"><div class="pub-row-main">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px">' : '') + '<h3>' + esc(r.title || "Sin título") + '</h3></div><div class="pub-row-metrics"><div class="pub-row-price">' + esc(money(r.current_price, r.currency)) + '</div></div><div class="pub-actions"><button class="btn small" type="button" data-catalog-delete="' + esc(r.id) + '">Retirar</button></div></article>';
+            const status = r.is_published ? "Visible en tienda" : r.catalog_status === "stale" ? "Vencido · requiere revalidación" : r.data_quality === "verified" ? "Verificado · pendiente de publicación" : "Datos incompletos";
+            return '<article class="pub-row"><div class="pub-row-main">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px">' : '') + '<h3>' + esc(r.title || "Sin título") + '</h3><div class="pub-meta">' + esc(r.platform || "Origen") + ' · ' + esc(r.category || "Sin categoría") + '</div><div class="pub-row-state">' + esc(status) + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + esc(money(r.current_price, r.currency)) + '</div></div><div class="pub-actions"><button class="btn small" type="button" data-catalog-delete="' + esc(r.id) + '">Retirar</button></div></article>';
           }).join("") || '<div class="empty">Sin productos.</div>';
         } catch (error) {
           if (!requireSession(error)) summary.textContent = error.message;
@@ -2030,10 +2031,12 @@
         const btn = $("syncSources");
         if (btn) btn.disabled = true;
         try {
-          const r = await fetch(API + "/sources/sync", requestOptions({ method: "POST" }));
+          const r = await fetch(API + "/catalog/sync", requestOptions({ method: "POST" }));
           const data = await r.json().catch(() => ({}));
           if (!r.ok) throw Object.assign(new Error(data.detail || "HTTP " + r.status), { status: r.status });
-          await Promise.allSettled([load(), loadAdminCatalog(), loadPublications()]);
+          await Promise.allSettled([load(), loadAdminCatalog(), loadPublications(), loadSectionSettings()]);
+          const published = Number(data.result?.published || 0);
+          $("adminCatalogSummary").textContent += data.status === "completed" ? " · " + published + " ofertas verificadas publicadas o actualizadas." : " · La sincronización ya estaba en ejecución.";
         } finally {
           if (btn) btn.disabled = false;
         }
