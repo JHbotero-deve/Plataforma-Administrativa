@@ -64,6 +64,7 @@ class VercelWorkerTests(unittest.TestCase):
         ):
             vercel_worker._wait_for_database()
         self.assertEqual(initialize.call_count, 2)
+        self.assertEqual(initialize.call_count, 2)
         sleep.assert_called_once_with(30)
 
     def test_job_failure_does_not_stop_worker(self):

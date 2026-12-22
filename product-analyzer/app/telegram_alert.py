@@ -15,18 +15,16 @@ import math
 import os
 import re
 import time
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
 import requests
 
-from analysis import score_product
 from db import get_connection, upsert_product
 from init_db import init_database
-from url_import import detect_platform, import_url
+from url_import import import_url
 from product_sources import (
     ALLOWED_CATEGORIES,
     enrich_product,
-    enrich_pending_products,
     _is_placeholder_title,
     _is_placeholder_image_url,
 )
@@ -34,13 +32,20 @@ from product_sources import (
 POLL_INTERVAL = int(os.getenv("TELEGRAM_POLL_INTERVAL", "3"))
 API_BASE = "https://api.telegram.org"
 ALLOWED_PLATFORMS = {"amazon", "aliexpress"}
-BAD_IMAGE_RE = re.compile(r"(\.svg($|\?)|01rrzVoKd5L|enlace-de-la-imagen\.jpg|placeholder|example\.com)", re.I)
+BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|enlace-de-la-imagen\.jpg|placeholder|example\.com)",
+    re.I,
+)
 
 
 def _env(name, default=""):
     target = name.replace("\u00a0", "").strip().casefold()
     for key, candidate in os.environ.items():
-        if key.replace("\u00a0", "").strip().casefold() == target and candidate is not None and str(candidate).strip():
+        if (
+            key.replace("\u00a0", "").strip().casefold() == target
+            and candidate is not None
+            and str(candidate).strip()
+        ):
             return str(candidate).strip()
     return default
 
@@ -103,15 +108,15 @@ def _product_link(value):
     return url if len(url) <= 1000 and _is_http_url(url) else None
 
 
-def _product_images(product):
-    return []
-
-
 def _has_product_image(product):
     gallery = product.get("image_gallery") if isinstance(product, dict) else None
     if not isinstance(gallery, (list, tuple)):
         gallery = []
-    usable = lambda v: bool(_product_link(v) and not _is_placeholder_image_url(v) and not BAD_IMAGE_RE.search(str(v)))
+    usable = lambda v: bool(
+        _product_link(v)
+        and not _is_placeholder_image_url(v)
+        and not BAD_IMAGE_RE.search(str(v))
+    )
     return bool(usable(product.get("image_url")) or any(usable(v) for v in gallery))
 
 
@@ -138,7 +143,14 @@ def _queue_path() -> _Path:
     return _Path(base) / "entradas_telegram.jsonl"
 
 
-def _enqueue_url_first(url: str, category: str | None = None, title: str | None = None, price=None, image_url=None, currency=None) -> dict:
+def _enqueue_url_first(
+    url: str,
+    category: str | None = None,
+    title: str | None = None,
+    price=None,
+    image_url=None,
+    currency=None,
+) -> dict:
     platform = "aliexpress" if "aliexpress." in url.lower() else "amazon"
     norm_url = _normalize_affiliate_url(url, platform)
     cat = (category or "otros").strip().lower()
@@ -162,7 +174,6 @@ def _enqueue_url_first(url: str, category: str | None = None, title: str | None 
     return record
 
 
-# === COMPETITIVE_ADMIN_ENRICH ===
 def _competitive_admin_lines(p) -> str:
     if not isinstance(p, dict):
         return ""
@@ -197,9 +208,29 @@ def _format_product(p):
     metadata = p.get("source_metadata") or {}
     field_sources = metadata.get("field_sources") or {}
     verified_sources = {"public_product_page", "user"}
-    rating = html.escape(str(p.get("rating") if field_sources.get("rating") in verified_sources and p.get("rating") is not None else "N/D")[:20])
-    reviews = html.escape(str(p.get("reviews_count") if field_sources.get("reviews_count") in verified_sources and p.get("reviews_count") is not None else "N/D")[:20])
-    sales = html.escape(str(p.get("sales_estimate") if field_sources.get("sales_estimate") in verified_sources and p.get("sales_estimate") is not None else "N/D")[:20])
+    rating = html.escape(
+        str(
+            p.get("rating")
+            if field_sources.get("rating") in verified_sources and p.get("rating") is not None
+            else "N/D"
+        )[:20]
+    )
+    reviews = html.escape(
+        str(
+            p.get("reviews_count")
+            if field_sources.get("reviews_count") in verified_sources
+            and p.get("reviews_count") is not None
+            else "N/D"
+        )[:20]
+    )
+    sales = html.escape(
+        str(
+            p.get("sales_estimate")
+            if field_sources.get("sales_estimate") in verified_sources
+            and p.get("sales_estimate") is not None
+            else "N/D"
+        )[:20]
+    )
     url = _store_link()
     seller_name = str(p.get("seller_name") or "").strip()
     seller_url = _product_link(p.get("seller_url"))
@@ -219,8 +250,12 @@ def _format_product(p):
         f"<b>{title}</b>",
         f"Precio: {('$ ' + f'{float(price):,.0f}' if currency == 'COP' else '$ ' + f'{float(price):,.2f}') + ' ' + currency if price is not None else 'N/D'}".strip(),
         *(
-            [f"Descuento real: -{round((1.0 - float(price) / float(metadata['previous_price'])) * 100)}% (antes $ {float(metadata['previous_price']):,.0f} {currency})"]
-            if price is not None and metadata.get("previous_price") and float(metadata["previous_price"]) > float(price)
+            [
+                f"Descuento real: -{round((1.0 - float(price) / float(metadata['previous_price'])) * 100)}% (antes $ {float(metadata['previous_price']):,.0f} {currency})"
+            ]
+            if price is not None
+            and metadata.get("previous_price")
+            and float(metadata["previous_price"]) > float(price)
             else []
         ),
         f"Oportunidad: {_score_text(p.get('opportunity_score'))}/100",
@@ -249,7 +284,11 @@ def _format_product(p):
 
 def _send_product(token, chat_id, product):
     url = _store_link()
-    reply_markup = {"inline_keyboard": [[{"text": "🛒 Abrir Producto en Tienda", "url": url}]]} if url else None
+    reply_markup = (
+        {"inline_keyboard": [[{"text": "🛒 Abrir Producto en Tienda", "url": url}]]}
+        if url
+        else None
+    )
     return _send(token, chat_id, _format_product(product), reply_markup=reply_markup)
 
 
@@ -257,26 +296,228 @@ def _send_imported(token, chat_id, product_id, payload, score, header):
     if isinstance(payload, dict) and payload.get("queued"):
         link = _product_link(payload.get("url"))
         msg = (
-            header + "\n"
+            header
+            + "\n"
             + "Guardado en cola URL-first (sin exigir API): "
-            + (f'<a href="{html.escape(link, quote=True)}">{html.escape(payload["url"][:120])}</a>' if link else html.escape(str(payload.get("url") or "")))
+            + (
+                f'<a href="{html.escape(link, quote=True)}">{html.escape(payload["url"][:120])}</a>'
+                if link
+                else html.escape(str(payload.get("url") or ""))
+            )
         )
         return _send(token, chat_id, msg)
-    rows = _products_by_ids([product_id], limit=1) if product_id else []
-    if rows:
+    if isinstance(payload, dict) and payload.get("published_in_central") is not None:
         if not _send(token, chat_id, header):
             return False
-        return _send_product(token, chat_id, rows[0])
-    score_text = f"Score: {float(score):.1f}/100" if score is not None else "Score pendiente: completa precio y categoría con /agregar"
+        return _send_product(token, chat_id, payload)
+    score_text = (
+        f"Score: {float(score):.1f}/100"
+        if score is not None
+        else "Score pendiente: completa precio y categoría con /agregar"
+    )
     link = _product_link(payload.get("affiliate_url") or payload.get("product_url"))
     message = (
-        header + "\n"
-        + html.escape(str(payload.get("title") or "Producto")[:250]) + "\n"
-        + "Plataforma: " + html.escape(str(payload.get("platform") or "url")) + "\n"
-        + score_text + "\n"
-        + (f'<a href="{html.escape(link, quote=True)}">Abrir producto original</a>' if link else "Enlace original no disponible")
+        header
+        + "\n"
+        + html.escape(str(payload.get("title") or "Producto")[:250])
+        + "\n"
+        + "Plataforma: "
+        + html.escape(str(payload.get("platform") or "url"))
+        + "\n"
+        + score_text
+        + "\n"
+        + (
+            f'<a href="{html.escape(link, quote=True)}">Abrir producto original</a>'
+            if link
+            else "Enlace original no disponible"
+        )
     )
     return _send(token, chat_id, message)
+
+
+def _add_url(argument, title=None):
+    parts = [part.strip() for part in (argument or "").split("|")]
+    if not parts or not parts[0]:
+        return (
+            None,
+            "Uso: /agregar URL (opcional: categoría|URL|precio|título|imagen|moneda)",
+            None,
+        )
+
+    if parts[0].lower() in ALLOWED_CATEGORIES:
+        category = parts[0].lower()
+        if len(parts) < 2 or not parts[1]:
+            return None, "Incluye la URL después de la categoría.", None
+        url = parts[1]
+        details = parts[2:]
+    else:
+        category = None
+        url = parts[0]
+        details = parts[1:]
+
+    if not _is_http_url(url):
+        return None, "URL inválida.", None
+
+    price = None
+    if details and details[0]:
+        price = float(details[0].replace(",", "."))
+        if not math.isfinite(price) or price <= 0:
+            return None, "El precio debe ser mayor que cero.", None
+
+    manual_title = title or (details[1] if len(details) > 1 and details[1] else None)
+    manual_img = details[2] if len(details) > 2 and details[2] else None
+    manual_curr = details[3] if len(details) > 3 and details[3] else None
+
+    try:
+        product = import_url(
+            url,
+            category,
+            title=manual_title,
+            price=price,
+            image_url=manual_img,
+            currency=manual_curr,
+        )
+        try:
+            product = enrich_product(product)
+        except Exception:
+            pass
+        cat = category or product.get("category") or "otros"
+        product["product_url"] = _normalize_affiliate_url(
+            product.get("product_url") or url,
+            product.get("platform") or "amazon",
+        )
+        conn = get_connection()
+        try:
+            product_id = upsert_product(conn, product.get("platform") or "amazon", cat, product)
+            from app.pricing import publish_catalog_product
+
+            offer = publish_catalog_product(conn, product_id, product)
+            product["published_in_central"] = bool(offer)
+            return product_id, product, None
+        finally:
+            conn.close()
+    except Exception:
+        rec = _enqueue_url_first(
+            url,
+            category=category,
+            title=manual_title,
+            price=price,
+            image_url=manual_img,
+            currency=manual_curr,
+        )
+        return "QUEUED", {**rec, "queued": True}, None
+
+
+def _search_external_candidates(query: str, platform: str, limit: int = 2):
+    q = " ".join((query or "").split()).strip()
+    if not q:
+        return []
+    candidates = []
+    try:
+        from marketplace_search import search_marketplace  # type: ignore
+
+        rows = search_marketplace(q, platform=platform, limit=limit) or []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            url = _product_link(row.get("url") or row.get("product_url"))
+            if not url:
+                continue
+            candidates.append(
+                {
+                    "title": str(row.get("title") or q)[:180],
+                    "url": _normalize_affiliate_url(url, platform),
+                    "price": row.get("price"),
+                    "currency": row.get("currency") or ("USD" if platform == "amazon" else "COP"),
+                    "image_url": row.get("image_url"),
+                    "platform": platform,
+                }
+            )
+    except Exception:
+        pass
+
+    if not candidates:
+        if platform == "amazon":
+            tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
+            search_url = f"https://www.amazon.com/s?k={quote(q)}" + (
+                f"&tag={quote(tag)}" if tag else ""
+            )
+        else:
+            search_url = (
+                f"https://www.aliexpress.com/w/wholesale-{quote(q.replace(' ', '-'))}.html"
+            )
+        candidates.append(
+            {
+                "title": f"Búsqueda {platform}: {q}",
+                "url": search_url,
+                "price": None,
+                "currency": "USD" if platform == "amazon" else "COP",
+                "image_url": None,
+                "platform": platform,
+                "is_search_fallback": True,
+            }
+        )
+    return candidates[:limit]
+
+
+def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
+    raw = " ".join((query or "").split())[:120]
+    if not raw:
+        return _send(
+            token,
+            chat_id,
+            "Uso: /buscar [categoria|]producto  |  /amazon producto  |  /aliexpress producto",
+        )
+    if "|" in raw:
+        maybe_cat, rest = raw.split("|", 1)
+        cat = maybe_cat.strip().lower()
+        q = rest.strip()
+        if cat not in ALLOWED_CATEGORIES:
+            cat = "tecnologia"
+            q = raw
+    else:
+        cat = "tecnologia"
+        q = raw
+    try:
+        from marketplace_search import search_and_publish as mp_search_and_publish
+        res = mp_search_and_publish(q, limit=6, category=cat)
+        if isinstance(res, dict):
+            published_count = (
+                res.get("published")
+                or res.get("imported")
+                or res.get("count")
+                or len(res.get("items") or res.get("products") or [])
+            )
+            if published_count:
+                store_url = html.escape(_store_link(), quote=True)
+                msg = (
+                    "<b>Busqueda automatica completada</b>\n"
+                    f"Consulta: {html.escape(q)}\n"
+                    f"Categoria: <code>{html.escape(cat)}</code>\n"
+                    f"Procesados/publicados: <b>{published_count}</b>\n"
+                    f'<a href="{store_url}">Abrir tienda</a>'
+                )
+                return _send(token, chat_id, msg)
+    except Exception as exc:
+        print(f"[telegram-bot] marketplace_search error: {type(exc).__name__}: {exc}")
+
+    fallbacks = []
+    for plat in platforms:
+        if plat == "amazon":
+            tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
+            url = f"https://www.amazon.com/s?k={quote(q)}" + (f"&tag={quote(tag)}" if tag else "")
+        else:
+            url = f"https://www.aliexpress.com/w/wholesale-{quote(q.replace(' ', '-'))}.html"
+        fallbacks.append(f'• <a href="{html.escape(url, quote=True)}">{html.escape(plat.capitalize())}</a>')
+    msg = (
+        f"<b>Sin resultados directos de {html.escape(q)}</b>\n"
+        + "\n".join(fallbacks)
+        + "\nEnvia una URL directa del producto para importarlo y publicarlo."
+    )
+    return _send(token, chat_id, msg)
+
+def _product_images(product):
+    return []
 
 
 def _top_products(limit=25):
@@ -341,89 +582,6 @@ def _search_products(term, limit=8):
     finally:
         conn.close()
 
-
-def _products_by_ids(product_ids, limit=8):
-    if not product_ids:
-        return []
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url, p.image_url, p.image_gallery,
-                       p.description, p.source_metadata, seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.rating, p.reviews_count, p.sales_estimate,
-                       pl.name AS platform, c.name AS category,
-                       COALESCE(s.price_score, 0) AS price_score,
-                       COALESCE(s.demand_score, 0) AS demand_score,
-                       COALESCE(s.trend_score, 0) AS trend_score,
-                       COALESCE(s.opportunity_score, 0) AS opportunity_score
-                FROM products p
-                JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN categories c ON c.id = p.category_id
-                LEFT JOIN sellers seller ON seller.id = p.seller_id
-                LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE AND p.id = ANY(%s)
-                ORDER BY COALESCE(s.opportunity_score, 0) DESC
-                LIMIT %s
-                """,
-                (product_ids, limit),
-            )
-            return cur.fetchall() or []
-    finally:
-        conn.close()
-
-
-def _add_url(argument, title=None):
-    parts = [part.strip() for part in (argument or "").split("|")]
-    if not parts or not parts[0]:
-        return None, "Uso: /agregar URL (opcional: categoría|URL|precio|título|imagen|moneda)", None
-
-    if parts[0].lower() in ALLOWED_CATEGORIES:
-        category = parts[0].lower()
-        if len(parts) < 2 or not parts[1]:
-            return None, "Incluye la URL después de la categoría.", None
-        url = parts[1]
-        details = parts[2:]
-    else:
-        category = None
-        url = parts[0]
-        details = parts[1:]
-
-    if not _is_http_url(url):
-        return None, "URL inválida.", None
-
-    price = None
-    if details and details[0]:
-        price = float(details[0].replace(",", "."))
-        if not math.isfinite(price) or price <= 0:
-            return None, "El precio debe ser mayor que cero.", None
-
-    manual_title = title or (details[1] if len(details) > 1 and details[1] else None)
-    manual_img = details[2] if len(details) > 2 and details[2] else None
-    manual_curr = details[3] if len(details) > 3 and details[3] else None
-
-    # 1) Intento de importación directa sin bloquear la cola si el API/scraping falla
-    try:
-        product = import_url(url, category, title=manual_title, price=price, image_url=manual_img, currency=manual_curr)
-        try:
-            product = enrich_product(product)
-        except Exception:
-            pass
-        cat = category or product.get("category") or "otros"
-        product["product_url"] = _normalize_affiliate_url(product.get("product_url") or url, product.get("platform") or "amazon")
-        conn = get_connection()
-        try:
-            product_id = upsert_product(conn, product.get("platform") or "amazon", cat, product)
-            return product_id, product, None
-        finally:
-            conn.close()
-    except Exception:
-        # 2) Fallback URL-first: encola para lote real sin exigir APIs externas
-        rec = _enqueue_url_first(url, category=category, title=manual_title, price=price, image_url=manual_img, currency=manual_curr)
-        return "QUEUED", {**rec, "queued": True}, None
-
-
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
     if match:
@@ -458,7 +616,7 @@ def _handle(token, chat_id, text):
             "/estado — conteo en Neon",
         )
 
-    if command in ("/agregar", "/producto"):
+    if command in ("/agregar", "/producto", "/inyectar"):
         result, payload, score = _add_url(argument)
         if result is None:
             return _send(token, chat_id, "<b>Error</b>\n" + html.escape(str(payload)))
@@ -488,14 +646,29 @@ def _handle(token, chat_id, text):
                 _send_product(token, chat_id, item)
         return True
 
-    if command == "/buscar":
-        rows = _search_products(argument[:100], limit=8)
+    if command in ("/buscar", "/search"):
+        rows = _search_products(argument, limit=8)
         if not rows:
-            return _send(token, chat_id, "Sin coincidencias. Envía una URL para encolarla.")
-        for idx, r in enumerate(rows, 1):
+            term = " ".join(argument.split())[:100]
+            if not term:
+                return _send(token, chat_id, "Sin coincidencias en el catálogo. Uso: /buscar término")
+            from urllib.parse import quote
+            amazon_url = "https://www.amazon.com/s?k=" + quote(term)
+            aliexpress_url = (
+                "https://www.aliexpress.com/w/wholesale-"
+                + quote(term.replace(" ", "-"))
+                + ".html"
+            )
+            message = (
+                "<b>Sin coincidencias</b> para " + html.escape(term) + "\n"
+                + '<a href="' + html.escape(amazon_url, quote=True) + '">Amazon</a>\n'
+                + '<a href="' + html.escape(aliexpress_url, quote=True) + '">AliExpress</a>\n'
+                + "Envía una URL directa del producto para importarlo."
+            )
+            return _send(token, chat_id, message)
+        for r in rows:
             item = dict(r) if isinstance(r, dict) else {}
             if item:
-                item["title"] = f"{idx}. {item.get('title') or 'Producto'}"
                 _send_product(token, chat_id, item)
         return True
 
@@ -533,14 +706,17 @@ def run_bot():
     if not token or not (_env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")):
         print("[telegram-bot] faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID.")
         return
-    init_database()
     offset = None
     while True:
         try:
             params = {"timeout": 25}
             if offset is not None:
                 params["offset"] = offset
-            resp = requests.get(f"{API_BASE}/bot{token}/getUpdates", params=params, timeout=35)
+            resp = requests.get(
+                f"{API_BASE}/bot{token}/getUpdates",
+                params=params,
+                timeout=35,
+            )
             resp.raise_for_status()
             data = resp.json()
             for upd in data.get("result", []):

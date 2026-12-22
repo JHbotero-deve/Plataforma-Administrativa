@@ -46,13 +46,8 @@ def compute_demand_score(rating, reviews_count, sales_estimate) -> float:
         return 50.0
 
     rating_component = (max(0.0, min(5.0, rating_f or 0.0)) / 5.0) * 40.0
-    reviews_component = min(math.log10(reviews_f + 1.0) * 10.0, 30.0) if has_reviews else 0.0
-    sales_component = min(math.log10(sales_f + 1.0) * 12.0, 30.0) if has_sales else 0.0
-
-    # Si falta reseña/venta pero hay rating verificado, reescala suavemente sin castigar a 0.
-    if has_rating and not has_reviews and not has_sales:
-        return round(max(0.0, min(100.0, rating_component * 1.6 + 10.0)), 2)
-
+    reviews_component = min(reviews_f / 5.0, 30.0) if has_reviews else 0.0
+    sales_component = min(sales_f / 10.0, 30.0) if has_sales else 0.0
     return round(max(0.0, min(100.0, rating_component + reviews_component + sales_component)), 2)
 
 
@@ -109,7 +104,7 @@ def score_product(conn, product_id: int, category_avg_price: float):
 
     def verified_val(col_name):
         src = field_sources.get(col_name)
-        if src in _VERIFIED_SOURCES or src is None:
+        if src in _VERIFIED_SOURCES:
             return p.get(col_name)
         return None
 

@@ -209,18 +209,33 @@ def upsert_product(conn, platform_name: str, category_name: str, product: dict):
                     )
                     WHEN EXCLUDED.source_metadata->>'import_method' = 'authorized_cli_url'
                     THEN jsonb_set(
-                        COALESCE(products.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata,
-                        '{field_sources}',
-                        (
-                            CASE WHEN jsonb_typeof(products.source_metadata->'field_sources') = 'object'
-                                 THEN products.source_metadata->'field_sources' ELSE '{}'::jsonb END
-                            ||
-                            CASE WHEN jsonb_typeof(EXCLUDED.source_metadata->'field_sources') = 'object'
-                                 THEN EXCLUDED.source_metadata->'field_sources' ELSE '{}'::jsonb END
+                        jsonb_set(
+                            COALESCE(products.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata,
+                            '{field_sources}',
+                            (
+                                CASE WHEN jsonb_typeof(products.source_metadata->'field_sources') = 'object'
+                                     THEN COALESCE(products.source_metadata->'field_sources', '{}'::jsonb) ELSE '{}'::jsonb END
+                                ||
+                                CASE WHEN jsonb_typeof(EXCLUDED.source_metadata->'field_sources') = 'object'
+                                     THEN COALESCE(EXCLUDED.source_metadata->'field_sources', '{}'::jsonb) ELSE '{}'::jsonb END
+                            ),
+                            TRUE
+                        ),
+                        '{missing_fields}',
+                        COALESCE(EXCLUDED.source_metadata->'missing_fields', '[]'::jsonb) - ARRAY(
+                            SELECT jsonb_object_keys(
+                                (
+                                    CASE WHEN jsonb_typeof(products.source_metadata->'field_sources') = 'object'
+                                         THEN COALESCE(products.source_metadata->'field_sources', '{}'::jsonb) ELSE '{}'::jsonb END
+                                    ||
+                                    CASE WHEN jsonb_typeof(EXCLUDED.source_metadata->'field_sources') = 'object'
+                                         THEN COALESCE(EXCLUDED.source_metadata->'field_sources', '{}'::jsonb) ELSE '{}'::jsonb END
+                                )
+                            )
                         ),
                         TRUE
                     )
-                    ELSE COALESCE(products.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata
+                    ELSE EXCLUDED.source_metadata
                 END,
                 catalog_batch_id = NOW(),
                 catalog_expires_at = NOW() + INTERVAL '48 hours',
