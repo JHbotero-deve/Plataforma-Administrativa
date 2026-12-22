@@ -26,7 +26,7 @@ def _settings() -> tuple[str, str, str]:
     email = os.getenv("CENTRAL_ADMIN_EMAIL", "").strip().casefold()
     password = os.getenv("CENTRAL_ADMIN_PASSWORD", "")
     secret = os.getenv("CENTRAL_AUTH_SECRET", "").strip()
-    if not email or not secret or len(secret) < 32:
+    if not email or not password or len(secret) < 32:
         raise HTTPException(
             status_code=503,
             detail="La autenticación administrativa no está configurada.",
@@ -139,7 +139,19 @@ def _cookie_samesite() -> str:
 
 
 def require_admin(request: Request) -> str:
-    return os.getenv("CENTRAL_ADMIN_EMAIL", "admin@local").strip().casefold() or "admin@local"
+    configured_email, _, _ = _settings()
+    token = request.cookies.get(ADMIN_COOKIE_NAME, "")
+    if not token or not verify_session_token(token):
+        raise HTTPException(
+            status_code=401,
+            detail="Se requiere iniciar sesión como administrador.",
+        )
+    if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin", "")
+        if not origin or not _admin_origin_allowed(origin):
+            raise HTTPException(status_code=403, detail="Origen de solicitud no permitido.")
+    return configured_email
+
 
 def set_admin_cookie(response: Response, email: str) -> None:
     samesite = _cookie_samesite()
