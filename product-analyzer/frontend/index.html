@@ -1746,7 +1746,8 @@
           summary.textContent = rows.length + " productos · " + published + " publicados.";
           host.innerHTML = rows.map(r => {
             const img = productImage(r);
-            const status = r.is_published ? "Visible en tienda" : r.catalog_status === "stale" ? "Vencido · requiere revalidación" : r.data_quality === "verified" ? "Verificado · pendiente de publicación" : "Datos incompletos";
+            const expired = r.catalog_status === "stale" || (r.catalog_expires_at && Date.parse(r.catalog_expires_at) <= Date.now());
+            const status = expired ? "Vencido · requiere revalidación" : r.is_published ? "Visible en tienda" : r.data_quality === "verified" ? "Verificado · pendiente de publicación" : "Datos incompletos";
             return '<article class="pub-row"><div class="pub-row-main">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px">' : '') + '<h3>' + esc(r.title || "Sin título") + '</h3><div class="pub-meta">' + esc(r.platform || "Origen") + ' · ' + esc(r.category || "Sin categoría") + '</div><div class="pub-row-state">' + esc(status) + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + esc(money(r.current_price, r.currency)) + '</div></div><div class="pub-actions"><button class="btn small" type="button" data-catalog-delete="' + esc(r.id) + '">Retirar</button></div></article>';
           }).join("") || '<div class="empty">Sin productos.</div>';
         } catch (error) {
