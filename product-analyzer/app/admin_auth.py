@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request, Response
 
 ADMIN_COOKIE_NAME = "central_admin_session"
+ADMIN_EMAIL = "jorgebotero190@gmail.com"
 SESSION_MAX_AGE = 12 * 60 * 60
 _DEFAULT_ORIGINS = (
     "http://localhost:3000,http://localhost:8000,"
@@ -22,31 +23,26 @@ _DEFAULT_ORIGINS = (
 )
 
 
-def _settings() -> tuple[str, str, str]:
-    email = os.getenv("CENTRAL_ADMIN_EMAIL", "").strip().casefold()
-    password = os.getenv("CENTRAL_ADMIN_PASSWORD", "")
+def _settings() -> tuple[str, str]:
+    email = ADMIN_EMAIL
     secret = os.getenv("CENTRAL_AUTH_SECRET", "").strip()
-    if not email or not password or len(secret) < 32:
+    if len(secret) < 32:
         raise HTTPException(
             status_code=503,
             detail="La autenticación administrativa no está configurada.",
         )
-    return email, password, secret
+    return email, secret
 
 
-def authenticate_admin(email: str, password: str) -> str:
-    configured_email, configured_password, _ = _settings()
-    valid_email = hmac.compare_digest(
-        str(email or "").strip().casefold(), configured_email
-    )
-    valid_password = hmac.compare_digest(str(password or ""), configured_password)
-    if not (valid_email and valid_password):
-        raise HTTPException(status_code=401, detail="Credenciales inválidas.")
+def authenticate_admin(email: str) -> str:
+    configured_email, _ = _settings()
+    if not hmac.compare_digest(str(email or "").strip().casefold(), configured_email):
+        raise HTTPException(status_code=401, detail="Correo no autorizado.")
     return configured_email
 
 
 def create_session_token(email: str) -> str:
-    configured_email, _, secret = _settings()
+    configured_email, secret = _settings()
     subject = str(email or "").strip().casefold()
     if not hmac.compare_digest(subject, configured_email):
         raise HTTPException(status_code=401, detail="Credenciales inválidas.")
@@ -66,7 +62,7 @@ def verify_session_token(token: str) -> bool:
         payload = base64.urlsafe_b64decode(encoded_payload + padding)
         email, expires_at, nonce = payload.decode("utf-8").split("|", 2)
         expiry = int(expires_at)
-        configured_email, _, secret = _settings()
+        configured_email, secret = _settings()
     except (binascii.Error, ValueError, UnicodeDecodeError, HTTPException):
         return False
 
@@ -139,7 +135,7 @@ def _cookie_samesite() -> str:
 
 
 def require_admin(request: Request) -> str:
-    configured_email, _, _ = _settings()
+    configured_email, _ = _settings()
     token = request.cookies.get(ADMIN_COOKIE_NAME, "")
     if not token or not verify_session_token(token):
         raise HTTPException(

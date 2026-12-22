@@ -23,10 +23,6 @@ button:disabled{opacity:.6;cursor:wait}
 a{color:var(--accent)}
 .brand{font-weight:800;letter-spacing:.08em;margin-bottom:20px}
 .brand span{color:var(--accent)}
-.password-wrapper{position:relative}
-.password-wrapper input{padding-right:46px}
-.password-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:0;width:auto!important;margin:0!important;padding:6px 10px!important;cursor:pointer;color:var(--muted);font-size:16px;line-height:1}
-.password-toggle:hover,.password-toggle:focus-visible{color:var(--text)}
 .back-link{margin-top:16px;font-size:14px}
 @media(max-width:440px){main{padding:22px 18px;border-radius:14px}h1{font-size:23px}}
 </style>
@@ -34,17 +30,10 @@ a{color:var(--accent)}
 <body><main>
 <div class="brand">CENTRAL <span>·</span> ADMIN</div>
 <h1>Iniciar sesión</h1>
-<p>Accede con el correo y la contraseña administrativa configurados para Central. No introduzcas claves técnicas ni tokens de infraestructura.</p>
+<p>Ingresa con el correo autorizado para acceder al panel.</p>
 <form id="login" novalidate>
-  <label for="email">Correo administrativo</label>
-  <input id="email" name="email" type="email" autocomplete="username" required maxlength="254">
-
-  <label for="password">Contraseña</label>
-  <div class="password-wrapper">
-    <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
-    <button type="button" id="togglePassword" class="password-toggle" aria-label="Mostrar contraseña" aria-pressed="false">👁️</button>
-  </div>
-
+  <label for="email">Correo electrónico</label>
+  <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">
   <button id="submit" type="submit">Entrar al panel</button>
   <p id="message" role="status" aria-live="polite"></p>
 </form>
@@ -55,49 +44,34 @@ a{color:var(--accent)}
 const form=document.querySelector("#login");
 const button=document.querySelector("#submit");
 const message=document.querySelector("#message");
-const toggleBtn=document.querySelector("#togglePassword");
-const passwordInput=document.querySelector("#password");
-
 const setMessage=(text,kind="")=>{
   message.textContent=text;
   message.classList.toggle("is-error",kind==="error");
   message.classList.toggle("is-ok",kind==="ok");
 };
-
 const safeNext=()=>{
   const next=new URLSearchParams(window.location.search).get("next")||"";
   return next.startsWith("/")&&!next.startsWith("//")?next:"/admin";
 };
-
-toggleBtn.addEventListener("click",()=>{
-  const show=passwordInput.type==="password";
-  passwordInput.type=show?"text":"password";
-  toggleBtn.textContent=show?"🙈":"👁️";
-  toggleBtn.setAttribute("aria-pressed",String(show));
-  toggleBtn.setAttribute("aria-label",show?"Ocultar contraseña":"Mostrar contraseña");
-});
-
 form.addEventListener("input",()=>{
   if(message.classList.contains("is-error"))setMessage("");
 });
-
 form.addEventListener("submit",async event=>{
   event.preventDefault();
   const email=form.email.value.trim();
-  const password=form.password.value;
-  if(!email||!password){
-    setMessage("Completa el correo y la contraseña.","error");
+  if(!email){
+    setMessage("Ingresa tu correo electrónico.","error");
     return;
   }
   button.disabled=true;
-  setMessage("Validando credenciales…");
+  setMessage("Validando correo…");
   try{
     const response=await fetch("/api/v1/auth/login",{
       method:"POST",
       credentials:"include",
       cache:"no-store",
       headers:{"Content-Type":"application/json","Accept":"application/json"},
-      body:JSON.stringify({email,password})
+      body:JSON.stringify({email})
     });
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.detail||"No fue posible iniciar sesión.");
