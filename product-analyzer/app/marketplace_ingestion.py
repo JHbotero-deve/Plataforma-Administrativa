@@ -1,4 +1,4 @@
-"""Descubre candidatos URL-first/APIs y verifica cada URL antes de persistir."""
+"""Descubre productos públicos y verifica cada URL antes de persistir."""
 import logging
 import math
 import re
@@ -190,7 +190,7 @@ def run_marketplace_ingestion(target_per_platform=2, categories=None):
         errors = []
         for category, query in selected_queries:
             try:
-                candidates = _search_candidates(platform, query, category, min(2, per_query))
+                candidates = _search_candidates(platform, query, category, 1)
             except Exception as exc:
                 errors.append(f"{category}: {type(exc).__name__}: {str(exc)[:160]}")
                 if _is_provider_auth_error(exc):
