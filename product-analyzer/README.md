@@ -48,3 +48,11 @@ No se publica una oferta si falta alguno de los precios, si el descuento es meno
 - Ejecutar Central CI y CodeQL antes de integrar cambios.
 - Validar importación de Amazon y AliExpress, filtro del 40 %, fichas/galería, catálogo administrativo (retiro sin borrar historial y reordenamiento), clics y publicación en Telegram.
 - Limpiar residuos de comercio transaccional (como enlaces de Wompi o rutas heredadas de pagos) y no desplegar ni modificar servicios remotos sin autorización explícita.
+
+## Descubrimiento automático de marketplaces
+
+Central Radar busca candidatos públicos de Amazon y AliExpress mediante resultados RSS públicos, sin requerir credenciales de Amazon Creators API ni AliExpress API. Cada enlace encontrado se visita y se valida antes de guardarlo en Neon; si la tienda bloquea la consulta o no expone título, precio, moneda e imagen verificables, el candidato queda sin publicar.
+
+El cron de Vercel ejecuta `/api/v1/pipeline/cron` cada dos horas y rota por las categorías del catálogo. Configura `CRON_SECRET` como variable de entorno en Vercel para proteger la ejecución programada. Telegram permite ejecutar una búsqueda inmediata con `/rellenar` o limitarla con `/rellenar tecnologia`, `/rellenar hogar`, etc. `/buscar término` consulta el catálogo y, si no hay coincidencias, intenta descubrir productos públicos.
+
+La búsqueda pública depende de la indexación y disponibilidad de Bing y de las páginas públicas de cada tienda; no garantiza resultados en cada ciclo. No se inventan precios, descuentos, reseñas ni ventas cuando la fuente no los publica.
