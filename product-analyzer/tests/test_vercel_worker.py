@@ -64,7 +64,8 @@ class VercelWorkerTests(unittest.TestCase):
         ):
             vercel_worker._wait_for_database()
         self.assertEqual(initialize.call_count, 2)
-        sleep.assert_called_once_with(30)
+        self.assertEqual(sleep.call_count, 30)
+        self.assertTrue(all(call.args == (1,) for call in sleep.call_args_list))
 
     def test_job_failure_does_not_stop_worker(self):
         with patch.object(vercel_worker, "run_job", side_effect=RuntimeError("temporary")), patch("builtins.print") as log:

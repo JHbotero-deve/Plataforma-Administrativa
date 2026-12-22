@@ -82,9 +82,8 @@ def run_worker():
             time.sleep(1)
     finally:
         schedule.clear()
-        shutdown = getattr(executor, "shutdown", None)
-        if callable(shutdown):
-            shutdown(wait=False, cancel_futures=True)
+        if hasattr(executor, 'shutdown'):
+            executor.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

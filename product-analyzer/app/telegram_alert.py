@@ -1,4 +1,4 @@
-import inspect
+﻿import inspect
 from pathlib import Path as _Path
 import sys as _sys
 
@@ -415,6 +415,16 @@ def _add_url(argument, title=None):
         conn = get_connection()
         try:
             product_id = upsert_product(conn, product.get("platform") or "amazon", cat, product)
+
+            from app.pricing import publish_catalog_product
+
+            offer = publish_catalog_product(
+                conn,
+                product_id,
+                product
+            )
+
+            product["published_in_central"] = bool(offer)
             return product_id, product, None
         finally:
             conn.close()
@@ -458,7 +468,7 @@ def _handle(token, chat_id, text):
             "/estado — conteo en Neon",
         )
 
-    if command in ("/agregar", "/producto"):
+    if command in ("/agregar", "/producto", "/inyectar"):
         result, payload, score = _add_url(argument)
         if result is None:
             return _send(token, chat_id, "<b>Error</b>\n" + html.escape(str(payload)))
@@ -489,15 +499,33 @@ def _handle(token, chat_id, text):
         return True
 
     if command == "/buscar":
-        rows = _search_products(argument[:100], limit=8)
-        if not rows:
-            return _send(token, chat_id, "Sin coincidencias. Envía una URL para encolarla.")
-        for idx, r in enumerate(rows, 1):
-            item = dict(r) if isinstance(r, dict) else {}
-            if item:
-                item["title"] = f"{idx}. {item.get('title') or 'Producto'}"
-                _send_product(token, chat_id, item)
-        return True
+        from urllib.parse import quote
+
+        term = " ".join(argument.split())[:100]
+
+        if not term:
+            return _send(token, chat_id, "Uso: /buscar producto")
+
+        amazon_url = "https://www.amazon.com/s?k=" + quote(term)
+
+        aliexpress_url = (
+            "https://www.aliexpress.com/w/wholesale-"
+            + quote(term.replace(" ", "-"))
+            + ".html"
+        )
+
+        message = (
+            "<b>Buscar productos nuevos</b>\n"
+            + "Producto: " + html.escape(term) + "\n\n"
+            + '<a href="' + html.escape(amazon_url, quote=True)
+            + '">Amazon</a>\n'
+            + '<a href="' + html.escape(aliexpress_url, quote=True)
+            + '">AliExpress</a>\n\n'
+            + "Envia el enlace del producto para importarlo."
+        )
+
+        return _send(token, chat_id, message)
+
 
     if command == "/estado":
         conn = get_connection()
@@ -558,3 +586,4 @@ def run_bot():
         except Exception as exc:
             print(f"[telegram-bot] polling error: {type(exc).__name__}")
             time.sleep(5)
+

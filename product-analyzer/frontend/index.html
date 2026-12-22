@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 
 <head>
@@ -1833,6 +1833,33 @@
           if (p) showRadarSpecs(p);
           return;
         }
+        const pubBtn = event.target.closest("[data-publish-product]");
+        if (pubBtn) {
+          pubBtn.disabled = true;
+          try { await publishProductFromRadar(pubBtn.dataset.publishProduct); }
+          catch (error) { if (!requireSession(error)) $("publicationMessage").textContent = error.message; }
+          finally { pubBtn.disabled = false; }
+          return;
+        }
+        const tgBtn = event.target.closest("[data-publish-telegram]");
+        if (tgBtn) {
+          tgBtn.disabled = true;
+          try { await sendPublicationToTelegram(tgBtn.dataset.publishTelegram); }
+          catch (error) { if (!requireSession(error)) $("publicationMessage").textContent = error.message; }
+          finally { tgBtn.disabled = false; }
+          return;
+        }
+        const saveSecBtn = event.target.closest("[data-save-section]");
+        if (saveSecBtn) {
+          const input = saveSecBtn.closest(".section-setting")?.querySelector("[data-section-target]");
+          if (input) {
+            saveSecBtn.disabled = true;
+            try { await saveSectionTarget(saveSecBtn.dataset.saveSection, input.value); }
+            catch (error) { if (!requireSession(error)) $("publicationMessage").textContent = error.message; }
+            finally { saveSecBtn.disabled = false; }
+          }
+          return;
+        }
         const edit = event.target.closest("[data-edit-publication]");
         if (edit) {
           const form = edit.closest("[data-publication-card]")?.querySelector("[data-publication-form]");
@@ -1964,6 +1991,49 @@
       window.addEventListener("offline", updateOfflineStatus);
       setInterval(() => { if (document.visibilityState === "visible") refreshDashboard(); }, 60000);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshDashboard(); });
+      async function publishProductFromRadar(productId) {
+        const r = await fetch(API + "/publications", requestOptions({
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ product_id: productId, is_published: true })
+        }));
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Object.assign(new Error(data.detail || "HTTP " + r.status), { status: r.status });
+        await Promise.allSettled([loadPublications(), loadAdminCatalog(), load()]);
+      }
+      async function sendPublicationToTelegram(pubId) {
+        const r = await fetch(API + "/publications/" + encodeURIComponent(pubId) + "/telegram", requestOptions({ method: "POST" }));
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Object.assign(new Error(data.detail || "HTTP " + r.status), { status: r.status });
+        $("publicationMessage").textContent = "Enviado a Telegram.";
+      }
+      async function saveSectionTarget(slug, targetCount) {
+        const r = await fetch(API + "/storefront/sections/" + encodeURIComponent(slug), requestOptions({
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ target_count: Number(targetCount) })
+        }));
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw Object.assign(new Error(data.detail || "HTTP " + r.status), { status: r.status });
+        await loadSectionSettings();
+      }
+      async function syncSourcesNow() {
+        const btn = $("syncSources");
+        if (btn) btn.disabled = true;
+        try {
+          const r = await fetch(API + "/sources/sync", requestOptions({ method: "POST" }));
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw Object.assign(new Error(data.detail || "HTTP " + r.status), { status: r.status });
+          await Promise.allSettled([load(), loadAdminCatalog(), loadPublications()]);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+      $("reloadSections")?.addEventListener("click", () => loadSectionSettings());
+      $("reloadAdminCatalog")?.addEventListener("click", () => loadAdminCatalog());
+      $("reloadAffiliate")?.addEventListener("click", () => loadAffiliateAdmin());
+      $("syncSources")?.addEventListener("click", () => syncSourcesNow().catch(e => { if (!requireSession(e)) $("publicationMessage").textContent = e.message; }));
+
 
       load();
       loadTelegram();
@@ -1973,3 +2043,4 @@
 </body>
 
 </html>
+
