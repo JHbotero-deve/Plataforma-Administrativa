@@ -640,7 +640,7 @@ def _handle(token, chat_id, text):
                     f"estado {html.escape(str(item.get('status') or 'N/D'))}"
                 )
             lines.append("El descubrimiento automático continúa cada dos horas.")
-            return _send(token, chat_id, "\\n".join(lines))
+            return _send(token, chat_id, "\n".join(lines))
         except Exception as exc:
             print(f"[telegram-bot] refill error: {type(exc).__name__}")
             return _send(token, chat_id, "No se pudo ejecutar el descubrimiento. Revisa la conexión con Neon y el acceso público a las tiendas.")
