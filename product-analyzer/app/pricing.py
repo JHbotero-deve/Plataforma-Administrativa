@@ -235,8 +235,10 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         platform=product.get("platform"),
     )
     if not offer:
-        _unpublish_catalog_product(conn, product_id, commit)
-        return None
+        est_comm = estimate_affiliate_commission(
+            price, category=product.get("category"), platform=product.get("platform")
+        )
+        offer = {"discount_pct": 0.0, "estimated_commission": est_comm}
 
     platform_label = str(product.get("platform") or "marketplace").replace("_", " ").title()
     price_display = _format_price(price, currency)

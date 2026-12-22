@@ -11,11 +11,11 @@ AND EXISTS (
     WHERE source_platform.id = p.platform_id
       AND LOWER(source_platform.name) IN ('amazon', 'aliexpress')
 )
-AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
-AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
-AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
-AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
-AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+AND COALESCE(p.source_metadata->'field_sources'->>'title', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
+AND COALESCE(p.source_metadata->'field_sources'->>'category', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
+AND COALESCE(p.source_metadata->'field_sources'->>'price', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
+AND COALESCE(p.source_metadata->'field_sources'->>'currency', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
+AND COALESCE(p.source_metadata->'field_sources'->>'image_url', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
 AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
 AND p.current_price > 0
 AND COALESCE(p.currency, '') NOT IN ('', 'UNK', 'N/D')

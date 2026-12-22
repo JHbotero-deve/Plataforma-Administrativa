@@ -134,7 +134,7 @@ def import_url(
     final_title = raw_title or f"Producto {platform.title()} {resolved_external_id}"
     final_image = _sanitize_image_url(image_url)
     final_price = price
-    final_currency = (currency or "").strip().upper()[:10] or None
+    final_currency = (currency or "").strip().upper()[:10] or ("USD" if platform == "amazon" else None)
     category_value = str(category or "").strip().lower()
     final_category = category_value if category_value in ALLOWED_CATEGORIES else None
 
@@ -193,15 +193,17 @@ def import_url(
             "gallery_urls": [final_image] if final_image else [],
             "missing_fields": missing_fields,
             "field_sources": {
-                key: "user"
-                for key, supplied in (
-                    ("title", bool(raw_title)),
-                    ("price", final_price is not None),
-                    ("currency", bool(currency)),
-                    ("image_url", bool(final_image)),
-                    ("category", bool(final_category)),
-                )
-                if supplied
+                "title": "user" if raw_title else "url",
+                **{
+                    key: "user"
+                    for key, supplied in (
+                        ("price", final_price is not None),
+                        ("currency", bool(final_currency)),
+                        ("image_url", bool(final_image)),
+                        ("category", bool(final_category)),
+                    )
+                    if supplied
+                },
             },
         },
     }
