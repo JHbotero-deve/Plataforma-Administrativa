@@ -23,6 +23,18 @@ class MarketplaceSearchTests(unittest.TestCase):
         self.assertEqual(result["verified"], 1)
         self.assertEqual(result["published"], 1)
 
+    def test_pending_candidates_are_not_reported_as_published(self):
+        pending = {
+            "products": [{"verified": False}],
+            "errors": [],
+        }
+        with patch.object(marketplace_search, "search_and_import", return_value=pending):
+            result = marketplace_search.search_and_publish("auriculares")
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertEqual(result["found"], 1)
+        self.assertEqual(result["verified"], 0)
+        self.assertEqual(result["published"], 0)
+
     def test_legacy_search_queue_is_not_processed_when_table_is_absent(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
