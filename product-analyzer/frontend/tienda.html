@@ -41,6 +41,19 @@
       overflow: hidden;
     }
   </style>
+<style id="store-fallback-css">
+  :root { color-scheme: light; --bg: #f6f7f9; --card: #ffffff; --text: #111827; --muted: #4b5563; --border: #e5e7eb; --accent: #111827; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  a { color: inherit; text-decoration: none; }
+  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 16px; }
+  .grid, [data-grid], #catalog-grid, #offers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .card, article { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  img { max-width: 100%; height: auto; display: block; object-fit: cover; }
+  .card img, article img { width: 100%; aspect-ratio: 4 / 3; max-height: 240px; }
+  input, select, button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+  button { cursor: pointer; font-weight: 600; }
+</style>
 </head>
 <body class="min-h-screen bg-gradient-to-b from-emerald-50/70 via-slate-50 to-white text-slate-900 antialiased">
 
