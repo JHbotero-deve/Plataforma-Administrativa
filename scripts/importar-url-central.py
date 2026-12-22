@@ -24,7 +24,14 @@ def main():
     load_env()
     parser = argparse.ArgumentParser(description="Envía un producto de Amazon o AliExpress a Central y Telegram.")
     parser.add_argument("--url", required=True, help="URL del producto, sin credenciales en la URL")
-    parser.add_argument("--category", choices=("ropa", "calzado", "accesorios"))
+    parser.add_argument(
+        "--category",
+        choices=(
+            "ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda",
+            "deportes", "belleza", "bienestar", "juguetes", "oficina",
+            "motos", "ferreteria"
+        )
+    )
     parser.add_argument("--external-id")
     parser.add_argument("--title")
     parser.add_argument("--description")

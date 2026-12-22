@@ -36,6 +36,12 @@ class CatalogBatchCliTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "falta url"):
             central_batch_cli.normalize({"title": "Sin URL"})
 
+    def test_read_rows_grouped_json(self):
+        path = Path(__file__).resolve().parents[2] / "scripts" / "lotes_reales_50.json"
+        if path.exists():
+            rows = central_batch_cli.read_rows(path)
+            self.assertGreater(len(rows), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

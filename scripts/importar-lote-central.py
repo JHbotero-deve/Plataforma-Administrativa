@@ -105,7 +105,18 @@ def read_rows(path):
             return list(csv.DictReader(file))
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if isinstance(data, dict):
-        data = data.get("products", data.get("items", [data]))
+        if "products" in data:
+            data = data["products"]
+        elif "items" in data:
+            data = data["items"]
+        else:
+            flattened = []
+            for value in data.values():
+                if isinstance(value, list):
+                    flattened.extend(value)
+                elif isinstance(value, dict):
+                    flattened.append(value)
+            data = flattened if flattened else [data]
     if not isinstance(data, list):
         raise ValueError("El JSON debe ser una lista o contener products/items.")
     return data
@@ -141,6 +152,7 @@ def main():
     if not endpoint.endswith("/api/v1/products/import-cli"):
         endpoint += "/api/v1/products/import-cli"
     endpoint += "/batch"
+    print(f"DEBUG endpoint: {endpoint}, key len: {len(api_key)}, key starts: {api_key[:4]}...")
     imported = failed = notified = 0
     for start in range(0, len(products), args.batch_size):
         batch = products[start:start + args.batch_size]
@@ -153,9 +165,15 @@ def main():
             )
             response.raise_for_status()
             result = response.json()
-        except (requests.RequestException, ValueError) as exc:
+        except requests.RequestException as exc:
             failed += len(batch)
-            print(f"Lote {start + 1}-{start + len(batch)} falló: {type(exc).__name__}")
+            status = getattr(exc.response, "status_code", "N/D") if exc.response is not None else "N/D"
+            body = getattr(exc.response, "text", str(exc)) if exc.response is not None else str(exc)
+            print(f"Lote {start + 1}-{start + len(batch)} falló (HTTP {status}): {body[:300]}")
+            continue
+        except (ValueError, TypeError) as exc:
+            failed += len(batch)
+            print(f"Lote {start + 1}-{start + len(batch)} falló (ValueError): {exc}")
             continue
         imported += int(result.get("imported", 0))
         failed += int(result.get("failed", len(batch) - int(result.get("imported", 0))))
