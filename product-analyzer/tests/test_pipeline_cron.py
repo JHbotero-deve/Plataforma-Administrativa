@@ -1,0 +1,37 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+APP_PATH = Path(__file__).resolve().parents[1] / "app"
+sys.path.insert(0, str(APP_PATH))
+
+from fastapi import HTTPException
+import api
+
+
+class PipelineCronTests(unittest.TestCase):
+    def test_cron_requires_configured_secret(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(HTTPException) as raised:
+                api.pipeline_cron()
+        self.assertEqual(raised.exception.status_code, 503)
+
+    def test_cron_rejects_invalid_secret(self):
+        with patch.dict("os.environ", {"CRON_SECRET": "expected"}):
+            with self.assertRaises(HTTPException) as raised:
+                api.pipeline_cron("Bearer wrong")
+        self.assertEqual(raised.exception.status_code, 401)
+
+    def test_cron_runs_pipeline_after_secret_validation(self):
+        with (
+            patch.dict("os.environ", {"CRON_SECRET": "expected"}),
+            patch("job_runner.run_job", return_value={"status": "completed"}) as run_job,
+        ):
+            result = api.pipeline_cron("Bearer expected")
+        self.assertEqual(result, {"status": "completed"})
+        run_job.assert_called_once_with("pipeline", include_result=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
