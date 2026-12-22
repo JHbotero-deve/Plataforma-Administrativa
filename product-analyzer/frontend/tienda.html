@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -351,7 +351,7 @@
           : `<div class="col-span-full rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/40 p-12 text-center text-sm text-slate-500">No encontramos ofertas con esos filtros.</div>`;
       };
 
-      const showDetails = (p) => {
+      function showDetails(p) {
         activeProduct = p;
         previousFocus = document.activeElement;
 
