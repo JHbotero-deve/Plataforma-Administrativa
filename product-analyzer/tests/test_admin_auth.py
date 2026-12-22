@@ -73,7 +73,7 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertIn(admin_auth.ADMIN_COOKIE_NAME, response.headers["set-cookie"])
 
     def test_tampered_session_is_rejected(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
         payload, signature = token.split(".", 1)
 
         self.assertFalse(
@@ -82,7 +82,7 @@ class AdminAuthenticationTests(unittest.TestCase):
 
     def test_expired_session_is_rejected(self):
         with patch.object(admin_auth.time, "time", return_value=1000):
-            token = admin_auth.create_session_token("admin@example.com")
+            token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
         with patch.object(admin_auth.time, "time", return_value=1000 + admin_auth.SESSION_MAX_AGE):
             self.assertFalse(admin_auth.verify_session_token(token))
 
@@ -95,11 +95,11 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 503)
 
     def test_admin_dependency_accepts_a_valid_cookie(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
 
         self.assertEqual(
             admin_auth.require_admin(self.request(token=token)),
-            "admin@example.com",
+            admin_auth.ADMIN_EMAIL,
         )
 
     def test_admin_dependency_rejects_a_missing_cookie(self):
@@ -109,7 +109,7 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 401)
 
     def test_mutation_requires_the_configured_origin(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
 
         with self.assertRaises(HTTPException) as error:
             admin_auth.require_admin(self.request(method="PATCH", token=token))
@@ -117,7 +117,7 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 403)
 
     def test_mutation_accepts_the_store_origin(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
 
         self.assertEqual(
             admin_auth.require_admin(
@@ -127,11 +127,11 @@ class AdminAuthenticationTests(unittest.TestCase):
                     origin="https://central-7ykr.vercel.app",
                 )
             ),
-            "admin@example.com",
+            admin_auth.ADMIN_EMAIL,
         )
 
     def test_mutation_rejects_unconfigured_vercel_subdomains(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
 
         with self.assertRaises(HTTPException) as error:
             admin_auth.require_admin(
@@ -145,7 +145,7 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 403)
 
     def test_mutation_accepts_an_explicitly_configured_origin(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
         os.environ["ALLOWED_ORIGINS"] = "https://admin.example.com"
 
         self.assertEqual(
@@ -156,11 +156,11 @@ class AdminAuthenticationTests(unittest.TestCase):
                     origin="https://admin.example.com",
                 )
             ),
-            "admin@example.com",
+            admin_auth.ADMIN_EMAIL,
         )
 
     def test_mutation_rejects_origins_with_paths(self):
-        token = admin_auth.create_session_token("admin@example.com")
+        token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
 
         with self.assertRaises(HTTPException) as error:
             admin_auth.require_admin(
@@ -175,7 +175,7 @@ class AdminAuthenticationTests(unittest.TestCase):
 
     def test_session_cookie_is_http_only_secure_and_same_site(self):
         response = Response()
-        admin_auth.set_admin_cookie(response, "admin@example.com")
+        admin_auth.set_admin_cookie(response, admin_auth.ADMIN_EMAIL)
         cookie = response.headers["set-cookie"]
 
         self.assertIn("httponly", cookie.lower())
