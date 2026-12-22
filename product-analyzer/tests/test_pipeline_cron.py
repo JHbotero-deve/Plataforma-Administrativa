@@ -14,7 +14,7 @@ class PipelineCronTests(unittest.TestCase):
     def test_cron_requires_configured_secret(self):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(HTTPException) as raised:
-                api.pipeline_cron()
+                api.pipeline_cron("")
         self.assertEqual(raised.exception.status_code, 503)
 
     def test_cron_rejects_invalid_secret(self):
