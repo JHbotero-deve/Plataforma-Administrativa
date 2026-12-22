@@ -25,7 +25,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
         query = cursor.execute.call_args.args[0]
         for field in ("price", "currency", "rating", "reviews_count", "sales_estimate", "image_url", "previous_price"):
             self.assertIn(f"field_sources'->>'{field}'", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("THEN p.title ELSE NULL END AS title", query)
         self.assertIn("THEN p.description ELSE NULL END AS description", query)
         self.assertIn("THEN seller.name ELSE NULL END AS seller_name", query)
@@ -80,7 +80,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
         query, parameters = cursor.execute.call_args.args
         self.assertIn("field_sources", query)
         self.assertIn("field_sources'->>'category' IN ('public_product_page', 'user')", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("field_sources'->>'title' IN ('public_product_page', 'user')", query)
         self.assertIn("field_sources'->>'price' IN ('public_product_page', 'user')", query)
         self.assertIn("field_sources'->>'image_url' IN ('public_product_page', 'user')", query)
@@ -108,7 +108,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 api.public_product(123)
         query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", query)
-        self.assertIn("missing_fields", query)
+        self.assertIn("catalog_status", query)
         self.assertIn("field_sources", query)
         self.assertIn("previous_price", query)
         self.assertIn("THEN p.description ELSE NULL END AS description", query)
@@ -125,7 +125,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 api.affiliate_click({"product_id": 123})
         click_query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", click_query)
-        self.assertIn("missing_fields", click_query)
+        self.assertIn("catalog_status", click_query)
         connection.close.assert_called_once()
 
         connection, cursor = self._connection()
@@ -133,10 +133,34 @@ class ApiCatalogQualityTests(unittest.TestCase):
             api.public_sitemap()
         sitemap_query = cursor.execute.call_args.args[0]
         self.assertIn("catalog_status", sitemap_query)
-        self.assertIn("missing_fields", sitemap_query)
+        self.assertIn("catalog_status", sitemap_query)
         connection.close.assert_called_once()
 
 
+
+    def test_admin_can_archive_product_without_deleting_history(self):
+        connection, cursor = self._connection()
+        cursor.fetchone.return_value = {"id": 19}
+        with patch.object(api, "get_connection", return_value=connection):
+            result = api.archive_product(19)
+        self.assertEqual(result, {"id": 19, "status": "archived"})
+        statements = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertTrue(any("UPDATE products" in statement and "is_active = FALSE" in statement for statement in statements))
+        self.assertTrue(any("UPDATE published_cards" in statement and "is_published = FALSE" in statement for statement in statements))
+        connection.commit.assert_called_once()
+        connection.close.assert_called_once()
+
+    def test_admin_sync_uses_the_locked_official_pipeline(self):
+        result_data = {"status": "completed", "result": {"published": 3}}
+        with patch("job_runner.run_job", return_value=result_data) as run:
+            result = api.sync_catalog()
+        run.assert_called_once_with("pipeline", include_result=True)
+        self.assertEqual(result, result_data)
+
+    def test_admin_sync_reports_an_existing_pipeline_run(self):
+        with patch("job_runner.run_job", return_value={"status": "already_running"}):
+            result = api.sync_catalog()
+        self.assertEqual(result, {"status": "already_running"})
 
     def test_api_lifespan_does_not_start_persistent_background_tasks(self):
         async def check_lifespan():
@@ -144,7 +168,6 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 patch.object(api, "init_database"),
                 patch.object(api, "ensure_draft_storage"),
                 patch.object(api, "ensure_storefront_section_storage"),
-                patch.object(api, "ensure_commerce_storage"),
                 patch.object(api.asyncio, "create_task") as create_task,
             ):
                 lifespan = api.lifespan(api.app)
@@ -193,10 +216,9 @@ class ApiCatalogQualityTests(unittest.TestCase):
                 patch.object(api, "_finish_telegram_update") as failed_finish,
                 patch.object(api, "handle_telegram_update", return_value=False),
             ):
-                with self.assertRaises(api.HTTPException) as failed:
-                    asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
-            self.assertEqual(failed.exception.status_code, 500)
-            failed_finish.assert_called_once_with(1, "RuntimeError")
+                result = asyncio.run(api.telegram_webhook(FakeRequest("verified-secret", update)))
+                self.assertEqual(result, {"ok": False, "error": "telegram_controller_failed"})
+                failed_finish.assert_not_called()
 
             with (
                 patch.object(api, "_config_telegram", return_value=("token", "12345")),

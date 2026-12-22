@@ -1,91 +1,153 @@
 # Central
 
-Central es una plataforma full stack de catálogo, análisis de oportunidades y comercio digital. El frontend público y el panel administrativo comparten la API y PostgreSQL, pero mantienen experiencias separadas.
+Central es una plataforma de descubrimiento, análisis y publicación de productos de Amazon y AliExpress mediante enlaces de afiliado. Su modelo comercial tiene dos objetivos separados: atraer compradores externos con ofertas de grandes descuentos y encontrar internamente productos que generen buenas comisiones.
 
-## Guía visual aprobada: Figma, tienda y tarjetas 3D
+Central no es una tienda transaccional para productos afiliados: no vende esos productos, no procesa sus pagos, no administra sus pedidos ni recibe el dinero de la compra. El cliente consulta la ficha y continúa la compra en Amazon o AliExpress mediante el enlace correspondiente. Wompi se reserva para productos propios de Central y no debe intervenir en compras de Amazon o AliExpress.
 
-Esta sección conserva en el repositorio la especificación visual revisada para no perderla entre commits. Es una guía de implementación; no reemplaza el archivo fuente de Figma ni afirma que el conector haya sincronizado sus frames.
+## Objetivo comercial
 
-- Hero principal de producto a gran escala, con un producto protagonista y navegación visual clara.
-- Tarjetas de producto con perspectiva 3D, profundidad, inclinación por puntero, respuesta de luz y reflejos; la interacción debe respetar pantallas táctiles y `prefers-reduced-motion`.
-- Familias visuales de referencia: audífonos, zapatos, camisetas y portátiles, con variantes de color y fondos adecuados a cada producto.
-- Recorrido de tienda: hero, navegación y categorías, catálogo por secciones, ficha de producto, galería, carrito y proceso de compra para productos propios.
-- El escaparate de audífonos tiene su ruta independiente en `/headphones/`. La tienda está en `/tienda` y el panel administrativo en `/`.
-- Un visor 3D real solo se habilita cuando el producto tiene una URL válida a un modelo GLB/GLTF. Sin modelo se muestra la imagen real; nunca se simula un modelo 3D ni se inventa una foto.
-- Las tarjetas solo muestran información procedente del catálogo. No se deben generar precios, imágenes, reseñas, ventas, marcas ni atributos ficticios para completar un diseño.
+### 1. Vitrina pública: atraer clientes con descuentos reales
+
+La tienda pública debe mostrar productos de Amazon y AliExpress que tengan un descuento real, verificable y de al menos el **40 %**. El descuento alto es el principal argumento comercial para llamar la atención del cliente y motivarlo a visitar la ficha y comprar en la plataforma de origen.
+
+Reglas de publicación pública:
+
+- Solo publicar productos de Amazon o AliExpress con descuento real verificado igual o superior al 40 %.
+- Calcular el descuento a partir de un precio anterior válido y verificable y del precio actual.
+- No presentar como descuento una comparación inventada, un precio anterior no comprobado o información desactualizada.
+- Mantener fichas completas y fieles a la fuente: título, marca, descripción, imágenes y galería, precio, moneda, precio anterior, porcentaje de descuento, categoría, vendedor, variantes y valoraciones, cuando esos datos estén disponibles y verificados.
+- Si el producto deja de cumplir las condiciones, retirar o actualizar su publicación sin borrar el historial.
+- La tienda pública debe facilitar la consulta y redirigir al cliente al marketplace mediante el enlace de afiliado válido.
+
+### 2. Gestión interna: descubrir productos con buenas comisiones
+
+El panel y los procesos internos deben explorar ampliamente las categorías y secciones disponibles en Amazon y AliExpress. El objetivo no es buscar únicamente descuentos: también es encontrar productos que puedan producir una comisión atractiva por cada compra atribuida.
+
+La meta comercial de referencia es identificar oportunidades que puedan generar aproximadamente **$30.000 a $40.000 COP de comisión por producto vendido**, cuando las tasas, la categoría, el precio, el país y las condiciones reales del programa de afiliados lo permitan. Es una meta de búsqueda y priorización, no una garantía de ingresos.
+
+Reglas del análisis interno:
+
+- No descartar del catálogo interno un producto únicamente porque su descuento sea inferior al 40 % o porque no tenga descuento.
+- Evaluar por separado el descuento para el cliente y la comisión potencial para Central.
+- Considerar todas las categorías y secciones pertinentes de Amazon y AliExpress, no limitar la búsqueda a unas pocas categorías.
+- Priorizar oportunidades según comisión estimada en COP, tasa de comisión aplicable y verificable, precio, categoría, disponibilidad de datos, vigencia del producto y calidad del enlace de afiliado.
+- Utilizar tasas de comisión reales y vigentes obtenidas de fuentes autorizadas del programa de afiliados. No asumir una comisión fija para todas las categorías ni inventar porcentajes.
+- Si la tasa, la elegibilidad o el valor de la comisión no se pueden verificar, marcar el dato como desconocido o estimado y no presentarlo como ingreso confirmado.
+- Distinguir claramente entre comisión potencial/estimada, conversión atribuida, comisión aprobada y comisión efectivamente pagada.
+- Conservar en el panel los productos que sirven para análisis comercial aunque todavía no sean elegibles para la vitrina pública.
+
+## Presentación de las tarjetas públicas
+
+La tarjeta principal de la tienda debe priorizar la exposición visual del producto y facilitar una decisión rápida. No debe funcionar como una ficha técnica ni mostrar toda la información comercial.
+
+Reglas de diseño de la tarjeta:
+
+- Dar prioridad al espacio de la imagen del producto; usar una imagen grande, clara y representativa, con recorte consistente y sin deformarla.
+- Cuando la fuente proporcione varias imágenes, elegir una imagen principal de calidad para la tarjeta. La galería completa se consulta dentro del módulo de detalles.
+- Mostrar únicamente el nombre/título breve del producto, el precio actual y el porcentaje o valor del descuento.
+- El descuento debe destacarse en rojo y ser fácil de identificar visualmente.
+- No mostrar en la tarjeta principal descripción extensa, especificaciones, vendedor, reseñas, variantes, comisiones ni metadatos internos.
+- Al entrar al detalle, mostrar la ficha completa disponible, galería, descripción, características, variantes, precio, procedencia de los datos y enlace de afiliado.
+- Mantener la tarjeta limpia, visual y consistente en escritorio y móvil, sin sacrificar legibilidad del precio ni del descuento.
+
+La tarjeta pública es una pieza de exposición comercial; el módulo de detalles es el lugar para consultar la información completa.
+
+## Integración con Amazon mientras no exista acceso a API
+
+Actualmente Central no dispone de credenciales ni acceso habilitado a Amazon Creators API/PA-API. No se debe diseñar el funcionamiento actual como si esa API estuviera disponible ni asumir que Amazon entregará credenciales antes de que la cuenta cumpla sus requisitos comerciales.
+
+Mientras no exista acceso autorizado a la API, el flujo de Amazon debe ser **URL-first**:
+
+- El usuario o un proceso autorizado aporta la URL real del producto de Amazon.
+- Central normaliza y resuelve la URL, identifica el producto y recupera desde la página pública únicamente los datos que sean accesibles y permitidos.
+- Intentar completar la ficha y la galería desde la página pública, metadatos estructurados e imágenes accesibles, sin inventar campos ni afirmar que se consultó una API.
+- Conservar la URL original, la URL resuelta, la fecha de consulta y la procedencia de cada campo recuperado.
+- Si Amazon bloquea la consulta o no expone un dato, registrar el campo como pendiente/no disponible y permitir reintentos; no descartar automáticamente el producto antes de intentar completar los datos disponibles.
+- No automatizar eludir controles de acceso, CAPTCHA, autenticación, bloqueos ni límites de Amazon. Respetar sus condiciones de uso y políticas aplicables.
+- No marcar precios, descuentos, disponibilidad, imágenes o comisiones como verificados si no existe evidencia suficiente y reciente.
+- Cuando Central obtenga acceso oficial a una API de Amazon, incorporar el conector autorizado como fuente adicional y mantener URL-first como mecanismo de importación/revalidación permitido, sin duplicar productos.
+
+La ausencia de API no significa que debamos inventar datos ni dejar de desarrollar el flujo de importación por URL. Significa que debemos ser explícitos sobre los límites de extracción pública y diseñar una recuperación progresiva y trazable.
+
+## Separación obligatoria de criterios
+
+El descuento mínimo del 40 % aplica a la **publicación en la tienda pública**, no a la admisión ni al análisis del catálogo interno.
+
+| Caso | Catálogo interno | Tienda pública |
+|---|---|---|
+| Descuento real de 40 % o más | Analizar comisión y calidad | Elegible si también cumple las validaciones de publicación |
+| Descuento inferior al 40 % | Conservar y evaluar su rentabilidad | No publicar como oferta pública |
+| Sin descuento verificable | Conservar si aporta al análisis interno | No publicar |
+| Comisión potencial alta, pero descuento menor al 40 % | Priorizar para análisis interno | No publicar hasta que cumpla el 40 % |
+| Descuento alto, pero comisión baja o desconocida | Puede publicarse si cumple todos los controles | Elegible por descuento; no etiquetar como alta rentabilidad |
+
+Por tanto, deben existir criterios y estados diferenciados para **calidad del producto**, **elegibilidad de publicación**, **descuento verificado** y **rentabilidad/comisión**. No reutilizar el filtro público del 40 % como filtro global de importación, descubrimiento, enriquecimiento o análisis interno.
+
+## Cálculo y trazabilidad
+
+El descuento se calcula con valores verificables:
+
+`descuento = (precio_anterior - precio_actual) / precio_anterior × 100`
+
+La comisión potencial debe calcularse usando el precio y la tasa aplicable y verificada para el producto/categoría y el programa correspondiente. La conversión a COP debe usar una tasa de cambio identificable y registrar su referencia o fecha. Cuando falten datos, el resultado debe quedar como no disponible o estimado, nunca como comisión confirmada.
+
+Los registros deben permitir identificar, cuando la fuente lo proporcione:
+
+- Marketplace y categoría/sección.
+- Identificador y URL original del producto.
+- Enlace de afiliado y estado de su generación.
+- Precio actual, precio anterior y moneda.
+- Descuento calculado y procedencia de ambos precios.
+- Tasa de comisión, fuente y fecha de verificación.
+- Comisión potencial estimada en moneda original y COP.
+- Estado de atribución, aprobación y pago de la comisión.
+- Estado de calidad, vigencia y publicación.
+
+No inventar imágenes, reseñas, marcas, especificaciones, precios, descuentos, tasas de comisión ni ventas. Los campos no entregados o no verificables por la fuente se deben mostrar como no disponibles.
 
 ## Funciones
 
-- Importación de productos por URL y por CLI autenticado, con conservación del enlace original y de los metadatos suministrados.
-- Catálogo en PostgreSQL, clasificación, puntuación de oportunidades, vencimiento y recuperación de registros.
-- Panel administrativo para catálogo, publicaciones, ayudantes, pedidos, métricas y configuración.
-- Tienda pública con búsqueda, filtros por categoría, productos destacados, fichas, tarjetas con interacción 3D y enlaces de compra externos.
-- Carrito y checkout Wompi únicamente para productos propios de Central.
-- Bot de Telegram para recibir enlaces, consultar catálogo y enviar avisos.
-- Worker independiente para tareas del catálogo; la API y el worker no dependen de que Telegram esté conectado.
+- Importación por URL y conectores autorizados de Amazon y AliExpress.
+- Descubrimiento amplio de productos en las categorías y secciones de ambos marketplaces, respetando los límites y permisos de sus fuentes.
+- Catálogo interno que permita analizar productos aunque no cumplan el descuento público del 40 %.
+- Validación de precios, moneda, imágenes, procedencia, vigencia y calidad de datos.
+- Cálculo independiente del descuento real y de la comisión potencial.
+- Priorización interna de productos por oportunidad de comisión, con objetivo de referencia de $30.000–$40.000 COP cuando sea viable.
+- Vitrina pública limitada a ofertas verificadas con descuento real mínimo del 40 %.
+- Fichas detalladas y galerías de imágenes.
+- Panel administrativo con catálogo completo, estado de publicación, calidad de datos, datos de comisión, retiro de productos y reordenamiento de tarjetas.
+- Seguimiento de clics y registro separado de conversiones y comisiones afiliadas atribuidas, aprobadas y pagadas cuando la fuente lo permita.
+- Telegram para recibir enlaces y publicar ofertas elegibles.
+- Worker independiente para revalidar productos, renovar datos y actualizar el catálogo.
 
-## Regla de integridad de datos
+## Administración
 
-Una URL por sí sola no demuestra título, precio, imagen, calificación, reseñas ni ventas. Si el origen no proporciona datos y no se han suministrado mediante el panel o un CLI, esos campos quedan vacíos y el producto no se publica. Un título interno como `Producto Amazon ...` identifica un registro incompleto, no un nombre comercial.
+La administración debe permitir revisar el universo de productos importados, no solo las tarjetas públicas. Debe facilitar la comparación entre descuento y rentabilidad, identificar oportunidades de comisión alta, revisar la procedencia de los datos y decidir qué productos cumplen las reglas de publicación.
 
-El flujo de catálogo es URL-first: la URL es la entrada principal y la página pública se consulta primero para extraer metadatos HTML/Open Graph/JSON-LD. No es obligatorio disponer de una API externa para importar una URL. Si la página no entrega campos esenciales, se puede consultar como respaldo la API oficial de detalle del mismo producto cuando esa integración exista y esté configurada; actualmente está implementado ese respaldo para AliExpress. La API solo complementa datos faltantes, no reemplaza la URL ni bloquea el flujo si falla. Si ninguna fuente aporta los campos requeridos, el producto queda parcial y los datos desconocidos permanecen vacíos. No se evaden login, CAPTCHA ni controles de acceso.
+Un producto puede permanecer en el catálogo interno sin estar publicado. Retirarlo de la vitrina no debe borrar su historial ni sus datos útiles para análisis. Las comisiones estimadas nunca deben confundirse con ingresos recibidos; solo se consideran confirmadas o pagadas cuando el marketplace o el programa de afiliados informa ese estado y existe trazabilidad del registro.
 
-Para ser elegible para análisis y publicación, una ficha necesita al menos título real, categoría, precio válido e imagen real. La publicación comercial también aplica las reglas de descuento y margen configuradas en Central. Las imágenes deben ser URLs HTTP/HTTPS válidas y accesibles o archivos alojados por Central.
+## Arquitectura
 
-## Arquitectura de producción
+- Frontend y panel: Vercel.
+- API: FastAPI en Vercel Services.
+- Worker: Vercel Daemons.
+- Base de datos: Neon PostgreSQL.
+- Fuentes: Amazon y AliExpress.
+- Canal de recepción/publicación: Telegram.
 
-Central utiliza únicamente dos plataformas de infraestructura:
+Las migraciones antiguas de pagos y pedidos se conservan como historial de esquema, pero sus rutas, módulos y pantallas ya no forman parte de la aplicación activa para productos afiliados. Wompi no debe procesar compras de Amazon o AliExpress.
 
-| Componente | Plataforma | Responsabilidad |
-|---|---|---|
-| Frontend, panel y tienda | Vercel | Sitio estático y rutas públicas |
-| API | Vercel Services | FastAPI, autenticación, catálogo, pedidos, pagos e integraciones |
-| Worker | Vercel Daemons | Pipeline de catálogo cada 15 minutos y notificaciones cada minuto |
-| Programación | Vercel Daemon | Agenda persistente dentro del worker; no requiere un scheduler externo |
-| Base de datos | Neon | PostgreSQL para usuarios, catálogo, pedidos, tareas e historial |
-| Bot de Telegram | Vercel + Telegram | Webhook HTTPS hacia FastAPI |
+## Criterios de validación
 
-### Vercel
+Antes de integrar cambios, ejecutar Central CI y CodeQL. Validar por separado:
 
-El proyecto `central-7ykr` despliega el frontend estático y la API FastAPI en el mismo dominio mediante Vercel Services. El archivo raíz `vercel.json` enruta `/api/*` al backend y el resto de rutas al frontend. No se utiliza un proxy hacia un servidor externo ni la variable `CENTRAL_API_URL` para conectar el frontend con la API.
+1. Importación y análisis interno de productos de ambas plataformas sin exigir el 40 % de descuento.
+2. Cobertura de categorías/secciones, paginación, deduplicación y actualización del catálogo.
+3. Verificación del precio actual, precio anterior, descuento, moneda, imágenes, procedencia y vigencia.
+4. Cálculo de comisión potencial con tasas verificadas, conversión COP trazable y estados diferenciados de estimación, atribución, aprobación y pago.
+5. Regla pública estricta: solo publicar productos con descuento real verificado de al menos el 40 % y con los demás controles de calidad satisfechos.
+6. Fichas, galerías, catálogo administrativo, retiro y reordenamiento de tarjetas.
+7. Enlaces de afiliado, seguimiento de clics y redirección al marketplace; sin checkout ni cobros Wompi para productos afiliados.
+8. Publicación en Telegram únicamente de ofertas que cumplan las reglas correspondientes.
 
-Vercel Daemons ejecuta un único worker Python desde el Dockerfile existente. El worker recupera tareas y estados desde Neon, ejecuta el pipeline cada 15 minutos y procesa notificaciones pendientes cada minuto. Usa bloqueos advisory de PostgreSQL para evitar ejecuciones duplicadas y reintenta la conexión a Neon al iniciar.
-
-### Neon
-
-Neon es la única base de datos de la aplicación. La API utiliza `DATABASE_URL` con TLS; migraciones y bloqueos advisory usan `DATABASE_URL_UNPOOLED` para mantener conexiones directas a Neon. La configuración de producción debe apuntar al proyecto Central ya existente; no se crea otra base de datos ni se ejecutan migraciones en producción durante el despliegue del código.
-
-### Telegram e integraciones
-
-Telegram envía las actualizaciones a `/api/v1/telegram/webhook` en el dominio de Vercel. El backend valida el secreto del webhook, restringe el chat autorizado y registra los identificadores procesados en Neon. Las integraciones de Amazon, AliExpress, Wompi, correo y TikTok siguen ejecutándose desde la API o el worker según su flujo.
-
-### Variables y despliegue
-
-Los secretos se configuran como variables de entorno cifradas en Vercel; nunca se guardan en Git ni se imprimen en logs. Se requieren las credenciales de Neon, administración, autenticación, ingesta y las integraciones que estén habilitadas.
-
-1. Configurar el proyecto Vercel con raíz del repositorio y framework Services.
-2. Configurar las variables de entorno de Preview y Production sin copiar secretos a los archivos del repositorio.
-3. Validar el build del frontend, FastAPI y la imagen del Daemon mediante Central CI.
-4. Probar en Preview el health, inicio de sesión, catálogo, pedidos, webhook y worker.
-5. Integrar a `main` solo después de aprobar CI, CodeQL y las pruebas funcionales.
-6. Validar en producción las ejecuciones del Daemon y la conexión a Neon.
-
-Vercel Services y Vercel Daemons son funciones de la propia plataforma Vercel. El Daemon está en beta pública y su uso genera consumo según CPU y memoria. El proyecto actual está en plan Hobby; ese plan no admite uso comercial. Antes de habilitar producción comercial debe revisarse el plan y el presupuesto de Vercel. No se actualiza el plan ni se habilita gasto automáticamente.
-
-La migración no importa registros históricos. Las tablas operativas de Neon estaban vacías en la comprobación anterior; cualquier recuperación de datos debe planificarse y validarse por separado.
-
-## Importación de un producto con datos reales
-
-Desde el panel o un CLI autorizado se pueden aportar título, categoría, precio, moneda, imagen principal, galería, descripción y métricas solo cuando la fuente las confirma. Para importación CLI se usan `scripts/importar-url-central.py` y `scripts/importar-lote-central.py`; primero validar lotes con `--dry-run`. El endpoint autenticado es `/api/v1/products/import-cli` y su variante batch.
-
-Si solo se entrega una URL, Central guarda el registro como incompleto y lo deja fuera de las publicaciones. El sistema no debe rellenarlo con una imagen por defecto, precio estimado, calificación ficticia ni un título promocional genérico.
-
-## Desarrollo local
-
-Desde la carpeta `product-analyzer`, copiar `.env.example` a `.env` y ejecutar `docker compose up -d --build`. Las direcciones locales y servicios definidos por Compose se documentan en `product-analyzer/README.md`. No guardar `.env` en Git.
-
-## Documentos técnicos
-
-- `docs/ARQUITECTURA-URL-FIRST.md`: principios URL-first, respaldo opcional de API y flujo de importación.
-- `docs/OPERACION-CENTRAL.md`: URLs de producción, endpoints, diagnóstico y recuperación.
-- `product-analyzer/README.md`: funcionamiento de API, worker, tienda, Telegram, base de datos y despliegue.
+No desplegar ni modificar servicios remotos, variables de entorno o integraciones externas sin autorización explícita.

@@ -11,35 +11,44 @@ from seed_catalog import seed_catalog
 _stopping = False
 
 
+def _log(message: str) -> None:
+    print(message, flush=True)
+
+
 def _stop(signum, frame):
     global _stopping
     _stopping = True
-    print(f"[worker] señal {signum}; cierre ordenado solicitado.")
+    _log(f"[worker] señal {signum}; cierre ordenado solicitado.")
 
 
 def _run(name: str):
     try:
         completed = run_job(name)
-        print(f"[worker:{name}] " + ("ejecución completada." if completed else "ejecución omitida por bloqueo activo."))
+        status = "ejecución completada." if completed else "ejecución omitida por bloqueo activo."
+        _log(f"[worker:{name}] {status}")
     except Exception as exc:
-        print(f"[worker:{name}] error: {type(exc).__name__}: {str(exc)[:180]}")
+        _log(f"[worker:{name}] error: {type(exc).__name__}: {str(exc)[:180]}")
 
 
 def _dispatch(executor, active, name: str):
+    if _stopping:
+        return
     current = active.get(name)
     if current is not None and not current.done():
-        print(f"[worker:{name}] ya hay una ejecución activa; se omite el nuevo ciclo.")
+        _log(f"[worker:{name}] ya hay una ejecución activa; se omite el nuevo ciclo.")
         return
     active[name] = executor.submit(_run, name)
 
 
 def _wait_for_database():
-    while True:
+    while not _stopping:
         try:
             init_database()
             return
         except Exception as exc:
-            print(f"[worker] Neon no disponible; reintento en 30 s: {type(exc).__name__}")
+            _log(f"[worker] Neon no disponible; reintento en 30 s: {type(exc).__name__}")
+            if _stopping:
+                return
             time.sleep(30)
 
 
@@ -48,25 +57,33 @@ def run_worker():
     _stopping = False
     schedule.clear()
     _wait_for_database()
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="central") as executor:
-        active = {}
+    if _stopping:
+        schedule.clear()
+        return
+
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="central")
+    active = {}
+    try:
         schedule.every(15).minutes.do(_dispatch, executor, active, "pipeline")
-        schedule.every(1).minutes.do(_dispatch, executor, active, "notifications")
-        _dispatch(executor, active, "notifications")
         try:
-            seeded = seed_catalog()
-            print(
+            raw_seeded = seed_catalog()
+            seeded = raw_seeded if isinstance(raw_seeded, dict) else {}
+            _log(
                 f"[worker] catálogo inicial: Amazon {seeded.get('amazon', 0)} | "
-                f"AliExpress {seeded.get('aliexpress', 0)} | propios {seeded.get('personal', 0)}"
+                f"AliExpress {seeded.get('aliexpress', 0)}"
             )
         except Exception as exc:
-            print(f"[worker] precarga omitida; el pipeline continuará: {type(exc).__name__}: {str(exc)[:180]}")
+            _log(f"[worker] precarga omitida; el pipeline continuará: {type(exc).__name__}: {str(exc)[:180]}")
+
         _dispatch(executor, active, "pipeline")
-        print("[worker] pipeline cada 15 minutos; notificaciones cada minuto; ejecución independiente.")
+        _log("[worker] pipeline de catálogo cada 15 minutos; ejecución independiente.")
         while not _stopping:
             schedule.run_pending()
             time.sleep(1)
-    schedule.clear()
+    finally:
+        schedule.clear()
+        if hasattr(executor, 'shutdown'):
+            executor.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

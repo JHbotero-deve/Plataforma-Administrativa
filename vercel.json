@@ -1,38 +1,144 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-    "frontend": {"root": "product-analyzer/frontend/"},
-    "backend": {"root": "product-analyzer/app/", "framework": "fastapi", "entrypoint": "api:app"}
-  },
-  "daemons": {
-    "central-worker": {
+    "frontend": {
+      "root": "product-analyzer/frontend/"
+    },
+    "backend": {
       "root": "product-analyzer/app/",
-      "entrypoint": "Dockerfile",
-      "command": ["python", "-u", "vercel_worker.py"],
-      "instances": {"iad1": 1}
+      "framework": "fastapi",
+      "entrypoint": "api:app"
     }
   },
   "rewrites": [
-    {"source": "/api", "destination": {"service": "backend"}},
-    {"source": "/api/(.*)", "destination": {"service": "backend"}},
-    {"source": "/robots.txt", "destination": {"service": "backend", "path": "/api/v1/public/robots.txt"}},
-    {"source": "/sitemap.xml", "destination": {"service": "backend", "path": "/api/v1/public/sitemap.xml"}},
-    {"source": "/admin", "destination": {"service": "frontend", "path": "/index.html"}},
-    {"source": "/", "destination": {"service": "frontend", "path": "/index.html"}},
-    {"source": "/(.*)", "destination": {"service": "frontend"}}
+    {
+      "source": "/api",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/robots.txt",
+      "destination": {
+        "service": "backend",
+        "path": "/api/v1/public/robots.txt"
+      }
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": {
+        "service": "backend",
+        "path": "/api/v1/public/sitemap.xml"
+      }
+    },
+    {
+      "source": "/",
+      "destination": {
+        "service": "frontend",
+        "path": "/index.html"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
   ],
   "headers": [
-    {"source": "/", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
-    {"source": "/index.html", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
-    {"source": "/tienda.html", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
-    {"source": "/service-worker.js", "headers": [{"key": "Cache-Control", "value": "no-cache, no-store, must-revalidate"}]},
-    {"source": "/api/(.*)", "headers": [{"key": "Cache-Control", "value": "no-store"}]},
-    {"source": "/(.*)", "headers": [{"key": "X-Content-Type-Options", "value": "nosniff"}, {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"}, {"key": "Strict-Transport-Security", "value": "max-age=63072000"}]}
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/tienda.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/service-worker.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000"
+        }
+      ]
+    }
   ],
   "redirects": [
-    {"source": "/tienda", "destination": "/tienda.html", "permanent": false},
-    {"source": "/catalogo", "destination": "/index.html", "permanent": false},
-    {"source": "/tarjetas", "destination": "/index.html", "permanent": false},
-    {"source": "/producto/:slug", "destination": "/producto.html", "permanent": false}
+    {
+      "source": "/tienda",
+      "destination": "/tienda.html",
+      "permanent": false
+    },
+    {
+      "source": "/catalogo",
+      "destination": "/index.html",
+      "permanent": false
+    },
+    {
+      "source": "/tarjetas",
+      "destination": "/index.html",
+      "permanent": false
+    },
+    {
+      "source": "/producto/:slug",
+      "destination": "/producto.html",
+      "permanent": false
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html",
+      "permanent": false
+    }
   ]
 }

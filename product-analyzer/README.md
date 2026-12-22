@@ -1,64 +1,50 @@
-# Central — Product Analyzer
+# Central
 
-Esta carpeta contiene la API, el worker y la aplicación frontend de Central.
+Central es una plataforma de descubrimiento, verificación, consulta y publicación de ofertas de Amazon y AliExpress. No es una tienda transaccional: no vende productos, no procesa pagos, no administra carritos ni recibe pedidos.
 
-## Componentes
+## Objetivo
 
-- `app/`: API FastAPI, lógica de catálogo, autenticación, publicaciones, pedidos, pagos y worker.
-- `frontend/`: panel administrativo, tienda, fichas, estilos, service worker y showcase de audífonos.
-- `headphones/`: aplicación fuente del showcase 3D en React/Vite. Su salida compilada se publica en `frontend/headphones/`.
-- `tests/`: pruebas unitarias y de regresión.
-- `../docs/OPERACION-CENTRAL.md`: URLs de producción, endpoints, diagnóstico y recuperación.
+Reunir en un solo catálogo productos de Amazon y AliExpress con descuentos reales verificados de al menos el 40 %. Cada ficha muestra únicamente los datos entregados por fuentes autorizadas (nombre, marca, descripción, imágenes, galería, precio actual, precio anterior, descuento, categoría, vendedor, variantes y valoraciones cuando estén disponibles).
 
-## Experiencia de producto
+## Reglas de integridad
 
-La guía visual aprobada contempla un hero de producto grande, tienda por categorías y tarjetas con perspectiva 3D, profundidad e interacción de luz. Las referencias contemplan audífonos, zapatos, camisetas y portátiles, con variaciones de color y fondos. La tienda incluye catálogo, detalle, galería, carrito y checkout para productos propios.
+El cálculo de elegibilidad exige `precio_anterior` y `precio_actual` verificables:
 
-La implementación existente de `frontend/tienda.html` incorpora tarjetas con interacción de perspectiva; los productos pueden activar `model-viewer` cuando `model_url` apunta a un modelo GLB/GLTF válido. Sin modelo se conserva la imagen real. El showcase de audífonos se sirve en `/headphones/`. No se simulan modelos ni se rellenan fichas con datos inventados.
+descuento = (precio_anterior - precio_actual) / precio_anterior * 100
 
-Este README conserva las decisiones de diseño como especificación persistente. No sustituye el archivo fuente de Figma ni significa que sus frames se hayan sincronizado automáticamente.
+No se publica una oferta si falta alguno de los precios, si el descuento es menor al 40 %, si la moneda/precio está desactualizado o si falta procedencia verificable. No se inventan campos ni se presentan estimaciones como comisiones confirmadas.
 
-## Flujo de datos
+## Arquitectura y flujo
 
-1. Panel administrativo, Telegram o CLI envían una URL y los metadatos disponibles.
-2. La API valida URL, categoría, moneda, precio e imágenes HTTP/HTTPS.
-3. El catálogo se almacena en PostgreSQL y conserva la fuente y los datos suministrados.
-4. La capa de análisis puntúa solo productos con título, precio, moneda, imagen y categoría completos y verificados, independientemente de que cada campo proceda de la página pública, del respaldo oficial admitido o de datos manuales.
-5. La publicación comercial exige los datos reales y las reglas de precio, descuento y margen.
-6. La tienda consulta publicaciones y secciones; no muestra registros incompletos como si fueran productos listos para comprar.
+- Frontend y panel: Vercel (`central-7ykr.vercel.app`, escaparate y administración).
+- API: FastAPI (`app/api.py`) en Vercel Services.
+- Worker: Vercel Daemons (revalidación y actualización de catálogo).
+- Base de datos: Neon PostgreSQL (las tablas/migraciones históricas de pagos y pedidos quedan solo como archivo).
+- Fuentes y canal: conectores/enlaces de Amazon y AliExpress, más Telegram (`@CentralApp_bot`) para recepción y publicación.
 
-## Integridad del catálogo
+## Variables de entorno esperadas
 
-Los campos que no se recibieron se mantienen vacíos. Un registro URL-only puede tener un identificador técnico y un título interno de referencia, pero no se presenta como nombre comercial ni se publica. No se permiten valores de respaldo para precio, imagen, reseñas, calificación o ventas.
+| Variable | Uso | Obligatoria |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | Conexión a Neon PostgreSQL | Sí |
+| `CENTRAL_INGEST_API_KEY` | Autenticación para lotes CLI / ingesta | Sí (si usas ingesta) |
+| `TELEGRAM_BOT_TOKEN` | Recepción de enlaces y publicación en Telegram | Si usas el bot |
+| `TELEGRAM_CHANNEL_ID` | Canal destino de ofertas elegibles | Si usas el bot |
+| `AMAZON_PARTNER_TAG` | Tag de afiliado en URLs de Amazon | Recomendada |
+| `ENABLE_TELEGRAM_BOT` | Control de arranque del bot en API/worker | Opcional (`false` en API) |
+| `ENABLE_BACKGROUND_WORKER` | Control del worker en procesos HTTP | Opcional (`false` en API) |
 
-La URL es la entrada principal y la página pública se consulta primero. El enriquecedor extrae metadatos HTML/Open Graph/JSON-LD y resuelve enlaces cortos validando cada redirección. Si faltan campos esenciales, puede usar como respaldo una API oficial de detalle del mismo producto cuando exista una integración implementada y esté configurada; actualmente existe ese respaldo para AliExpress. La API es opcional: no se exige para importar, no sustituye la URL y su ausencia o fallo no detiene el proceso. Si ninguna fuente entrega los datos requeridos, el producto queda parcial y se informan los campos faltantes. No se evaden login, CAPTCHA ni controles de acceso.
+## Endpoints principales (FastAPI)
 
-## Despliegue — Vercel + Neon
+| Método y ruta | Propósito |
+| :--- | :--- |
+| `GET /publications` | Consulta catálogo/publicaciones y filtros |
+| `POST /products/import-url` | Importación individual por URL |
+| `POST /products/import-cli` | Ingesta individual desde CLI |
+| `POST /products/import-cli/batch` | Ingesta por lotes con credencial |
 
-El proyecto Vercel `central-7ykr` se configura con raíz en el repositorio y framework Services. El archivo raíz `vercel.json` define dos servicios: frontend estático desde `frontend/` y API FastAPI desde `app/`. Las rutas `/api/*` llegan directamente a FastAPI en el mismo dominio; no hay proxy externo ni URL de backend independiente.
+## Validación y despliegue
 
-El mismo archivo declara el Daemon `central-worker`, construido con `app/Dockerfile` y ejecutado con `python -u vercel_worker.py`. Mantiene una instancia en `iad1`, reintenta la conexión a Neon y recupera el procesamiento tras reinicios. El pipeline corre cada 15 minutos y las notificaciones pendientes cada minuto. Los trabajos usan bloqueos advisory en PostgreSQL para evitar ejecuciones simultáneas.
-
-Neon es la única base de datos. La API usa `DATABASE_URL` para consultas y el worker/migraciones prefieren `DATABASE_URL_UNPOOLED` para conexiones directas con TLS. Los secretos de administración, autenticación, Telegram, Wompi, correo, Amazon, AliExpress y TikTok se configuran en Vercel según las integraciones habilitadas; no se guardan en el repositorio.
-
-Telegram utiliza el webhook `/api/v1/telegram/webhook` del backend FastAPI. El endpoint valida el secreto de Telegram, restringe el chat autorizado y registra idempotencia en Neon. No se ejecuta long polling.
-
-Vercel Services y Daemons son funciones beta de Vercel; Daemons puede generar consumo por CPU y memoria. El proyecto conectado está actualmente en Hobby, que solo permite uso personal/no comercial. Para producción comercial debe revisarse el cambio a Pro y el presupuesto antes de habilitar el Daemon. No se cambia el plan ni se inicia gasto automáticamente.
-
-## Validación
-
-- `GET /api/v1/health` debe devolver `status=ok` y `database=ok`.
-- El frontend debe resolver `/api/v1/*` mediante el servicio FastAPI del mismo proyecto Vercel.
-- El login administrativo debe funcionar desde el dominio de Vercel.
-- Telegram debe aceptar únicamente el chat configurado y procesar mensajes mediante webhook.
-- El Daemon debe ejecutar el pipeline cada 15 minutos y las notificaciones cada minuto.
-- El worker debe recuperarse tras reinicios sin duplicar ejecuciones gracias a los bloqueos advisory.
-- Las tablas operativas de Neon estaban vacías en la comprobación anterior; el despliegue no importa datos históricos.
-
-## Desarrollo local
-
-Desde esta carpeta, el Compose del proyecto levanta los servicios definidos en `docker-compose.yml`. Configura `.env` a partir de `.env.example`; no incluyas claves reales en Git.
-
-## Pruebas
-
-Desde la raíz del repositorio, el workflow `Central CI` compila el frontend, construye el showcase Headphones, compila Python, ejecuta las pruebas unitarias de `tests/` y construye la imagen Docker del backend. Ejecuta los mismos comandos del workflow antes de un cambio de arquitectura.
+- Ejecutar Central CI y CodeQL antes de integrar cambios.
+- Validar importación de Amazon y AliExpress, filtro del 40 %, fichas/galería, catálogo administrativo (retiro sin borrar historial y reordenamiento), clics y publicación en Telegram.
+- Limpiar residuos de comercio transaccional (como enlaces de Wompi o rutas heredadas de pagos) y no desplegar ni modificar servicios remotos sin autorización explícita.

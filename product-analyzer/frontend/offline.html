@@ -6,10 +6,67 @@
   <meta name="theme-color" content="#11151b">
   <title>Central · Sin conexión</title>
   <style>
-    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#11151b;color:#f5f5f5;font:16px/1.5 system-ui,sans-serif}
-    main{max-width:520px;padding:32px;text-align:center}
-    a{color:#ff8a00}
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #11151b;
+      color: #f5f5f5;
+      font: 16px/1.55 Inter, system-ui, -apple-system, sans-serif;
+    }
+    main {
+      width: min(100%, 520px);
+      padding: 32px 24px;
+      text-align: center;
+      border: 1px solid #262e3a;
+      border-radius: 16px;
+      background: #171d26;
+    }
+    h1 { margin: 0 0 10px; font-size: clamp(24px, 5vw, 32px); line-height: 1.15; }
+    p { margin: 0 0 22px; color: #b8c2cf; }
+    .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    a, button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font: 600 14px/1 inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    a { background: #ff8a00; color: #0c1016; border: 0; }
+    button { background: transparent; color: #f5f5f5; border: 1px solid #394454; }
+    #netState { margin-top: 16px; font-size: 13px; color: #9aa6b5; }
   </style>
 </head>
-<body><main><h1>Estás sin conexión</h1><p>Vuelve a la administración desde este mismo navegador para continuar con los datos guardados localmente. Los cambios pendientes se enviarán al recuperar internet.</p><a href="/admin">Abrir administración</a></main></body>
+<body>
+  <main>
+    <h1>Estás sin conexión</h1>
+    <p>Vuelve a la administración desde este mismo navegador para continuar con los datos guardados localmente. Los cambios pendientes se enviarán al recuperar internet.</p>
+    <div class="actions">
+      <a href="/admin">Abrir administración</a>
+      <button type="button" id="retryBtn">Reintentar</button>
+    </div>
+    <div id="netState" role="status" aria-live="polite">Sin red detectada.</div>
+  </main>
+  <script>
+    (() => {
+      const stateEl = document.getElementById("netState");
+      const syncState = () => {
+        stateEl.textContent = navigator.onLine
+          ? "Conexión detectada. Puedes recargar o abrir administración."
+          : "Sin red detectada.";
+      };
+      document.getElementById("retryBtn").addEventListener("click", () => location.reload());
+      window.addEventListener("online", () => { syncState(); location.reload(); });
+      window.addEventListener("offline", syncState);
+      syncState();
+    })();
+  </script>
+</body>
 </html>

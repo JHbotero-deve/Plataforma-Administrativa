@@ -18,15 +18,32 @@ ALIEXPRESS_ITEM_RE = re.compile(r"/item/(\d+)(?:\.html)?", re.I)
 
 MAX_REDIRECTS = 12
 ALLOWED_HOSTS = {
-    "amazon": ("amazon.com", "amazon.ca", "amazon.com.mx", "amazon.co.uk", "amazon.de", "amazon.es", "amazon.fr", "amazon.it", "amazon.co.jp", "amazon.com.au", "amazon.in", "amazon.nl", "amazon.se", "amazon.pl", "amazon.ae", "amazon.sg", "amazon.com.tr", "amazon.com.br", "link.amazon", "amzn.to", "amzn.eu", "amzn.asia", "amzn.com", "amzn.ca", "amzn.de", "amzn.co.uk", "a.co"),
-    "aliexpress": ("aliexpress.com", "aliexpress.us", "aliexpress.ru", "a.aliexpress.com", "alii.pub", "s.click.aliexpress.com", "click.aliexpress.com"),
+    "amazon": (
+        "amazon.com", "amazon.ca", "amazon.com.mx", "amazon.co.uk", "amazon.de",
+        "amazon.es", "amazon.fr", "amazon.it", "amazon.co.jp", "amazon.com.au",
+        "amazon.in", "amazon.nl", "amazon.se", "amazon.pl", "amazon.ae",
+        "amazon.sg", "amazon.com.tr", "amazon.com.br", "link.amazon", "amzn.to",
+        "amzn.eu", "amzn.asia", "amzn.com", "amzn.ca", "amzn.de", "amzn.co.uk", "a.co",
+    ),
+    "aliexpress": (
+        "aliexpress.com", "aliexpress.us", "aliexpress.ru", "a.aliexpress.com",
+        "alii.pub", "s.click.aliexpress.com", "click.aliexpress.com",
+    ),
 }
-ALLOWED_CATEGORIES = {"ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda", "deportes", "belleza", "bienestar", "juguetes", "oficina"}
+ALLOWED_CATEGORIES = {
+    "ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda",
+    "deportes", "belleza", "bienestar", "juguetes", "oficina", "motos",
+    "ferreteria", "otros",
+}
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
 }
+_BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)",
+    re.I,
+)
 
 
 class _ProductHTML(HTMLParser):
@@ -67,15 +84,28 @@ def _is_placeholder_title(value):
     generic_id = re.match(r"^producto (?:amazon|aliexpress|url)(?:[ -]?[a-z0-9_-]{6,})?$", title)
     return not title or title == "producto" or bool(generic_id) or any(
         phrase in normalized
-        for phrase in ("oferta destacada global", "producto verificado con envio rapido", "producto verificado con envio", "titulo real del producto", "nombre real del producto")
+        for phrase in (
+            "oferta destacada global",
+            "producto verificado con envio rapido",
+            "producto verificado con envio",
+            "titulo real del producto",
+            "nombre real del producto",
+        )
     )
 
 
 def _is_placeholder_image_url(value):
+    raw = str(value or "").strip()
+    if not raw:
+        return True
     try:
-        parsed = urlsplit(str(value or "").strip())
+        parsed = urlsplit(raw)
         host = (parsed.hostname or "").lower().rstrip(".")
-        return host in {"enlace-de-la-imagen.jpg", "example.com", "www.example.com", "placeholder.com"} or "placeholder" in parsed.path.casefold()
+        if parsed.scheme not in ("http", "https") or not host:
+            return True
+        if host in {"enlace-de-la-imagen.jpg", "example.com", "www.example.com", "placeholder.com"}:
+            return True
+        return bool(_BAD_IMAGE_RE.search(raw))
     except ValueError:
         return True
 
@@ -83,7 +113,7 @@ def _is_placeholder_image_url(value):
 def _walk_products(value):
     if isinstance(value, dict):
         kind = value.get("@type")
-        if kind == "Product" or isinstance(kind, list) and "Product" in kind:
+        if kind == "Product" or (isinstance(kind, list) and "Product" in kind):
             yield value
         for child in value.values():
             yield from _walk_products(child)
@@ -101,10 +131,10 @@ def _number(value):
     if "," in raw and "." in raw:
         raw = raw.replace(".", "").replace(",", ".") if raw.rfind(",") > raw.rfind(".") else raw.replace(",", "")
     elif "," in raw:
-        whole, separator, fraction = raw.partition(",")
+        whole, _, fraction = raw.partition(",")
         raw = whole + fraction if len(fraction) == 3 else whole + "." + fraction
     elif "." in raw:
-        whole, separator, fraction = raw.partition(".")
+        whole, _, fraction = raw.partition(".")
         raw = whole + fraction if len(fraction) == 3 else raw
     try:
         result = float(raw)
@@ -115,8 +145,17 @@ def _number(value):
 
 def _category(value, title=""):
     text = unicodedata.normalize("NFKD", f"{value or ''} {title or ''}").encode("ascii", "ignore").decode().lower()
-    if any(word in text for word in ("smartphone", "iphone", "android", "laptop", "notebook", "computer", "tablet", "monitor", "keyboard", "mouse", "technology", "electronics", "electronica", "tecnologia", "celular", "portatil", "gaming", "videojuego", "videojuegos", "consola", "pc gamer", "alienware", "geforce", "rtx", "core ultra")):
+    if any(word in text for word in (
+        "smartphone", "iphone", "android", "laptop", "notebook", "computer", "tablet",
+        "monitor", "keyboard", "mouse", "technology", "electronics", "electronica",
+        "tecnologia", "celular", "portatil", "gaming", "videojuego", "videojuegos",
+        "consola", "pc gamer", "alienware", "geforce", "rtx", "core ultra",
+    )):
         return "tecnologia"
+    if any(word in text for word in ("moto", "motocicleta", "casco", "guantes moto", "intercomunicador", "soat", "akt", "ls2")):
+        return "motos"
+    if any(word in text for word in ("taladro", "destornillador", "llave inglesa", "soldador", "multimetro", "ferreteria", "herramienta", "herramientas", "alicate", "sierra")):
+        return "ferreteria"
     if any(word in text for word in ("home decor", "kitchen", "furniture", "household", "decoracion", "cocina", "muebles", "hogar", "lampara")):
         return "hogar"
     if any(word in text for word in ("sports", "fitness", "gym", "exercise", "deportes", "gimnasio", "entrenamiento")):
@@ -135,9 +174,15 @@ def _category(value, title=""):
         return "ropa"
     if any(word in text for word in ("fashion", "moda")):
         return "moda"
-    if any(word in text for word in ("accessories", "accessory", "bag", "backpack", "watch", "jewelry", "phone case", "bolso", "mochila", "reloj", "joya", "funda", "lentes", "gorra", "cinturon", "accesorios", "auricular", "audifono", "audifonos", "earbuds", "headphones", "headset")):
+    if any(word in text for word in (
+        "accessories", "accessory", "bag", "backpack", "watch", "jewelry", "phone case",
+        "bolso", "mochila", "reloj", "joya", "funda", "lentes", "gorra", "cinturon",
+        "accesorios", "auricular", "audifono", "audifonos", "earbuds", "headphones", "headset",
+    )):
         return "accesorios"
     return None
+
+
 def _normalized_url(url):
     parsed = urlsplit(url)
     return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), parsed.path or "/", parsed.query, ""))
@@ -148,16 +193,35 @@ def _public_product_page(url, platform):
     seen_urls = set()
     redirect_hosts = []
     referer_url = None
+    parser = _ProductHTML()
+    html_body = ""
     for hop in range(MAX_REDIRECTS + 1):
         parsed = urlsplit(current)
         host = (parsed.hostname or "").lower().rstrip(".")
         port = parsed.port
-        if platform in ALLOWED_HOSTS and parsed.scheme == "http" and not parsed.username and not parsed.password and port in (None, 80) and _allowed_host(host, platform):
+        if (
+            platform in ALLOWED_HOSTS
+            and parsed.scheme == "http"
+            and not parsed.username
+            and not parsed.password
+            and port in (None, 80)
+            and _allowed_host(host, platform)
+        ):
             current = parsed._replace(scheme="https", netloc=host).geturl()
             parsed = urlsplit(current)
             host = (parsed.hostname or "").lower().rstrip(".")
-        if platform not in ALLOWED_HOSTS or parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443) or not _allowed_host(host, platform):
-            raise ValueError(f"La URL redirigió fuera de los dominios HTTPS permitidos de la tienda (host={host or 'desconocido'}, esquema={parsed.scheme or 'vacío'}).")
+        if (
+            platform not in ALLOWED_HOSTS
+            or parsed.scheme != "https"
+            or parsed.username
+            or parsed.password
+            or parsed.port not in (None, 443)
+            or not _allowed_host(host, platform)
+        ):
+            raise ValueError(
+                f"La URL redirigió fuera de los dominios HTTPS permitidos de la tienda "
+                f"(host={host or 'desconocido'}, esquema={parsed.scheme or 'vacío'})."
+            )
         normalized = _normalized_url(current)
         if normalized in seen_urls:
             raise RuntimeError("La tienda devolvió un ciclo de redirección, normalmente causado por un inicio de sesión obligatorio.")
@@ -195,11 +259,21 @@ def _public_product_page(url, platform):
     title = metadata.get("og:title") or metadata.get("twitter:title") or ""
     final_host = (urlsplit(current).hostname or "").lower()
     title_check = title.casefold()
-    if final_host.startswith("login.") or any(term in title_check for term in ("sign in", "log in", "login", "iniciar sesión", "iniciar sesion")):
+    if final_host.startswith("login.") or any(
+        term in title_check for term in ("sign in", "log in", "login", "iniciar sesión", "iniciar sesion")
+    ):
         raise RuntimeError("La tienda exige iniciar sesión para mostrar los datos del producto.")
+
     image = metadata.get("og:image") or metadata.get("twitter:image")
     price = metadata.get("product:price:amount") or metadata.get("og:price:amount") or metadata.get("price")
-    previous_price = metadata.get("product:price:original") or metadata.get("product:original_price:amount") or metadata.get("og:price:standard_amount") or metadata.get("product:price:regular") or metadata.get("product:price:old_amount") or metadata.get("price:original")
+    previous_price = (
+        metadata.get("product:price:original")
+        or metadata.get("product:original_price:amount")
+        or metadata.get("og:price:standard_amount")
+        or metadata.get("product:price:regular")
+        or metadata.get("product:price:old_amount")
+        or metadata.get("price:original")
+    )
     description = metadata.get("og:description") or metadata.get("twitter:description") or metadata.get("description") or ""
     currency = metadata.get("product:price:currency") or metadata.get("og:price:currency")
     category = metadata.get("product:category") or metadata.get("og:category")
@@ -209,7 +283,10 @@ def _public_product_page(url, platform):
     seller_url = None
     gallery = []
     if image:
-        gallery.append(urljoin(current, image))
+        resolved_img = urljoin(current, image)
+        if not _is_placeholder_image_url(resolved_img):
+            gallery.append(resolved_img)
+
     for raw in parser.jsonld:
         try:
             data = json.loads(raw)
@@ -223,7 +300,9 @@ def _public_product_page(url, platform):
                 if isinstance(item, dict):
                     item = item.get("url") or item.get("contentUrl")
                 if isinstance(item, str) and item:
-                    gallery.append(urljoin(current, item))
+                    resolved_img = urljoin(current, item)
+                    if not _is_placeholder_image_url(resolved_img):
+                        gallery.append(resolved_img)
             offers = product.get("offers") or {}
             if isinstance(offers, list):
                 offers = offers[0] if offers else {}
@@ -256,6 +335,7 @@ def _public_product_page(url, platform):
             if seller_name:
                 seller = {"external_id": str(seller_url or seller_name)[:255], "name": seller_name}
             break
+
     if not title:
         m_title = re.search(r'id=["\']productTitle["\'][^>]*>([^<]+)<', html_body, re.I)
         if m_title:
@@ -288,9 +368,10 @@ def _public_product_page(url, platform):
                         r'class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{2})?)',
                     ):
                         m_mob = re.search(pat, mob_html, re.I)
-                        if m_mob and _number(m_mob.group(1)):
+                        num_mob = _number(m_mob.group(1)) if m_mob else None
+                        if num_mob:
                             price = m_mob.group(1)
-                            currency = "COP" if ("COP" in mob_html or _number(price) >= 1000) else "USD"
+                            currency = "COP" if ("COP" in mob_html or num_mob >= 1000) else "USD"
                             break
             except Exception:
                 pass
@@ -306,6 +387,7 @@ def _public_product_page(url, platform):
             if m_price and _number(m_price.group(1)):
                 price = m_price.group(1)
                 break
+
     if not price:
         m_whole = re.search(r'class=["\']a-price-whole["\'][^>]*>([0-9,]+)', html_body, re.I)
         m_frac = re.search(r'class=["\']a-price-fraction["\'][^>]*>([0-9]{2})', html_body, re.I)
@@ -326,14 +408,13 @@ def _public_product_page(url, platform):
             r'data-old-hires="(https://[^"]+)"',
         ):
             for m_img in re.finditer(pat, html_body):
-                gallery.append(m_img.group(1))
+                if not _is_placeholder_image_url(m_img.group(1)):
+                    gallery.append(m_img.group(1))
             if gallery:
                 break
 
-    if not category:
-        category = _category(category, title or description)
-
-    gallery = list(dict.fromkeys(item for item in gallery if isinstance(item, str) and item.startswith(("http://", "https://"))))[:10]
+    resolved_category = _category(category, title or description)
+    gallery = list(dict.fromkeys(item for item in gallery if isinstance(item, str) and not _is_placeholder_image_url(item)))[:10]
     image_url = gallery[0] if gallery else None
     return {
         "title": str(title)[:500] or None,
@@ -345,7 +426,7 @@ def _public_product_page(url, platform):
         "currency": str(currency).upper()[:10] if currency else None,
         "rating": _number(rating),
         "reviews_count": int(_number(reviews_count)) if _number(reviews_count) is not None else None,
-        "category": _category(category),
+        "category": resolved_category,
         "seller": seller,
         "seller_url": urljoin(current, seller_url) if seller_url else None,
         "resolved_url": current,
@@ -355,7 +436,7 @@ def _public_product_page(url, platform):
 def enrich_product(product, force=False):
     """Enriquece y revalida productos con la página pública de su URL."""
     url = str(product.get("product_url") or "").strip()
-    platform = product.get("platform")
+    platform = str(product.get("platform") or "").strip().lower()
     if platform not in ALLOWED_HOSTS or not url:
         return product
     metadata = dict(product.get("source_metadata") or {})
@@ -376,7 +457,17 @@ def enrich_product(product, force=False):
             product["category"] = inferred_category
             metadata["category_source"] = "title_inference"
     title = str(product.get("title") or "").strip()
-    complete = bool(title and not _is_placeholder_title(title) and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"} and product.get("image_url") and not _is_placeholder_image_url(product.get("image_url")) and product.get("category") and (field_sources.get("category") in {"public_product_page", "user"} or "category" in manual_fields))
+    complete = bool(
+        title
+        and not _is_placeholder_title(title)
+        and product.get("price")
+        and product.get("currency")
+        and product.get("currency") not in {"UNK", "N/D"}
+        and product.get("image_url")
+        and not _is_placeholder_image_url(product.get("image_url"))
+        and product.get("category")
+        and (field_sources.get("category") in {"public_product_page", "user"} or "category" in manual_fields)
+    )
     if complete and not force:
         for field in manual_fields:
             if product.get(field) is not None:
@@ -391,10 +482,12 @@ def enrich_product(product, force=False):
         resolved_url = page.get("resolved_url") or url
         page_sources = dict(page.get("_field_sources") or {})
         public_page_has_data = any(page.get(key) for key in ("title", "price", "image_url", "description"))
-
-        has_page_data = any(page.get(key) for key in ("title", "price", "image_url", "description"))
         metadata["metadata_source"] = "public_product_page" if public_page_has_data else "public_product_page_empty"
-        for field, key in (("title", "title"), ("price", "price"), ("previous_price", "previous_price"), ("currency", "currency"), ("image_url", "image_url"), ("description", "description"), ("rating", "rating"), ("reviews_count", "reviews_count"), ("category", "category")):
+        for field, key in (
+            ("title", "title"), ("price", "price"), ("previous_price", "previous_price"),
+            ("currency", "currency"), ("image_url", "image_url"), ("description", "description"),
+            ("rating", "rating"), ("reviews_count", "reviews_count"), ("category", "category"),
+        ):
             current = product.get(field)
             missing_title = field == "title" and _is_placeholder_title(current)
             missing_currency = field == "currency" and str(current or "").upper() in {"", "UNK", "N/D"}
@@ -405,7 +498,8 @@ def enrich_product(product, force=False):
                 product[field] = page[key]
         if page.get("category") and "category" not in manual_fields:
             metadata.pop("category_source", None)
-        product["gallery_urls"] = list(dict.fromkeys((product.get("gallery_urls") or []) + (page.get("gallery_urls") or [])))[:10]
+        merged_gallery = list(dict.fromkeys((product.get("gallery_urls") or []) + (page.get("gallery_urls") or [])))
+        product["gallery_urls"] = [img for img in merged_gallery if not _is_placeholder_image_url(img)][:10]
         if (not product.get("image_url") or _is_placeholder_image_url(product.get("image_url"))) and product["gallery_urls"] and "image_url" not in manual_fields:
             product["image_url"] = product["gallery_urls"][0]
         if not product.get("seller") and page.get("seller"):
@@ -413,13 +507,18 @@ def enrich_product(product, force=False):
         product["product_url"] = resolved_url
         page_price = page.get("price")
         page_currency = str(page.get("currency") or "").upper()
-        try:
-            price_matches = page_price is not None and math.isclose(float(product.get("price")), float(page_price), rel_tol=0.01, abs_tol=0.01)
-        except (TypeError, ValueError):
-            price_matches = False
+        price_matches = False
+        if page_price is not None and product.get("price") is not None:
+            try:
+                price_matches = math.isclose(float(product.get("price")), float(page_price), rel_tol=0.01, abs_tol=0.01)
+            except (TypeError, ValueError):
+                price_matches = False
         currency_matches = bool(page_currency and page_currency == str(product.get("currency") or "").upper())
         category_verified = bool(page.get("category") or ("category" in manual_fields and product.get("category")))
-        refresh_verified = bool(page.get("title") and page_price is not None and page_currency and page.get("image_url") and category_verified and price_matches and currency_matches)
+        refresh_verified = bool(
+            page.get("title") and page_price is not None and page_currency
+            and page.get("image_url") and category_verified and price_matches and currency_matches
+        )
         field_sources = dict(metadata.get("field_sources") or {})
         for field in ("title", "price", "previous_price", "currency", "image_url", "description", "rating", "reviews_count", "category", "seller"):
             if field not in manual_fields:
@@ -427,13 +526,25 @@ def enrich_product(product, force=False):
         for field in manual_fields:
             if product.get(field) is not None:
                 field_sources[field] = "user"
-        for field, key in (("title", "title"), ("price", "price"), ("previous_price", "previous_price"), ("currency", "currency"), ("image_url", "image_url"), ("description", "description"), ("rating", "rating"), ("reviews_count", "reviews_count"), ("category", "category"), ("seller", "seller")):
+        for field, key in (
+            ("title", "title"), ("price", "price"), ("previous_price", "previous_price"),
+            ("currency", "currency"), ("image_url", "image_url"), ("description", "description"),
+            ("rating", "rating"), ("reviews_count", "reviews_count"), ("category", "category"), ("seller", "seller"),
+        ):
             if page.get(key) is not None and field not in manual_fields:
                 field_sources[field] = page_sources.get(key, "public_product_page")
         metadata["field_sources"] = field_sources
         category_verified = field_sources.get("category") in {"public_product_page", "user"}
-        has_complete_data = bool(product.get("title") and not _is_placeholder_title(product.get("title")) and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"} and product.get("image_url") and not _is_placeholder_image_url(product.get("image_url")) and product.get("category") and category_verified)
-        manual_complete = all(field_sources.get(field) == "user" and product.get(field) not in (None, "") for field in ("title", "price", "currency", "image_url", "category"))
+        has_complete_data = bool(
+            product.get("title") and not _is_placeholder_title(product.get("title"))
+            and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"}
+            and product.get("image_url") and not _is_placeholder_image_url(product.get("image_url"))
+            and product.get("category") and category_verified
+        )
+        manual_complete = all(
+            field_sources.get(field) == "user" and product.get(field) not in (None, "")
+            for field in ("title", "price", "currency", "image_url", "category")
+        )
         catalog_current = refresh_verified or manual_complete
         metadata.update({
             "catalog_status": "current" if catalog_current else "stale",
@@ -455,7 +566,10 @@ def enrich_product(product, force=False):
             metadata.pop("enrichment_retry_after", None)
     except Exception as exc:
         field_sources = dict(metadata.get("field_sources") or {})
-        manual_complete = all(field_sources.get(field) == "user" and product.get(field) not in (None, "") for field in ("title", "price", "currency", "image_url", "category"))
+        manual_complete = all(
+            field_sources.get(field) == "user" and product.get(field) not in (None, "")
+            for field in ("title", "price", "currency", "image_url", "category")
+        )
         metadata.update({
             "original_url": metadata.get("original_url") or url,
             "enrichment_status": "complete" if manual_complete else "partial",
@@ -493,6 +607,7 @@ def enrich_product(product, force=False):
     metadata["missing_fields"] = missing
     product["source_metadata"] = metadata
     return product
+
 
 def _retry_due(metadata):
     if (metadata or {}).get("enrichment_version") != ENRICHMENT_VERSION:
@@ -542,6 +657,7 @@ def _enrich_pending_row(row, force=False):
         "product_url": row["product_url"],
         "title": row["title"],
         "price": row["current_price"],
+        "previous_price": row.get("previous_price"),
         "currency": row["currency"],
         "image_url": row["image_url"],
         "gallery_urls": row.get("image_gallery") or [],
@@ -556,25 +672,52 @@ def _enrich_pending_row(row, force=False):
 
 def enrich_pending_products(conn, limit=80, max_workers=4, force=False):
     with conn.cursor() as cur:
-        cur.execute("""SELECT p.id,p.external_id,p.title,p.current_price,p.currency,p.image_url,p.image_gallery,p.rating,p.reviews_count,p.product_url,p.affiliate_url,pl.name AS platform,c.name AS category,p.source_metadata,s.external_id AS seller_external_id,s.name AS seller_name,p.is_active,
-            (p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW()) AS catalog_expired
-            FROM products p JOIN platforms pl ON pl.id=p.platform_id LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN sellers s ON s.id=p.seller_id
-            WHERE p.product_url IS NOT NULL AND pl.name IN ('amazon','aliexpress') AND (
-                (p.current_price IS NULL OR p.currency IS NULL OR p.currency = 'UNK' OR p.image_url IS NULL OR LOWER(p.title) LIKE 'producto amazon %%' OR LOWER(p.title) LIKE 'producto aliexpress %%' OR LOWER(p.title) LIKE 'producto url-%%' OR LOWER(p.title) IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url') OR LOWER(p.title) LIKE '%%titulo real del producto%%' OR LOWER(p.title) LIKE '%%nombre real del producto%%' OR LOWER(p.title) LIKE '%%oferta destacada global%%' OR LOWER(p.title) LIKE '%%producto verificado con%%' OR LOWER(COALESCE(p.image_url, '')) LIKE '%%enlace-de-la-imagen.jpg%%' OR LOWER(COALESCE(p.image_url, '')) LIKE '%%placeholder%%' OR LOWER(COALESCE(p.image_url, '')) LIKE '%%example.com%%' OR p.category_id IS NULL)
-                OR (p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW())
-                OR (LOWER(p.title) LIKE '%%oferta destacada global%%' OR LOWER(p.title) LIKE '%%producto verificado con%%')
-                OR (COALESCE(p.source_metadata->>'enrichment_version', '') <> %s)
-                OR (COALESCE(p.source_metadata->>'catalog_status', '') = 'stale')
-            )
-            ORDER BY p.is_active DESC,(p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW()) DESC,p.catalog_expires_at ASC NULLS LAST,p.updated_at ASC LIMIT %s""", (str(ENRICHMENT_VERSION), max(limit, limit * 5)))
+        cur.execute(
+            """
+            SELECT p.id, p.external_id, p.title, p.current_price, p.previous_price, p.currency,
+                   p.image_url, p.image_gallery, p.rating, p.reviews_count, p.product_url, p.affiliate_url,
+                   pl.name AS platform, c.name AS category, p.source_metadata,
+                   s.external_id AS seller_external_id, s.name AS seller_name, p.is_active,
+                   (p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW()) AS catalog_expired
+            FROM products p
+            JOIN platforms pl ON pl.id = p.platform_id
+            LEFT JOIN categories c ON c.id = p.category_id
+            LEFT JOIN sellers s ON s.id = p.seller_id
+            WHERE p.product_url IS NOT NULL
+              AND LOWER(pl.name) IN ('amazon', 'aliexpress')
+              AND (
+                  (p.current_price IS NULL OR p.currency IS NULL OR p.currency = 'UNK' OR p.image_url IS NULL
+                   OR LOWER(p.title) LIKE 'producto amazon %%' OR LOWER(p.title) LIKE 'producto aliexpress %%'
+                   OR LOWER(p.title) LIKE 'producto url-%%'
+                   OR LOWER(p.title) IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url')
+                   OR LOWER(p.title) LIKE '%%titulo real del producto%%'
+                   OR LOWER(p.title) LIKE '%%nombre real del producto%%'
+                   OR LOWER(p.title) LIKE '%%oferta destacada global%%'
+                   OR LOWER(p.title) LIKE '%%producto verificado con%%'
+                   OR LOWER(COALESCE(p.image_url, '')) ~* '(\\.svg($|\\?)|01rrzVoKd5L|enlace-de-la-imagen\\.jpg|placeholder|example\\.com)'
+                   OR p.category_id IS NULL)
+                  OR (p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW())
+                  OR (COALESCE(p.source_metadata->>'enrichment_version', '') <> %s)
+                  OR (COALESCE(p.source_metadata->>'catalog_status', '') = 'stale')
+              )
+            ORDER BY p.is_active DESC,
+                     (p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW()) DESC,
+                     p.catalog_expires_at ASC NULLS LAST, p.updated_at ASC
+            LIMIT %s
+            """,
+            (str(ENRICHMENT_VERSION), max(limit, limit * 5)),
+        )
         candidates = cur.fetchall()
+
     due_rows = [row for row in candidates if _row_enrichment_due(row, force=force)]
     rows = due_rows[:limit]
     if not rows:
         print(f"[url-enrichment] candidatos={len(candidates)} listos_para_reintento={len(due_rows)} intentadas=0 recuperadas=0")
         return 0
+
     with ThreadPoolExecutor(max_workers=max(1, min(int(max_workers), len(rows)))) as executor:
         enriched_rows = list(executor.map(_enrich_pending_row, rows, [_row_force_refresh(row, force=force) for row in rows]))
+
     recovered = 0
     for row, enriched in zip(rows, enriched_rows):
         metadata = enriched.get("source_metadata") or {}
@@ -585,59 +728,84 @@ def enrich_pending_products(conn, limit=80, max_workers=4, force=False):
             status = re.search(r"\b[45]\d{2}\b", error)
             reason = f"{error_type} HTTP {status.group(0)}" if status else error_type
             print(f"[url-enrichment] producto={row['id']} tienda={row['platform']} estado=parcial faltan={','.join(missing) or 'sin identificar'} causa={reason[:70]}")
-        gallery = enriched.get("gallery_urls") or row.get("image_gallery") or []
+
+        gallery = [img for img in (enriched.get("gallery_urls") or row.get("image_gallery") or []) if not _is_placeholder_image_url(img)]
         seller = enriched.get("seller") or {}
         seller_id = None
         candidate_external_id = enriched.get("external_id") if enriched.get("external_id") != row.get("external_id") else None
         affiliate_url = enriched.get("affiliate_url") if enriched.get("affiliate_url") != row.get("affiliate_url") else None
         if not affiliate_url and enriched.get("product_url") != row["product_url"]:
             affiliate_url = _affiliate_url(enriched, row["platform"])
+
         if seller.get("external_id") and seller.get("name"):
             with conn.cursor() as cur:
-                cur.execute("""INSERT INTO sellers(platform_id,external_id,name)
-                    VALUES((SELECT id FROM platforms WHERE name=%s),%s,%s)
-                    ON CONFLICT(platform_id,external_id) DO UPDATE SET name=COALESCE(EXCLUDED.name,sellers.name)
-                    RETURNING id""", (row["platform"], str(seller["external_id"])[:255], str(seller["name"])[:255]))
+                cur.execute(
+                    """
+                    INSERT INTO sellers(platform_id, external_id, name)
+                    VALUES((SELECT id FROM platforms WHERE LOWER(name)=LOWER(%s)), %s, %s)
+                    ON CONFLICT(platform_id, external_id) DO UPDATE SET name=COALESCE(EXCLUDED.name, sellers.name)
+                    RETURNING id
+                    """,
+                    (row["platform"], str(seller["external_id"])[:255], str(seller["name"])[:255]),
+                )
                 seller_row = cur.fetchone()
                 seller_id = seller_row["id"] if seller_row else None
+
+        clean_image = enriched.get("image_url") if not _is_placeholder_image_url(enriched.get("image_url")) else None
         with conn.cursor() as cur:
-            cur.execute("""UPDATE products SET
-                external_id=CASE WHEN %s IS NOT NULL AND NOT EXISTS (SELECT 1 FROM products existing WHERE existing.platform_id=products.platform_id AND existing.external_id=%s AND existing.id<>products.id) THEN %s ELSE external_id END,
-                product_url=COALESCE(%s,product_url),
-                affiliate_url=COALESCE(%s,affiliate_url),
-                seller_id=COALESCE(%s,seller_id),
-                category_id=CASE WHEN %s THEN (SELECT id FROM categories WHERE name=%s) ELSE COALESCE(category_id,(SELECT id FROM categories WHERE name=%s)) END,
-                title=%s,
-                current_price=COALESCE(%s,current_price),
-                currency=COALESCE(%s,currency),
-                image_url=COALESCE(%s,image_url),
-                image_gallery=CASE WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb ELSE image_gallery END,
-                rating=COALESCE(%s,rating),
-                reviews_count=COALESCE(%s,reviews_count),
-                source_metadata=%s::jsonb,
-                is_active=CASE WHEN %s THEN TRUE ELSE is_active END,
-                catalog_expires_at=CASE WHEN %s THEN NOW()+INTERVAL '48 hours' WHEN %s THEN NOW()+INTERVAL '12 hours' ELSE catalog_expires_at END,
-                updated_at=NOW()
-                WHERE id=%s""", (
-                candidate_external_id, candidate_external_id, candidate_external_id,
-                enriched.get("product_url") if enriched.get("product_url") != row["product_url"] else None,
-                affiliate_url,
-                seller_id,
-                bool(row["category"] == "accesorios" and (row["source_metadata"] or {}).get("metadata_source") == "url_only" and not (row["source_metadata"] or {}).get("category_source")),
-                enriched.get("category") if enriched.get("category") in ALLOWED_CATEGORIES else None,
-                enriched.get("category") if enriched.get("category") in ALLOWED_CATEGORIES else None,
-                enriched.get("title") or row["title"],
-                enriched.get("price"), enriched.get("currency"), enriched.get("image_url"),
-                json.dumps(gallery), json.dumps(gallery),
-                enriched.get("rating"), enriched.get("reviews_count"),
-                json.dumps(metadata),
-                bool(metadata.get("catalog_refresh_verified")),
-                bool(metadata.get("catalog_refresh_verified")),
-                bool(row.get("catalog_expired")),
-                row["id"],
-            ))
+            cur.execute(
+                """
+                UPDATE products SET
+                    external_id=CASE WHEN %s IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM products existing WHERE existing.platform_id=products.platform_id AND existing.external_id=%s AND existing.id<>products.id
+                    ) THEN %s ELSE external_id END,
+                    product_url=COALESCE(%s, product_url),
+                    affiliate_url=COALESCE(%s, affiliate_url),
+                    seller_id=COALESCE(%s, seller_id),
+                    category_id=CASE WHEN %s THEN (SELECT id FROM categories WHERE name=%s)
+                                     ELSE COALESCE(category_id, (SELECT id FROM categories WHERE name=%s)) END,
+                    title=%s,
+                    current_price=COALESCE(%s, current_price),
+                    previous_price=COALESCE(%s, previous_price),
+                    currency=COALESCE(%s, currency),
+                    image_url=COALESCE(%s, image_url),
+                    image_gallery=CASE WHEN %s::jsonb <> '[]'::jsonb THEN %s::jsonb ELSE image_gallery END,
+                    rating=COALESCE(%s, rating),
+                    reviews_count=COALESCE(%s, reviews_count),
+                    source_metadata=%s::jsonb,
+                    is_active=CASE WHEN %s THEN TRUE ELSE is_active END,
+                    catalog_expires_at=CASE WHEN %s THEN NOW()+INTERVAL '48 hours'
+                                            WHEN %s THEN NOW()+INTERVAL '12 hours'
+                                            ELSE catalog_expires_at END,
+                    updated_at=NOW()
+                WHERE id=%s
+                """,
+                (
+                    candidate_external_id, candidate_external_id, candidate_external_id,
+                    enriched.get("product_url") if enriched.get("product_url") != row["product_url"] else None,
+                    affiliate_url,
+                    seller_id,
+                    bool(row["category"] == "accesorios" and (row["source_metadata"] or {}).get("metadata_source") == "url_only" and not (row["source_metadata"] or {}).get("category_source")),
+                    enriched.get("category") if enriched.get("category") in ALLOWED_CATEGORIES else None,
+                    enriched.get("category") if enriched.get("category") in ALLOWED_CATEGORIES else None,
+                    enriched.get("title") or row["title"],
+                    enriched.get("price"),
+                    enriched.get("previous_price"),
+                    enriched.get("currency"),
+                    clean_image,
+                    json.dumps(gallery), json.dumps(gallery),
+                    enriched.get("rating"),
+                    enriched.get("reviews_count"),
+                    json.dumps(metadata),
+                    bool(metadata.get("catalog_refresh_verified")),
+                    bool(metadata.get("catalog_refresh_verified")),
+                    bool(row.get("catalog_expired")),
+                    row["id"],
+                ),
+            )
         if metadata.get("metadata_source") == "public_product_page" and any(enriched.get(key) for key in ("price", "image_url")):
             recovered += 1
+
     conn.commit()
     complete = sum(1 for item in enriched_rows if (item.get("source_metadata") or {}).get("enrichment_status") == "complete")
     verified = sum(1 for item in enriched_rows if (item.get("source_metadata") or {}).get("catalog_refresh_verified"))

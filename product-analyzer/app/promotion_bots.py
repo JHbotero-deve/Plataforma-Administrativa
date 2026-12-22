@@ -1,7 +1,9 @@
 """Búsqueda oficial de promociones y revisión antes de avisar por Telegram."""
+
 import hashlib
 import math
 import os
+import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -10,13 +12,22 @@ from analysis import score_product
 from db import get_connection, upsert_product
 from notifications import send_telegram_alert
 from pricing import build_customer_offer, publish_discounted_offer
-from storefront_sections import count_published_for_category, ensure_storefront_section_storage, get_refill_sections
-
+from storefront_sections import (
+    count_published_for_category,
+    ensure_storefront_section_storage,
+    get_refill_sections,
+)
 
 SEARCH_BUCKETS = (
     ("ropa", "ropa"),
     ("calzado", "zapatos"),
     ("accesorios", "accesorios"),
+    ("motos", "accesorios moto"),
+    ("ferreteria", "herramientas precision"),
+)
+_BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)",
+    re.I,
 )
 PRODUCT_FIELDS = ",".join(
     (
@@ -48,6 +59,10 @@ def _env(name):
     return os.getenv(name, "").strip()
 
 
+def _aliexpress_api_enabled() -> bool:
+    return _env("ALIEXPRESS_API_ENABLED").lower() in {"1", "true", "yes", "on"}
+
+
 def _number(value):
     try:
         number = float(str(value).replace(",", "").strip())
@@ -68,8 +83,11 @@ def _percentage(value):
 
 
 def _official_url(value, *, image=False):
+    raw = str(value or "").strip()
+    if image and _BAD_IMAGE_RE.search(raw):
+        return None
     try:
-        parsed = urlsplit(str(value or "").strip())
+        parsed = urlsplit(raw)
         host = (parsed.hostname or "").lower().rstrip(".")
         port = parsed.port
     except ValueError:
@@ -257,10 +275,10 @@ def _promotion_score(discount, volume, quality, commission):
 
 
 def _review_product(product):
-    minimum_discount = 40.0  # REQUISITO OBLIGATORIO: Mínimo 40% de descuento en TODOS los productos
+    minimum_discount = 40.0
     minimum_volume = _number(_env("PROMOTION_MIN_30D_VOLUME") or 30)
     minimum_quality = _number(_env("PROMOTION_MIN_EVALUATION") or 80)
-    minimum_commission = _number(_env("PROMOTION_MIN_COMMISSION") or 3.0) # Buenas ganancias / comisión
+    minimum_commission = _number(_env("PROMOTION_MIN_COMMISSION") or 3.0)
     minimum_score = _number(_env("PROMOTION_MIN_SCORE") or 60)
     original_price = _number(product.get("original_price"))
     sale_price = _number(product.get("price"))
@@ -319,7 +337,7 @@ def _category_average(conn, category, currency, price):
                FROM products p
                JOIN platforms pl ON pl.id=p.platform_id
                JOIN categories c ON c.id=p.category_id
-               WHERE pl.name='aliexpress' AND c.name=%s
+               WHERE LOWER(pl.name)='aliexpress' AND LOWER(c.name)=LOWER(%s)
                  AND p.currency=%s AND p.current_price IS NOT NULL
                  AND p.is_active=TRUE""",
             (category, currency),
@@ -347,17 +365,25 @@ def _search_bucket(category, keyword, page_no=1, review=True, minimum_discount=4
     products = []
     for raw in _product_results(payload):
         normalized = _normalize_product(raw, category)
-        if normalized and normalized.get("discount", 0) >= float(minimum_discount) and (not review or _review_product(normalized)):
+        if (
+            normalized
+            and normalized.get("discount", 0) >= float(minimum_discount)
+            and (not review or _review_product(normalized))
+        ):
             products.append(normalized)
     return products
-
 
 
 def run_storefront_refill():
     """Completa los cupos por sección con productos reales de la API oficial."""
     tracking_id = _env("ALIEXPRESS_TRACKING_ID") or _env("ALIEXPRESS_AFFILIATE_TRACKING_ID")
-    if not (_env("ALIEXPRESS_APP_KEY") and _env("ALIEXPRESS_APP_SECRET") and tracking_id):
-        return {"status": "disabled", "reason": "Faltan credenciales oficiales de AliExpress.", "published": 0, "sections": {}}
+    if not (_aliexpress_api_enabled() and _env("ALIEXPRESS_APP_KEY") and _env("ALIEXPRESS_APP_SECRET") and tracking_id):
+        return {
+            "status": "disabled",
+            "reason": "API automática de AliExpress desactivada o sin credenciales (usa URL-first).",
+            "published": 0,
+            "sections": {},
+        }
     ensure_storefront_section_storage()
     sections = get_refill_sections()
     max_pages = _number(_env("STOREFRONT_SEARCH_MAX_PAGES") or 4) or 4
@@ -390,14 +416,22 @@ def run_storefront_refill():
                     product_id = upsert_product(conn, "aliexpress", section["category_name"], product)
                     average = _category_average(conn, section["category_name"], product["currency"], product["price"])
                     score = score_product(conn, product_id, average)
-                    offer = publish_discounted_offer(conn, product_id, {
-                        "title": product["title"],
-                        "current_price": product["price"],
-                        "previous_price": product["previous_price"],
-                        "currency": product["currency"],
-                        "image_url": product["image_url"],
-                        "product_url": product["product_url"],
-                    }, score)
+                    offer = publish_discounted_offer(
+                        conn,
+                        product_id,
+                        {
+                            "title": product["title"],
+                            "current_price": product["price"],
+                            "previous_price": product["previous_price"],
+                            "currency": product["currency"],
+                            "image_url": product["image_url"],
+                            "product_url": product["product_url"],
+                            "affiliate_url": product["affiliate_url"],
+                            "platform": "aliexpress",
+                            "category": section["category_name"],
+                        },
+                        score,
+                    )
                     updated_count = count_published_for_category(conn, section["category_names"])
                     if offer:
                         total_added += max(0, updated_count - current)
@@ -418,17 +452,10 @@ def run_storefront_refill():
 
 
 def run_promotion_cycle(max_alerts=5):
-    tracking_id = _env("ALIEXPRESS_TRACKING_ID") or _env(
-        "ALIEXPRESS_AFFILIATE_TRACKING_ID"
-    )
-    if (
-        not _env("ALIEXPRESS_APP_KEY")
-        or not _env("ALIEXPRESS_APP_SECRET")
-        or not tracking_id
-    ):
+    tracking_id = _env("ALIEXPRESS_TRACKING_ID") or _env("ALIEXPRESS_AFFILIATE_TRACKING_ID")
+    if not (_aliexpress_api_enabled() and _env("ALIEXPRESS_APP_KEY") and _env("ALIEXPRESS_APP_SECRET") and tracking_id):
         raise RuntimeError(
-            "Configura ALIEXPRESS_APP_KEY, ALIEXPRESS_APP_SECRET y "
-            "ALIEXPRESS_TRACKING_ID para buscar promociones."
+            "API automática de AliExpress desactivada o sin credenciales (ALIEXPRESS_API_ENABLED=1 para habilitar)."
         )
 
     candidates = {}
@@ -453,13 +480,9 @@ def run_promotion_cycle(max_alerts=5):
         for product in ranked:
             if alerts >= max_alerts:
                 break
-            product_id = upsert_product(
-                conn, "aliexpress", product["category"], product
-            )
+            product_id = upsert_product(conn, "aliexpress", product["category"], product)
             approved += 1
-            average = _category_average(
-                conn, product["category"], product["currency"], product["price"]
-            )
+            average = _category_average(conn, product["category"], product["currency"], product["price"])
             score_product(conn, product_id, average)
             fingerprint = _alert_fingerprint(product)
             if _was_alerted(conn, product_id, fingerprint):
@@ -468,6 +491,9 @@ def run_promotion_cycle(max_alerts=5):
                 {
                     "title": product["title"],
                     "price": product["price"],
+                    "previous_price": product["previous_price"],
+                    "currency": product["currency"],
+                    "image_url": product["image_url"],
                     "score": product["promotion_score"],
                     "platform": "AliExpress",
                     "category": product["category"],

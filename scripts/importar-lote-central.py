@@ -64,6 +64,10 @@ def category_name(value):
     text = str(value or "").lower()
     if any(word in text for word in ("shoe", "footwear", "sneaker", "boot", "sandals", "calzado", "zapato", "tenis", "bota")):
         return "calzado"
+    if any(word in text for word in ("moto", "motos", "farola", "casco", "direccional", "guante", "repuesto")):
+        return "motos"
+    if any(word in text for word in ("ferreter", "taladro", "llave", "destornillador", "alicate", "soldar", "herramienta")):
+        return "ferreteria"
     if any(word in text for word in ("clothing", "apparel", "shirt", "pants", "dress", "jacket", "ropa", "camisa", "pantalon", "vestido")):
         return "ropa"
     if any(word in text for word in ("accessor", "bag", "backpack", "watch", "jewelry", "phone case", "accesorio", "bolso", "mochila", "reloj", "funda", "gorra")):

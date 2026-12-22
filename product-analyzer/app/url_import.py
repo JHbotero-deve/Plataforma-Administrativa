@@ -1,17 +1,13 @@
-"""URL import: resolves shortened links, detects platform and builds product dict."""
+"""URL import: detects platform, filters assets, and builds product dict."""
 
 from __future__ import annotations
+
 import hashlib
-import io
-import json
 import logging
 import math
 import re
-import zipfile
 from typing import Optional
 from urllib.parse import urlparse
-
-import requests
 
 logger = logging.getLogger(__name__)
 
@@ -21,17 +17,35 @@ AMAZON_DOMAINS = (
     "amazon.in", "amazon.nl", "amazon.se", "amazon.pl", "amazon.ae",
     "amazon.sg", "amazon.com.tr", "amazon.com.br",
 )
-AMAZON_SHORTLINKS = {"amzn.to", "amzn.eu", "amzn.asia", "amzn.com", "amzn.ca", "amzn.de", "amzn.co.uk", "a.co", "link.amazon"}
-ALIEXPRESS_DOMAINS = ("aliexpress.com", "aliexpress.us", "aliexpress.ru")
-ALIEXPRESS_SHORTLINKS = {"a.aliexpress.com", "s.click.aliexpress.com", "click.aliexpress.com", "alii.pub"}
+AMAZON_SHORTLINKS = {
+    "amzn.to", "amzn.eu", "amzn.asia", "amzn.com", "amzn.ca",
+    "amzn.de", "amzn.co.uk", "a.co", "link.amazon",
+}
+ALIEXPRESS_DOMAINS = (
+    "aliexpress.com", "es.aliexpress.com", "aliexpress.us", "aliexpress.ru",
+)
+ALIEXPRESS_SHORTLINKS = {
+    "a.aliexpress.com", "s.click.aliexpress.com", "click.aliexpress.com", "alii.pub",
+}
 ASIN_RE = re.compile(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})(?:[/?]|$)", re.I)
 ALIEXPRESS_ITEM_RE = re.compile(r"/item/(\d+)(?:\.html)?", re.I)
+_BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)",
+    re.I,
+)
 
-MAX_ZIP_SIZE = 5 * 1024 * 1024  # 5 MB
+ALLOWED_CATEGORIES = {
+    "ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda",
+    "deportes", "belleza", "bienestar", "juguetes", "oficina",
+    "motos", "ferreteria",
+}
 
 
 def _host_matches(host: str, domains) -> bool:
-    return any(host in {domain, "www." + domain, "m." + domain, "smile." + domain} for domain in domains)
+    return any(
+        host in {domain, "www." + domain, "m." + domain, "smile." + domain}
+        for domain in domains
+    )
 
 
 def detect_platform(url: str) -> str:
@@ -43,13 +57,16 @@ def detect_platform(url: str) -> str:
         port = parsed.port
     except ValueError as exc:
         raise ValueError("La URL contiene un puerto no válido.") from exc
-    if parsed.username or parsed.password or port not in (None, 80, 443):
+    if parsed.username or parsed.password or port not in (None, 443):
         raise ValueError("La URL contiene credenciales o un puerto no permitido.")
     if _host_matches(host, AMAZON_DOMAINS) or host in AMAZON_SHORTLINKS:
         return "amazon"
     if _host_matches(host, ALIEXPRESS_DOMAINS) or host in ALIEXPRESS_SHORTLINKS:
         return "aliexpress"
-    raise ValueError("La URL debe pertenecer a Amazon o AliExpress mediante un dominio oficial o enlace corto oficial.")
+    raise ValueError(
+        "La URL debe pertenecer a Amazon o AliExpress mediante un dominio oficial o enlace corto oficial."
+    )
+
 
 def _external_id(url: str, platform: str) -> str:
     parsed = urlparse(url)
@@ -67,6 +84,21 @@ def _external_id(url: str, platform: str) -> str:
     return "URL-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:24].upper()
 
 
+def _sanitize_image_url(image_url: Optional[str]) -> Optional[str]:
+    cleaned = (image_url or "").strip()
+    if not cleaned:
+        return None
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme not in ("http", "https") or not host:
+        raise ValueError("La imagen debe ser una URL HTTP o HTTPS válida.")
+    if host in {"enlace-de-la-imagen.jpg", "example.com", "www.example.com", "placeholder.com"}:
+        return None
+    if _BAD_IMAGE_RE.search(cleaned):
+        return None
+    return cleaned
+
+
 def import_url(
     url: str,
     category: Optional[str] = None,
@@ -76,7 +108,7 @@ def import_url(
     image_url: Optional[str] = None,
     external_id: Optional[str] = None,
 ) -> dict:
-    url = url.strip()
+    url = (url or "").strip()
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("La URL debe comenzar con https://.")
@@ -86,32 +118,30 @@ def import_url(
 
     supplied_id = str(external_id or "").strip()
     detected_id = _external_id(resolved_url, platform)
-    external_id = supplied_id[:150] if supplied_id and not supplied_id.upper().startswith("URL-") else detected_id
-    external_id_source = "user" if supplied_id and not supplied_id.upper().startswith("URL-") else "url" if not detected_id.startswith("URL-") else "pending_redirect"
+    resolved_external_id = (
+        supplied_id[:150]
+        if supplied_id and not supplied_id.upper().startswith("URL-")
+        else detected_id
+    )
+    external_id_source = (
+        "user"
+        if supplied_id and not supplied_id.upper().startswith("URL-")
+        else "url"
+        if not detected_id.startswith("URL-")
+        else "pending_redirect"
+    )
     raw_title = (title or "").strip()
-    final_title = raw_title or f"Producto {platform.title()} {external_id}"
-    final_image = (image_url or "").strip() or None
+    final_title = raw_title or f"Producto {platform.title()} {resolved_external_id}"
+    final_image = _sanitize_image_url(image_url)
     final_price = price
     final_currency = (currency or "").strip().upper()[:10] or None
     category_value = str(category or "").strip().lower()
-    allowed_categories = {
-        "ropa", "calzado", "accesorios", "tecnologia", "hogar", "moda",
-        "deportes", "belleza", "bienestar", "juguetes", "oficina",
-    }
-    final_category = category_value if category_value in allowed_categories else None
+    final_category = category_value if category_value in ALLOWED_CATEGORIES else None
 
     if final_price is not None and (
         not math.isfinite(float(final_price)) or float(final_price) <= 0
     ):
         raise ValueError("El precio debe ser un número mayor que cero.")
-
-    if final_image:
-        image = urlparse(final_image)
-        image_host = (image.hostname or "").lower().rstrip(".")
-        if image.scheme not in ("http", "https") or not image.hostname:
-            raise ValueError("La imagen debe ser una URL HTTP o HTTPS válida.")
-        if image_host in {"enlace-de-la-imagen.jpg", "example.com", "www.example.com", "placeholder.com"} or "placeholder" in image.path.casefold():
-            final_image = None
 
     missing_fields = []
     if not raw_title:
@@ -127,11 +157,11 @@ def import_url(
 
     return {
         "platform": platform,
-        "external_id": external_id,
+        "external_id": resolved_external_id,
         "title": final_title[:500],
         "category": final_category,
         "image_url": final_image,
-        "product_url": resolved_url or url,
+        "product_url": resolved_url,
         "price": final_price,
         "currency": final_currency,
         "rating": None,
@@ -140,22 +170,38 @@ def import_url(
         "sales_estimate": None,
         "source_metadata": {
             "import_method": "authorized_cli_url",
-            "metadata_source": "cli" if title or price is not None or image_url or final_category or currency else "url_only",
-            "manual_fields": [field for field, supplied in (("title", title), ("price", price), ("image_url", final_image), ("currency", currency), ("category", final_category)) if supplied is not None and supplied != ""],
+            "metadata_source": (
+                "cli"
+                if any(v is not None and v != "" for v in (title, price, image_url, final_category, currency))
+                else "url_only"
+            ),
+            "manual_fields": [
+                field
+                for field, supplied in (
+                    ("title", title),
+                    ("price", price),
+                    ("image_url", final_image),
+                    ("currency", currency),
+                    ("category", final_category),
+                )
+                if supplied is not None and supplied != ""
+            ],
             "category_source": "user" if final_category else None,
             "original_url": url,
-            "resolved_url": resolved_url or url,
+            "resolved_url": resolved_url,
             "external_id_source": external_id_source,
             "gallery_urls": [final_image] if final_image else [],
             "missing_fields": missing_fields,
             "field_sources": {
-                key: "user" for key, supplied in (
+                key: "user"
+                for key, supplied in (
                     ("title", bool(raw_title)),
                     ("price", final_price is not None),
                     ("currency", bool(currency)),
                     ("image_url", bool(final_image)),
                     ("category", bool(final_category)),
-                ) if supplied
+                )
+                if supplied
             },
         },
     }

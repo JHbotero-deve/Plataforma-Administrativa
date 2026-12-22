@@ -52,8 +52,13 @@ jobs:
               login_html = Path("product-analyzer/frontend/admin-login.html").read_text(encoding="utf-8")
               login_scripts = re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", login_html)
               login_code = "\n".join([script for script in login_scripts if script.strip()])
-              if 'window.location.replace("/admin")' not in login_code:
-                  raise SystemExit("Admin login must redirect to /admin after authentication.")
+              required_redirect_checks = (
+                  "window.location.replace(safeNext())",
+                  'new URLSearchParams(window.location.search)',
+                  'next.startsWith("/")&&!next.startsWith("//")?next:"/admin"',
+              )
+              if any(check not in login_code for check in required_redirect_checks):
+                  raise SystemExit("Admin login must use the validated same-origin /admin redirect.")
               Path("/tmp/central-admin-login.js").write_text(login_code, encoding="utf-8")
               subprocess.run(["node", "--check", "/tmp/central-admin-login.js"], check=True)
           PY
@@ -125,15 +130,10 @@ jobs:
           backend = services.get("backend", {})
           assert backend.get("root") == "product-analyzer/app/", "FastAPI service root is incorrect"
           assert backend.get("framework") == "fastapi" and backend.get("entrypoint") == "api:app", "FastAPI service entrypoint is incorrect"
-          daemon = cfg.get("daemons", {}).get("central-worker", {})
-          assert daemon.get("root") == "product-analyzer/app/", "Worker daemon root is incorrect"
-          assert daemon.get("entrypoint") == "Dockerfile", "Worker daemon must use the backend image"
-          assert daemon.get("command") == ["python", "-u", "vercel_worker.py"], "Worker daemon command is incorrect"
-          assert daemon.get("instances", {}).get("iad1") == 1, "Exactly one worker instance must be configured"
           rewrites = cfg.get("rewrites", [])
           assert any(r.get("source") == "/api/(.*)" and r.get("destination", {}).get("service") == "backend" for r in rewrites), "API requests must route to FastAPI"
           assert any(r.get("source") == "/(.*)" and r.get("destination", {}).get("service") == "frontend" for r in rewrites), "Frontend catch-all route is missing"
-          assert any(r.get("source") == "/admin" and r.get("destination", {}).get("path") == "/index.html" for r in rewrites), "Admin route must serve index.html"
+          assert any(r.get("source") == "/admin" and r.get("destination") == "/index.html" for r in cfg.get("redirects", [])), "Admin route must redirect to index.html"
           assert any(r.get("source") == "/tienda" and r.get("destination") == "/tienda.html" for r in cfg.get("redirects", [])), "Store route is missing"
           frontend = Path("product-analyzer/frontend")
           for name in ("index.html", "central.css", "admin-login.html", "tienda.html"):
@@ -172,7 +172,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           html = Path("product-analyzer/frontend/index.html").read_text(encoding="utf-8")
-          required = ("#inteligencia", "#oportunidades", "#importar", "#publicaciones", "#salesAdmin", "#telegram", "#estado")
+          required = ("#inteligencia", "#oportunidades", "#importar", "#publicaciones", "#affiliateAdmin", "#telegram", "#estado")
           if any(f'href="{route}"' not in html for route in required):
               raise SystemExit("Admin sidebar is missing a required section route.")
           if 'href="/visual-refresh.css?v=20261107-admin2"' not in html:
@@ -199,7 +199,6 @@ jobs:
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_product_sources.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_aliexpress_oauth.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_pricing.py'
-          PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_store_commerce.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_storefront_sections.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_telegram_alert.py'
           PYTHONPATH=product-analyzer/app python -m unittest discover -s product-analyzer/tests -p 'test_api_catalog_quality.py'

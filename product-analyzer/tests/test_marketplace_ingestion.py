@@ -79,13 +79,13 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=[[self.candidate], []]),
             patch.object(marketplace_ingestion, "enrich_product", return_value=partial),
-            patch.object(marketplace_ingestion, "_persist_verified", return_value=None) as persist,
+            patch.object(marketplace_ingestion, "get_connection") as get_connection,
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=2)
         self.assertEqual(len(result["products"]), 1)
         self.assertFalse(result["products"][0]["verified"])
         self.assertIsNone(result["products"][0]["id"])
-        persist.assert_not_called()
+        get_connection.assert_not_called()
 
 
 if __name__ == "__main__":

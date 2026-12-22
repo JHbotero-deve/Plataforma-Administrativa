@@ -1,4 +1,3 @@
-gitignore
 # Python / Entornos virtuales
 __pycache__/
 *.py[cod]
@@ -7,8 +6,7 @@ __pycache__/
 venv/
 
 # Entornos y secretos
-.env
-.env.*
+.env*
 !.env.example
 .evn
 *.pem
@@ -30,12 +28,15 @@ build/
 
 # IDE
 .idea/
+.vscode/
 *.iml
 out/
 /shelf/
 /workspace.xml
 
-# Configuración local
-.vercel/
+# Configuración local y colas de trabajo
 .vercel
-.env*
+scripts/*checkpoint*.json
+scripts/runner_60m_state.json
+cola_enriquecida.jsonl
+lote_secciones.txt

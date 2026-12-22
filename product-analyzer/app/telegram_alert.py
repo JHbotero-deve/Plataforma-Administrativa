@@ -1,28 +1,51 @@
-﻿import html
+import inspect
+from pathlib import Path as _Path
+import sys as _sys
+
+_APP_DIR = _Path(__file__).resolve().parent
+_PA_ROOT = _APP_DIR.parent
+for _entry in (str(_PA_ROOT), str(_APP_DIR)):
+    if _entry not in _sys.path:
+        _sys.path.insert(0, _entry)
+
+import hashlib
+import html
+import json
 import math
 import os
 import re
 import time
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
 import requests
 
-from analysis import score_product
 from db import get_connection, upsert_product
 from init_db import init_database
-from url_import import detect_platform, import_url
-from product_sources import ALLOWED_CATEGORIES, enrich_product, enrich_pending_products, _is_placeholder_title, _is_placeholder_image_url
+from url_import import import_url
+from product_sources import (
+    ALLOWED_CATEGORIES,
+    enrich_product,
+    _is_placeholder_title,
+    _is_placeholder_image_url,
+)
 
 POLL_INTERVAL = int(os.getenv("TELEGRAM_POLL_INTERVAL", "3"))
 API_BASE = "https://api.telegram.org"
 ALLOWED_PLATFORMS = {"amazon", "aliexpress"}
+BAD_IMAGE_RE = re.compile(
+    r"(\.svg($|\?)|01rrzVoKd5L|enlace-de-la-imagen\.jpg|placeholder|example\.com)",
+    re.I,
+)
 
 
 def _env(name, default=""):
     target = name.replace("\u00a0", "").strip().casefold()
     for key, candidate in os.environ.items():
-        normalized_key = key.replace("\u00a0", "").strip().casefold()
-        if normalized_key == target and candidate is not None and str(candidate).strip():
+        if (
+            key.replace("\u00a0", "").strip().casefold() == target
+            and candidate is not None
+            and str(candidate).strip()
+        ):
             return str(candidate).strip()
     return default
 
@@ -32,10 +55,7 @@ def _token():
 
 
 def _allowed_chat(chat_id):
-    configured = (
-        _env("TELEGRAM_CHAT_ID"),
-        _env("TELEGRAM_ALLOWED_CHAT_IDS"),
-    )
+    configured = (_env("TELEGRAM_CHAT_ID"), _env("TELEGRAM_ALLOWED_CHAT_IDS"))
     allowed = {
         item.strip()
         for value in configured
@@ -56,11 +76,7 @@ def _send(token, chat_id, text, reply_markup=None):
         }
         if reply_markup:
             body["reply_markup"] = reply_markup
-        r = requests.post(
-            f"{API_BASE}/bot{token}/sendMessage",
-            json=body,
-            timeout=10,
-        )
+        r = requests.post(f"{API_BASE}/bot{token}/sendMessage", json=body, timeout=10)
         payload = r.json()
         if not r.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
             print(f"[telegram-bot] send rejected: HTTP {r.status_code}")
@@ -92,52 +108,97 @@ def _product_link(value):
     return url if len(url) <= 1000 and _is_http_url(url) else None
 
 
-def _product_images(product):
-    """No adjunta fotos: Telegram podría descargarlas desde el marketplace."""
-    return []
-
-
 def _has_product_image(product):
-    gallery = product.get("image_gallery")
+    gallery = product.get("image_gallery") if isinstance(product, dict) else None
     if not isinstance(gallery, (list, tuple)):
         gallery = []
-    usable = lambda value: bool(_product_link(value) and not _is_placeholder_image_url(value))
-    return bool(usable(product.get("image_url")) or any(usable(value) for value in gallery))
+    usable = lambda v: bool(
+        _product_link(v)
+        and not _is_placeholder_image_url(v)
+        and not BAD_IMAGE_RE.search(str(v))
+    )
+    return bool(usable(product.get("image_url")) or any(usable(v) for v in gallery))
 
 
 def _store_link():
-    base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+    base = _env("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
     return f"{base}/tienda"
 
 
+def _normalize_affiliate_url(url: str, platform: str) -> str:
+    clean = str(url or "").strip()
+    if platform == "amazon":
+        tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
+        if tag:
+            parsed = urlparse(clean)
+            qs = parse_qs(parsed.query)
+            if "tag" not in qs:
+                qs["tag"] = [tag]
+                clean = urlunparse(parsed._replace(query=urlencode(qs, doseq=True)))
+    return clean
 
-# === COMPETITIVE_ADMIN_ENRICH ===
+
+def _queue_path() -> _Path:
+    base = _env("TEMP") or _env("TMP") or "/tmp"
+    return _Path(base) / "entradas_telegram.jsonl"
+
+
+def _enqueue_url_first(
+    url: str,
+    category: str | None = None,
+    title: str | None = None,
+    price=None,
+    image_url=None,
+    currency=None,
+) -> dict:
+    platform = "aliexpress" if "aliexpress." in url.lower() else "amazon"
+    norm_url = _normalize_affiliate_url(url, platform)
+    cat = (category or "otros").strip().lower()
+    if cat not in ALLOWED_CATEGORIES:
+        cat = "otros"
+    record = {
+        "external_id": hashlib.sha1(norm_url.encode("utf-8")).hexdigest()[:16],
+        "platform": platform,
+        "category": cat,
+        "title": (title or norm_url)[:220],
+        "url": norm_url,
+        "price": price,
+        "currency": (currency or "COP").strip(),
+        "image_url": image_url if (image_url and not BAD_IMAGE_RE.search(str(image_url))) else None,
+        "source": "telegram_url_first",
+    }
+    qpath = _queue_path()
+    qpath.parent.mkdir(parents=True, exist_ok=True)
+    with qpath.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record
+
+
 def _competitive_admin_lines(p) -> str:
     if not isinstance(p, dict):
         return ""
     meta = p.get("source_metadata") if isinstance(p.get("source_metadata"), dict) else {}
-    tier = p.get("competitive_tier") or meta.get("competitive_tier")
-    brand = p.get("detected_brand") or meta.get("detected_brand")
+    parts = []
+    for label, key in (("Nivel", "competitive_tier"), ("Marca", "detected_brand")):
+        val = p.get(key) or meta.get(key)
+        if val:
+            parts.append(f"{label}: {val}")
     specs = p.get("detected_specs") or meta.get("detected_specs") or []
+    if isinstance(specs, list) and specs:
+        parts.append("Specs: " + ", ".join(str(s) for s in specs[:4]))
     comm = p.get("estimated_commission_cop")
     if comm is None:
         comm = meta.get("estimated_commission_cop")
-    parts = []
-    if tier:
-        parts.append(f"Nivel: {tier}")
-    if brand:
-        parts.append(f"Marca: {brand}")
-    if isinstance(specs, list) and specs:
-        parts.append("Specs: " + ", ".join(str(s) for s in specs[:4]))
     try:
-        c_val = float(comm or 0)
-        if c_val > 0:
-            parts.append(f"Comisión est.: ${c_val:,.0f} COP")
+        if float(comm or 0) > 0:
+            parts.append(f"Comisión est.: ${float(comm):,.0f} COP")
     except Exception:
         pass
     return "\n" + " · ".join(parts) if parts else ""
 
+
 def _format_product(p):
+    p = dict(p) if not isinstance(p, dict) else p
     title = html.escape(str(p.get("title") or "Sin título")[:90])
     price = p.get("current_price")
     currency_value = str(p.get("currency") or "").upper()
@@ -147,22 +208,34 @@ def _format_product(p):
     metadata = p.get("source_metadata") or {}
     field_sources = metadata.get("field_sources") or {}
     verified_sources = {"public_product_page", "user"}
-    rating_value = p.get("rating") if field_sources.get("rating") in verified_sources else None
-    reviews_value = p.get("reviews_count") if field_sources.get("reviews_count") in verified_sources else None
-    sales_value = p.get("sales_estimate") if field_sources.get("sales_estimate") in verified_sources else None
-    rating = html.escape(str(rating_value if rating_value is not None else "N/D")[:20])
-    reviews = html.escape(str(reviews_value if reviews_value is not None else "N/D")[:20])
-    sales = html.escape(str(sales_value if sales_value is not None else "N/D")[:20])
-    opportunity = p.get("opportunity_score")
-    price_score = p.get("price_score")
-    demand_score = p.get("demand_score")
-    trend_score = p.get("trend_score")
+    rating = html.escape(
+        str(
+            p.get("rating")
+            if field_sources.get("rating") in verified_sources and p.get("rating") is not None
+            else "N/D"
+        )[:20]
+    )
+    reviews = html.escape(
+        str(
+            p.get("reviews_count")
+            if field_sources.get("reviews_count") in verified_sources
+            and p.get("reviews_count") is not None
+            else "N/D"
+        )[:20]
+    )
+    sales = html.escape(
+        str(
+            p.get("sales_estimate")
+            if field_sources.get("sales_estimate") in verified_sources
+            and p.get("sales_estimate") is not None
+            else "N/D"
+        )[:20]
+    )
     url = _store_link()
     seller_name = str(p.get("seller_name") or "").strip()
     seller_url = _product_link(p.get("seller_url"))
     description = " ".join(str(p.get("description") or "").split())
 
-    # Datos que todavía no se pudieron obtener del producto
     missing = []
     if _is_placeholder_title(p.get("title")):
         missing.append("título real")
@@ -177,21 +250,18 @@ def _format_product(p):
         f"<b>{title}</b>",
         f"Precio: {('$ ' + f'{float(price):,.0f}' if currency == 'COP' else '$ ' + f'{float(price):,.2f}') + ' ' + currency if price is not None else 'N/D'}".strip(),
         *(
-            [f"Descuento real: -{round((1.0 - float(price) / float(metadata['previous_price'])) * 100)}% (antes $ {float(metadata['previous_price']):,.0f} {currency})"]
-            if price is not None and metadata.get("previous_price") and float(metadata["previous_price"]) > float(price)
+            [
+                f"Descuento real: -{round((1.0 - float(price) / float(metadata['previous_price'])) * 100)}% (antes $ {float(metadata['previous_price']):,.0f} {currency})"
+            ]
+            if price is not None
+            and metadata.get("previous_price")
+            and float(metadata["previous_price"]) > float(price)
             else []
         ),
-        f"Oportunidad: {_score_text(opportunity)}/100",
-        (
-            "Modelo: "
-            f"precio {_score_text(price_score)}, "
-            f"demanda {_score_text(demand_score)}, "
-            f"tendencia {_score_text(trend_score)}"
-        ),
-        f"Rating: {rating if rating is not None else 'N/D'} | Reseñas: {reviews if reviews is not None else 'N/D'}",
-        f"Ventas estimadas: {sales if sales is not None else 'N/D'}",
-        f"Plataforma: {platform}",
-        f"Categoría: {category}",
+        f"Oportunidad: {_score_text(p.get('opportunity_score'))}/100",
+        f"Modelo: precio {_score_text(p.get('price_score'))}, demanda {_score_text(p.get('demand_score'))}, tendencia {_score_text(p.get('trend_score'))}",
+        f"Rating: {rating} | Reseñas: {reviews} | Ventas: {sales}",
+        f"Plataforma: {platform} | Categoría: {category}",
     ]
     if seller_name:
         seller_text = html.escape(seller_name[:80])
@@ -206,47 +276,248 @@ def _format_product(p):
         lines.append("<b>Datos faltantes:</b> " + html.escape(", ".join(missing)))
     if url:
         lines.append(f'<a href="{html.escape(url, quote=True)}">Ver producto</a>')
-    _comp_extra = _competitive_admin_lines(p)
-    if _comp_extra:
-        lines.append(_comp_extra.strip("\n"))
+    comp_extra = _competitive_admin_lines(p)
+    if comp_extra:
+        lines.append(comp_extra.strip("\n"))
     return "\n".join(lines)
 
 
 def _send_product(token, chat_id, product):
     url = _store_link()
-    reply_markup = None
-    if url:
-        reply_markup = {
-            "inline_keyboard": [
-                [
-                    {"text": "🛒 Abrir Producto en Tienda", "url": url}
-                ]
-            ]
-        }
+    reply_markup = (
+        {"inline_keyboard": [[{"text": "🛒 Abrir Producto en Tienda", "url": url}]]}
+        if url
+        else None
+    )
     return _send(token, chat_id, _format_product(product), reply_markup=reply_markup)
 
 
 def _send_imported(token, chat_id, product_id, payload, score, header):
-    """Responde con la ficha completa leída de la base de datos."""
-    rows = _products_by_ids([product_id], limit=1)
-    if rows:
+    if isinstance(payload, dict) and payload.get("queued"):
+        link = _product_link(payload.get("url"))
+        msg = (
+            header
+            + "\n"
+            + "Guardado en cola URL-first (sin exigir API): "
+            + (
+                f'<a href="{html.escape(link, quote=True)}">{html.escape(payload["url"][:120])}</a>'
+                if link
+                else html.escape(str(payload.get("url") or ""))
+            )
+        )
+        return _send(token, chat_id, msg)
+    if isinstance(payload, dict) and payload.get("published_in_central") is not None:
         if not _send(token, chat_id, header):
             return False
-        return _send_product(token, chat_id, rows[0])
-    score_text = f"Score: {float(score):.1f}/100" if score is not None else "Score pendiente: completa precio y categoría con /agregar"
-    link = _product_link(payload.get("affiliate_url") or payload["product_url"])
+        return _send_product(token, chat_id, payload)
+    score_text = (
+        f"Score: {float(score):.1f}/100"
+        if score is not None
+        else "Score pendiente: completa precio y categoría con /agregar"
+    )
+    link = _product_link(payload.get("affiliate_url") or payload.get("product_url"))
     message = (
-        header + "\n"
-        + html.escape(str(payload["title"])[:250]) + "\n"
-        + "Plataforma: " + html.escape(payload["platform"]) + "\n"
-        + score_text + "\n"
+        header
+        + "\n"
+        + html.escape(str(payload.get("title") or "Producto")[:250])
+        + "\n"
+        + "Plataforma: "
+        + html.escape(str(payload.get("platform") or "url"))
+        + "\n"
+        + score_text
+        + "\n"
         + (
-            '<a href="' + html.escape(link, quote=True) + '">Abrir producto original</a>'
+            f'<a href="{html.escape(link, quote=True)}">Abrir producto original</a>'
             if link
             else "Enlace original no disponible"
         )
     )
     return _send(token, chat_id, message)
+
+
+def _add_url(argument, title=None):
+    parts = [part.strip() for part in (argument or "").split("|")]
+    if not parts or not parts[0]:
+        return (
+            None,
+            "Uso: /agregar URL (opcional: categoría|URL|precio|título|imagen|moneda)",
+            None,
+        )
+
+    if parts[0].lower() in ALLOWED_CATEGORIES:
+        category = parts[0].lower()
+        if len(parts) < 2 or not parts[1]:
+            return None, "Incluye la URL después de la categoría.", None
+        url = parts[1]
+        details = parts[2:]
+    else:
+        category = None
+        url = parts[0]
+        details = parts[1:]
+
+    if not _is_http_url(url):
+        return None, "URL inválida.", None
+
+    price = None
+    if details and details[0]:
+        price = float(details[0].replace(",", "."))
+        if not math.isfinite(price) or price <= 0:
+            return None, "El precio debe ser mayor que cero.", None
+
+    manual_title = title or (details[1] if len(details) > 1 and details[1] else None)
+    manual_img = details[2] if len(details) > 2 and details[2] else None
+    manual_curr = details[3] if len(details) > 3 and details[3] else None
+
+    try:
+        product = import_url(
+            url,
+            category,
+            title=manual_title,
+            price=price,
+            image_url=manual_img,
+            currency=manual_curr,
+        )
+        try:
+            product = enrich_product(product)
+        except Exception:
+            pass
+        cat = category or product.get("category") or "otros"
+        product["product_url"] = _normalize_affiliate_url(
+            product.get("product_url") or url,
+            product.get("platform") or "amazon",
+        )
+        conn = get_connection()
+        try:
+            product_id = upsert_product(conn, product.get("platform") or "amazon", cat, product)
+            from app.pricing import publish_catalog_product
+
+            offer = publish_catalog_product(conn, product_id, product)
+            product["published_in_central"] = bool(offer)
+            return product_id, product, None
+        finally:
+            conn.close()
+    except Exception:
+        rec = _enqueue_url_first(
+            url,
+            category=category,
+            title=manual_title,
+            price=price,
+            image_url=manual_img,
+            currency=manual_curr,
+        )
+        return "QUEUED", {**rec, "queued": True}, None
+
+
+def _search_external_candidates(query: str, platform: str, limit: int = 2):
+    q = " ".join((query or "").split()).strip()
+    if not q:
+        return []
+    candidates = []
+    try:
+        from marketplace_search import search_marketplace  # type: ignore
+
+        rows = search_marketplace(q, platform=platform, limit=limit) or []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            url = _product_link(row.get("url") or row.get("product_url"))
+            if not url:
+                continue
+            candidates.append(
+                {
+                    "title": str(row.get("title") or q)[:180],
+                    "url": _normalize_affiliate_url(url, platform),
+                    "price": row.get("price"),
+                    "currency": row.get("currency") or ("USD" if platform == "amazon" else "COP"),
+                    "image_url": row.get("image_url"),
+                    "platform": platform,
+                }
+            )
+    except Exception:
+        pass
+
+    if not candidates:
+        if platform == "amazon":
+            tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
+            search_url = f"https://www.amazon.com/s?k={quote(q)}" + (
+                f"&tag={quote(tag)}" if tag else ""
+            )
+        else:
+            search_url = (
+                f"https://www.aliexpress.com/w/wholesale-{quote(q.replace(' ', '-'))}.html"
+            )
+        candidates.append(
+            {
+                "title": f"Búsqueda {platform}: {q}",
+                "url": search_url,
+                "price": None,
+                "currency": "USD" if platform == "amazon" else "COP",
+                "image_url": None,
+                "platform": platform,
+                "is_search_fallback": True,
+            }
+        )
+    return candidates[:limit]
+
+
+def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
+    raw = " ".join((query or "").split())[:120]
+    if not raw:
+        return _send(
+            token,
+            chat_id,
+            "Uso: /buscar [categoria|]producto  |  /amazon producto  |  /aliexpress producto",
+        )
+    if "|" in raw:
+        maybe_cat, rest = raw.split("|", 1)
+        cat = maybe_cat.strip().lower()
+        q = rest.strip()
+        if cat not in ALLOWED_CATEGORIES:
+            cat = "tecnologia"
+            q = raw
+    else:
+        cat = "tecnologia"
+        q = raw
+    try:
+        from marketplace_search import search_and_publish as mp_search_and_publish
+        res = mp_search_and_publish(q, limit=6, category=cat)
+        if isinstance(res, dict):
+            published_count = (
+                res.get("published")
+                or res.get("imported")
+                or res.get("count")
+                or len(res.get("items") or res.get("products") or [])
+            )
+            if published_count:
+                store_url = html.escape(_store_link(), quote=True)
+                msg = (
+                    "<b>Busqueda automatica completada</b>\n"
+                    f"Consulta: {html.escape(q)}\n"
+                    f"Categoria: <code>{html.escape(cat)}</code>\n"
+                    f"Procesados/publicados: <b>{published_count}</b>\n"
+                    f'<a href="{store_url}">Abrir tienda</a>'
+                )
+                return _send(token, chat_id, msg)
+    except Exception as exc:
+        print(f"[telegram-bot] marketplace_search error: {type(exc).__name__}: {exc}")
+
+    fallbacks = []
+    for plat in platforms:
+        if plat == "amazon":
+            tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
+            url = f"https://www.amazon.com/s?k={quote(q)}" + (f"&tag={quote(tag)}" if tag else "")
+        else:
+            url = f"https://www.aliexpress.com/w/wholesale-{quote(q.replace(' ', '-'))}.html"
+        fallbacks.append(f'• <a href="{html.escape(url, quote=True)}">{html.escape(plat.capitalize())}</a>')
+    msg = (
+        f"<b>Sin resultados directos de {html.escape(q)}</b>\n"
+        + "\n".join(fallbacks)
+        + "\nEnvia una URL directa del producto para importarlo y publicarlo."
+    )
+    return _send(token, chat_id, msg)
+
+def _product_images(product):
+    return []
 
 
 def _top_products(limit=25):
@@ -269,42 +540,17 @@ def _top_products(limit=25):
                 LEFT JOIN sellers seller ON seller.id = p.seller_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.is_active = TRUE
-                  AND COALESCE(s.opportunity_score, 0) >= 60
-                  AND p.current_price > 0 AND p.currency NOT IN ('UNK', 'N/D') AND p.category_id IS NOT NULL
-                  AND LOWER(p.title) NOT LIKE 'producto amazon %%'
-                  AND LOWER(p.title) NOT LIKE 'producto aliexpress %%'
-                  AND LOWER(p.title) NOT LIKE 'producto url-%%'
-                  AND LOWER(p.title) NOT IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url')
-                  AND LOWER(p.title) <> 'producto'
-                  AND LOWER(p.title) NOT LIKE '%%oferta destacada global%%'
-                  AND LOWER(p.title) NOT LIKE '%%producto verificado con%%'
-                  AND LOWER(p.title) NOT LIKE '%%titulo real del producto%%'
-                  AND LOWER(p.title) NOT LIKE '%%nombre real del producto%%' AND p.image_url IS NOT NULL
                   AND p.product_url IS NOT NULL
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
-                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
-                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
-                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
-                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
-                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
-                  AND LOWER(p.title) NOT LIKE '%%oferta destacada global%%'
+                  AND COALESCE(p.image_url, '') !~* '(\\.svg($|\\?)|01rrzVoKd5L|placeholder|example\\.com)'
                 ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
                 LIMIT %s
                 """,
                 (limit,),
             )
-            rows = cur.fetchall()
-            if rows:
-                return rows
+            return cur.fetchall() or []
     finally:
         conn.close()
 
-    return []
 
 def _search_products(term, limit=8):
     conn = get_connection()
@@ -326,290 +572,15 @@ def _search_products(term, limit=8):
                 LEFT JOIN sellers seller ON seller.id = p.seller_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.is_active = TRUE
-                  AND LOWER(p.title) NOT LIKE 'producto amazon %%'
-                  AND LOWER(p.title) NOT LIKE 'producto aliexpress %%'
-                  AND LOWER(p.title) NOT LIKE 'producto url-%%'
-                  AND LOWER(p.title) <> 'producto'
-                  AND LOWER(p.title) NOT LIKE '%%oferta destacada global%%'
-                  AND LOWER(p.title) NOT LIKE '%%producto verificado con%%'
-                  AND LOWER(p.title) NOT LIKE '%%titulo real del producto%%'
-                  AND LOWER(p.title) NOT LIKE '%%nombre real del producto%%'
-                  AND LOWER(p.title) NOT LIKE '%%oferta destacada global%%'
-                  AND LOWER(p.title) NOT LIKE '%%producto verificado con%%'
                   AND (p.title ILIKE %s OR COALESCE(c.name, '') ILIKE %s)
                 ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
                 LIMIT %s
                 """,
                 (f"%{term}%", f"%{term}%", limit),
             )
-            rows = cur.fetchall()
-            if rows:
-                return rows
+            return cur.fetchall() or []
     finally:
         conn.close()
-
-    return []
-
-def _products_by_ids(product_ids, limit=8):
-    if not product_ids:
-        return []
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url, p.image_url, p.image_gallery,
-                       p.description, p.source_metadata, seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.rating, p.reviews_count, p.sales_estimate,
-                       pl.name AS platform, c.name AS category,
-                       COALESCE(s.price_score, 0) AS price_score,
-                       COALESCE(s.demand_score, 0) AS demand_score,
-                       COALESCE(s.trend_score, 0) AS trend_score,
-                       COALESCE(s.opportunity_score, 0) AS opportunity_score
-                FROM products p
-                JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN categories c ON c.id = p.category_id
-                LEFT JOIN sellers seller ON seller.id = p.seller_id
-                LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE AND p.id = ANY(%s)
-                ORDER BY COALESCE(s.opportunity_score, 0) DESC
-                LIMIT %s
-                """,
-                (product_ids, limit),
-            )
-            return cur.fetchall()
-    finally:
-        conn.close()
-
-
-def _add_url(argument, title=None):
-    parts = [part.strip() for part in (argument or "").split("|")]
-    if not parts or not parts[0]:
-        return None, (
-            "Uso: /agregar URL\n"
-            "Opcional: /agregar categoría|URL|precio|título|imagen|moneda"
-        ), None
-
-    if parts[0].lower() in ALLOWED_CATEGORIES:
-        category = parts[0].lower()
-        if len(parts) < 2 or not parts[1]:
-            return None, "Incluye la URL después de la categoría.", None
-        url = parts[1]
-        details = parts[2:]
-    else:
-        category = None
-        url = parts[0]
-        details = parts[1:]
-
-
-    try:
-        price = float(details[0].replace(",", ".")) if details and details[0] else None
-        if price is not None and (not math.isfinite(price) or price <= 0):
-            return None, "El precio debe ser un número mayor que cero.", None
-        product = import_url(
-            url,
-            category,
-            title=title or (details[1] if len(details) > 1 and details[1] else None),
-            price=price,
-            image_url=details[2] if len(details) > 2 and details[2] else None,
-            currency=details[3] if len(details) > 3 and details[3] else None,
-        )
-        product = enrich_product(product)
-        category = category or product.get("category")
-        if product["platform"] not in ALLOWED_PLATFORMS:
-            return None, "Plataforma no habilitada para importación.", None
-
-        conn = get_connection()
-        try:
-            product_id = upsert_product(conn, product["platform"], category, product)
-            score = None
-            if product.get("price") is not None and product.get("currency") not in (None, "", "UNK") and category and product.get("image_url") and product.get("title") and not _is_placeholder_title(product["title"]):
-                with conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT AVG(p.current_price) AS category_avg
-                        FROM products p
-                        WHERE p.category_id = (SELECT id FROM categories WHERE name = %s)
-                          AND p.currency = %s AND p.current_price IS NOT NULL AND p.is_active = TRUE
-                        """,
-                        (category, product["currency"]),
-                    )
-                    row = cur.fetchone()
-                score = score_product(conn, product_id, float(row["category_avg"] or product["price"]))
-            return product_id, product, score
-        finally:
-            conn.close()
-    except (TypeError, ValueError) as exc:
-        return None, str(exc) or "Precio no válido. Usa un número, por ejemplo 29.99.", None
-    except Exception as exc:
-        print(f"[telegram-bot] url import error: {type(exc).__name__}")
-        return None, "No fue posible agregar el producto desde la URL.", None
-
-
-def _model_product(argument):
-    parts = [part.strip() for part in argument.split("|")]
-    if len(parts) < 10:
-        return None, "Uso: plataforma|categoría|id|título|precio|url|rating|reseñas|ventas|imagen"
-    platform, category = parts[0].lower(), parts[1].lower()
-    if platform not in ALLOWED_PLATFORMS or category not in ALLOWED_CATEGORIES:
-        return None, "Plataforma o categoría no permitida."
-    try:
-        price = float(parts[4])
-        if not math.isfinite(price) or price <= 0:
-            return None, "El precio debe ser un número mayor que cero."
-        if not parts[3] or parts[3].startswith("Producto ") or not parts[9]:
-            return None, "Para modelar se requiere título real e imagen del producto."
-        product = {
-            "external_id": parts[2],
-            "title": parts[3],
-            "price": price,
-            "currency": "USD",
-            "product_url": parts[5],
-            "rating": float(parts[6]) if parts[6] else None,
-            "reviews_count": int(parts[7] or 0),
-            "sales_estimate": int(parts[8] or 0),
-            "image_url": parts[9] or None,
-            "source_metadata": {
-                "metadata_source": "telegram_manual",
-                "field_sources": {
-                    "title": "user",
-                    "price": "user",
-                    "currency": "user",
-                    "rating": "user" if parts[6] else None,
-                    "reviews_count": "user" if parts[7] else None,
-                    "sales_estimate": "user" if parts[8] else None,
-                    "image_url": "user",
-                },
-            },
-        }
-        conn = get_connection()
-        try:
-            product_id = upsert_product(conn, platform, category, product)
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT AVG(p.current_price) AS category_avg
-                    FROM products p
-                    JOIN categories c ON c.id = p.category_id
-                    WHERE c.name = %s AND p.currency = %s
-                      AND p.current_price IS NOT NULL AND p.is_active = TRUE
-                    """,
-                    (category, product["currency"]),
-                )
-                row = cur.fetchone()
-            score = score_product(conn, product_id, float(row["category_avg"] or product["price"]))
-            return product_id, score
-        finally:
-            conn.close()
-    except Exception as exc:
-        print(f"[telegram-bot] product modeling error: {type(exc).__name__}")
-        return None, "No fue posible guardar el producto. Verifica los datos e inténtalo de nuevo."
-
-
-def _model_active_products():
-    """Enriquece desde URLs y puntúa solo productos activos con datos suficientes."""
-    conn = get_connection()
-    try:
-        enriched = enrich_pending_products(conn, limit=20, max_workers=4, force=False)
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.id, p.current_price,
-                       COALESCE((
-                           SELECT AVG(p2.current_price)
-                           FROM products p2
-                           WHERE p2.category_id = p.category_id
-                             AND p2.currency = p.currency
-                             AND p2.is_active = TRUE
-                             AND p2.current_price IS NOT NULL
-                       ), p.current_price) AS category_avg
-                FROM products p
-                WHERE p.is_active = TRUE
-                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
-                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
-                  AND p.current_price IS NOT NULL
-                  AND p.current_price > 0
-                  AND p.currency NOT IN ('UNK', 'N/D')
-                  AND p.category_id IS NOT NULL
-                  AND p.title IS NOT NULL
-                  AND LOWER(p.title) NOT LIKE 'producto amazon %%'
-                  AND LOWER(p.title) NOT LIKE 'producto aliexpress %%'
-                  AND LOWER(p.title) NOT LIKE 'producto url-%%'
-                  AND LOWER(p.title) <> 'producto'
-                  AND LOWER(p.title) NOT LIKE '%%oferta destacada global%%'
-                  AND LOWER(p.title) NOT LIKE '%%producto verificado con%%'
-                  AND LOWER(p.title) NOT LIKE '%%titulo real del producto%%'
-                  AND LOWER(p.title) NOT LIKE '%%nombre real del producto%%'
-                  AND LOWER(p.title) NOT LIKE '%%oferta destacada global%%'
-                  AND p.image_url IS NOT NULL
-                  AND p.image_url <> ''
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%placeholder%%'
-                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%%example.com%%'
-                ORDER BY p.updated_at DESC
-                LIMIT 500
-                """
-            )
-            products = cur.fetchall()
-            cur.execute(
-                """
-                SELECT
-                    COUNT(*) FILTER (
-                        WHERE current_price IS NOT NULL
-                          AND current_price > 0
-                          AND currency NOT IN ('UNK', 'N/D')
-                          AND category_id IS NOT NULL
-                          AND title IS NOT NULL
-                          AND LOWER(title) NOT LIKE 'producto amazon %%'
-                          AND LOWER(title) NOT LIKE 'producto aliexpress %%'
-                          AND LOWER(title) NOT LIKE 'producto url-%%'
-                          AND LOWER(title) NOT IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url')
-                          AND LOWER(title) NOT LIKE '%%oferta destacada global%%'
-                          AND LOWER(title) NOT LIKE '%%producto verificado con%%'
-                          AND LOWER(title) NOT LIKE '%%titulo real del producto%%'
-                          AND LOWER(title) NOT LIKE '%%nombre real del producto%%'
-                          AND image_url IS NOT NULL
-                          AND image_url <> ''
-                          AND LOWER(COALESCE(image_url, '')) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
-                          AND LOWER(COALESCE(image_url, '')) NOT LIKE '%%placeholder%%'
-                          AND LOWER(COALESCE(image_url, '')) NOT LIKE '%%example.com%%'
-                          AND (catalog_expires_at IS NULL OR catalog_expires_at > NOW())
-                          AND COALESCE(source_metadata->>'catalog_status', 'current') <> 'stale'
-                    ) AS eligible,
-                    COUNT(*) AS active_total
-                FROM products
-                WHERE is_active = TRUE
-                """
-            )
-            counts = cur.fetchone()
-            eligible_total = int(counts["eligible"] or 0)
-            active_total = int(counts["active_total"] or 0)
-            cur.execute("""
-                SELECT
-                    COUNT(*) AS recovery,
-                    COUNT(*) FILTER (WHERE source_metadata->>'enrichment_status' IN ('retry','partial','blocked')) AS retry
-                FROM products
-                WHERE is_active = TRUE AND product_url IS NOT NULL
-                  AND (current_price IS NULL OR currency IS NULL OR currency IN ('UNK', 'N/D') OR image_url IS NULL OR LOWER(title) LIKE 'producto amazon %%' OR LOWER(title) LIKE 'producto aliexpress %%' OR LOWER(title) LIKE 'producto url-%%' OR LOWER(title) IN ('producto', 'producto amazon', 'producto aliexpress', 'producto url') OR LOWER(title) LIKE '%%oferta destacada global%%' OR LOWER(title) LIKE '%%producto verificado con%%' OR LOWER(title) LIKE '%%titulo real del producto%%' OR LOWER(title) LIKE '%%nombre real del producto%%' OR LOWER(COALESCE(image_url, '')) LIKE '%%enlace-de-la-imagen.jpg%%' OR LOWER(COALESCE(image_url, '')) LIKE '%%placeholder%%' OR LOWER(COALESCE(image_url, '')) LIKE '%%example.com%%' OR category_id IS NULL)
-            """)
-            enrichment_counts = cur.fetchone() or {}
-            recovery = int(enrichment_counts.get("recovery") or 0)
-            retry = int(enrichment_counts.get("retry") or 0)
-        scored = 0
-        errors = 0
-        for product in products:
-            try:
-                score_product(conn, product["id"], float(product["category_avg"] or product["current_price"]))
-                scored += 1
-            except Exception as exc:
-                errors += 1
-                print(f"[telegram-bot] modelado fallido para producto {product['id']}: {type(exc).__name__}")
-        missing_data = max(active_total - eligible_total, 0)
-        remaining = max(eligible_total - len(products), 0)
-        return scored, missing_data, errors, remaining, enriched, recovery, retry
-    finally:
-        conn.close()
-
 
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
@@ -622,426 +593,144 @@ def _handle(token, chat_id, text):
 
     if not command.startswith("/"):
         url_match = re.search(r"https?://[^\s<>]+", text or "", re.I)
-        if url_match:
-            candidate = url_match.group(0).rstrip(".,;)")
-            title = (text[:url_match.start()] + " " + text[url_match.end():]).strip()
-            title = re.sub(
-                r"(?i)^.*?(?:he encontrado esto en|encontr[eé] esto en)\s+(?:aliexpress|amazon)\s*:\s*",
-                "",
-                title,
-            )
-            title = re.sub(r"^[\s:–—-]+|[\s:–—-]+$", "", title)
-            title = title[:500] if title and not _is_http_url(title) else None
-            try:
-                detect_platform(candidate)
-            except ValueError:
-                return _send(token, chat_id, "Envía una URL válida de Amazon o AliExpress, o usa /help.")
-            result, payload, score = _add_url(candidate, title=title)
-            if result is None:
-                return _send(token, chat_id, "<b>No pude importar el enlace</b>\n" + html.escape(str(payload)))
-            return _send_imported(token, chat_id, result, payload, score, "<b>URL recibida e importada</b>")
-        return _send(token, chat_id, "Envía una URL válida de Amazon o AliExpress, o usa /help.")
+        if not url_match:
+            return _send(token, chat_id, "Envía una URL real (Amazon/AliExpress) o usa /help.")
+        candidate = url_match.group(0).rstrip(".,;)")
+        title = re.sub(r"^[\s:–—-]+|[\s:–—-]+$", "", (text[:url_match.start()] + " " + text[url_match.end():]).strip())[:500] or None
+        if title:
+            title = re.sub(r"^He encontrado esto en AliExpress:\s*", "", title, flags=re.I).strip() or None
+        result, payload, score = _add_url(candidate, title=title)
+        if result is None:
+            return _send(token, chat_id, "<b>No pude encolar el enlace</b>\n" + html.escape(str(payload)))
+        return _send_imported(token, chat_id, result, payload, score, "<b>URL recibida (URL-first)</b>")
 
     if command in ("/start", "/help"):
-        return _send(token, chat_id, (
-            "<b>Radar de Producto</b>\n\n"
-            "/ofertas [tienda] — ver productos con descuento real (amazon / aliexpress)\n"
-            "/inyectar [cantidad] — inyectar 50+ ofertas reales por tienda en COP\n"
-            "/top — oportunidades con mayor score\n"
-            "/buscar término — buscar en el catálogo ya importado\n"
-            "/modelar — revalidar URLs públicas y puntuar el catálogo local\n"
-            "/agregar URL — importar Amazon o AliExpress; admite datos manuales\n"
-            "/estado — estado del catálogo\n"
-            "/help — ayuda"
-        ))
-
-    if command == "/ofertas":
-        store_filter = argument.strip().lower()
-        conn = get_connection()
-        try:
-            with conn.cursor() as cur:
-                sql = """
-                    SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url,
-                           p.image_url, p.image_gallery, p.description, p.source_metadata,
-                           seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                           p.rating, p.reviews_count, p.sales_estimate,
-                           pl.name AS platform, c.name AS category,
-                           COALESCE(s.price_score, 0) AS price_score,
-                           COALESCE(s.demand_score, 0) AS demand_score,
-                           COALESCE(s.trend_score, 0) AS trend_score,
-                           COALESCE(s.opportunity_score, 0) AS opportunity_score
-                    FROM products p
-                    JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
-                    JOIN platforms pl ON pl.id = p.platform_id
-                    LEFT JOIN categories c ON c.id = p.category_id
-                    LEFT JOIN sellers seller ON seller.id = p.seller_id
-                    LEFT JOIN product_scores s ON s.product_id = p.id
-                    WHERE p.is_active = TRUE
-                      AND p.current_price > 0
-                      AND COALESCE((p.source_metadata->>'previous_price')::numeric, 0) > p.current_price
-                      AND COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) >= 40
-                """
-                params = []
-                if store_filter in ("amazon", "aliexpress"):
-                    sql += " AND pl.name = %s"
-                    params.append(store_filter)
-                sql += (
-                    " ORDER BY COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, p.current_price * 0.06) DESC, "
-                    "COALESCE((p.source_metadata->>'discount_pct')::numeric, 0) DESC, pc.published_at DESC LIMIT 15"
-                )
-                cur.execute(sql, params)
-                rows = cur.fetchall()
-        finally:
-            conn.close()
-        if not rows:
-            return _send(token, chat_id, "Aún no hay ofertas con descuento cargadas. Ejecuta /inyectar 50.")
-        _send(token, chat_id, f"<b>Top ofertas publicadas (>=40% OFF · mayor comisión, {len(rows)} mostradas)</b>")
-        for idx, item in enumerate(rows, 1):
-            item["title"] = f"{idx}. {item['title']}"
-            _send_product(token, chat_id, item)
-        return True
-
-    if command == "/inyectar":
-        target = 50
-        if argument.strip().isdigit():
-            target = min(max(int(argument.strip()), 10), 150)
-        _send(token, chat_id, f"Buscando e inyectando mínimo <b>{target}</b> productos con descuento real por tienda (Amazon y AliExpress) en COP...")
-        try:
-            import sys
-            from pathlib import Path
-            _pkg_root = str(Path(__file__).resolve().parent.parent)
-            if _pkg_root not in sys.path:
-                sys.path.insert(0, _pkg_root)
-            from discount_harvester import harvest_discounted_products
-            res = harvest_discounted_products(min_per_store=target)
-            amz = res.get("amazon", {})
-            ali = res.get("aliexpress", {})
-            return _send(
-                token,
-                chat_id,
-                "<b>Inyección masiva completada</b>\n"
-                f"• <b>Amazon:</b> encontrados {amz.get('found', 0)} | inyectados {amz.get('injected', 0)} | publicados {amz.get('published', 0)}\n"
-                f"• <b>AliExpress:</b> encontrados {ali.get('found', 0)} | inyectados {ali.get('injected', 0)} | publicados {ali.get('published', 0)}\n"
-                "Usa /ofertas para ver los mayores descuentos.",
-            )
-        except Exception as exc:
-            return _send(token, chat_id, f"<b>Error en inyección:</b> {html.escape(str(exc)[:240])}")
-
-    if command == "/top":
-        limit = 25
-        if argument.strip().isdigit():
-            limit = min(max(int(argument.strip()), 1), 100)
-        products = _top_products(limit=limit)
-        if not products:
-            return _send(token, chat_id, "No hay oportunidades con score 60+ disponibles en este momento.")
-        if not _send(token, chat_id, f"<b>Top oportunidades (score 60+, mostrando {len(products)})</b>"):
-            return False
-        for i, product in enumerate(products, 1):
-            product["title"] = f"{i}. {product['title']}"
-            if not _send_product(token, chat_id, product):
-                return False
-        return True
-
-    if command == "/buscar":
-        term = argument.strip()
-        if term and _is_http_url(term):
-            result, payload, score = _add_url(term)
-            if result is None:
-                return _send(token, chat_id, "<b>No pude importar el enlace</b>\n" + html.escape(str(payload)))
-            return _send_imported(token, chat_id, result, payload, score, "<b>Producto importado desde URL</b>")
-        local_products = _search_products(term[:100] if term else "", limit=8)
-        if not local_products:
-            message = "No hay coincidencias en el catálogo local."
-            message += "\nImporta directamente con /agregar URL o /producto URL."
-            return _send(token, chat_id, message)
-        heading = f"<b>Resultados del catálogo ({len(local_products)})</b>"
-        if not _send(token, chat_id, heading):
-            return False
-        for index, product in enumerate(local_products, 1):
-            product["title"] = f"{index}. {product['title']}"
-            if not _send_product(token, chat_id, product):
-                return False
-        return True
-
-    if command in ("/agregar", "/producto"):
-        if not argument.strip():
-            return _send(
-                token,
-                chat_id,
-                "Uso: /agregar URL\n"
-                "Opcional: /agregar categoría|URL|precio|título|imagen|moneda",
-            )
-        result, payload, score = _add_url(argument.strip())
-        if result is None:
-            return _send(token, chat_id, f"<b>Error de importación</b>\n{html.escape(str(payload))}")
-        return _send_imported(token, chat_id, result, payload, score, "<b>Producto agregado</b>")
-
-    if command == "/amazon":
-        query = argument.strip()
-        if not query:
-            return _send(token, chat_id, "Uso: /amazon término\nEjemplo: /amazon audifonos bluetooth")
-        try:
-            from amazon_creators import search_and_publish_amazon
-            _send(token, chat_id, f"Buscando <b>{html.escape(query)}</b> en Amazon...")
-            res = search_and_publish_amazon(query, category="tecnologia", limit=6)
-            lines = [
-                f"<b>Búsqueda Amazon: {html.escape(query)}</b>",
-                f"Encontrados: {res['found']} | Importados: {res['imported']} | Publicados en tienda: {res['published']}",
-            ]
-            for item in res["items"][:5]:
-                lines.append(f"• {html.escape(item['title'][:65])} ({item['currency']} {item['price']}) — Score {item['score']:.0f}")
-            if not res["items"] and res["found"] > 0:
-                lines.append("Los productos se guardaron en catálogo pero no tenían descuento activo para autopublicarse.")
-            return _send(token, chat_id, "\n".join(lines))
-        except Exception as exc:
-            return _send(token, chat_id, f"<b>Error en búsqueda Amazon:</b> {html.escape(str(exc)[:240])}")
-
-    if command == "/rellenar":
-        try:
-            from amazon_creators import run_amazon_storefront_refill
-            from promotion_bots import run_storefront_refill
-            _send(token, chat_id, "Buscando ofertas reales en Amazon y AliExpress...")
-            amz = run_amazon_storefront_refill()
-            ali = run_storefront_refill()
-            return _send(
-                token,
-                chat_id,
-                f"<b>Relleno completado</b>\n"
-                f"Amazon: {amz.get('status')} (publicados: {amz.get('published', 0)})\n"
-                f"AliExpress: {ali.get('status')} (publicados: {ali.get('published', 0)})"
-            )
-        except Exception as exc:
-            return _send(token, chat_id, f"<b>Error en relleno:</b> {html.escape(str(exc)[:200])}")
-
-    if command == "/publicar":
         return _send(
             token,
             chat_id,
-            "La publicación se gestiona desde Studio: selecciona el producto y usa "
-            "«Publicar en Central». Telegram no publica directamente.",
+            "<b>Radar URL-first (sin exigir APIs)</b>\n"
+            "/agregar [cat|]URL — encola o importa sin bloquear\n"
+            "/rellenar — muestra estado de cola JSONL y catálogo Neon\n"
+            "/top — mejores productos activos en Neon\n"
+            "/buscar término — buscar en catálogo\n"
+            "/estado — conteo en Neon",
         )
 
-    if command == "/modelar":
-        if not argument.strip():
-            try:
-                if not _send(token, chat_id, "Iniciando modelado del catálogo local..."):
-                    return False
-                scored, missing_price, errors, remaining, enriched, recovery, retry = _model_active_products()
-                return _send(
-                    token, chat_id,
-                    "<b>Modelado del catálogo</b>\n"
-                    f"Productos puntuados: {scored}\n"
-                    f"Sin datos suficientes: {missing_price}\n"
-                    f"Pendientes de recuperación: {recovery}\n"
-                    f"Reintentos pendientes: {retry}\n"
-                    f"Pendientes por límite de lote: {remaining}\n"
-                    f"Datos recuperados desde URLs públicas: {enriched}\n"
-                    f"Errores al puntuar: {errors}\n"
-                    "El sistema usa exclusivamente las URLs públicas y los datos manuales; no consulta APIs de búsqueda ni detalle de marketplaces."
-                )
-            except Exception as exc:
-                print(f"[telegram-bot] batch modeling error: {type(exc).__name__}: {exc}")
-                return _send(token, chat_id, "No pude modelar el catálogo. Revisa la conexión a PostgreSQL y los logs.")
-        result, error = _model_product(argument.strip())
+    if command in ("/agregar", "/producto", "/inyectar"):
+        result, payload, score = _add_url(argument)
         if result is None:
-            return _send(token, chat_id, f"<b>Error de modelado</b>\n{html.escape(str(error))}")
-        return _send(token, chat_id, f"<b>Producto modelado</b>\nID: {result}\nOportunidad: {float(error):.1f}/100")
+            return _send(token, chat_id, "<b>Error</b>\n" + html.escape(str(payload)))
+        header = "<b>URL registrada</b>" if isinstance(payload, dict) and payload.get("queued") else "<b>Producto agregado</b>"
+        return _send_imported(token, chat_id, result, payload, score, header)
+
+    if command == "/rellenar":
+        qpath = _queue_path()
+        lines = 0
+        if qpath.exists():
+            lines = sum(1 for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.strip().startswith("#"))
+        return _send(
+            token,
+            chat_id,
+            f"<b>Cola URL-first activa</b>\nArchivo: <code>{html.escape(str(qpath))}</code>\nEntradas listas para lotes de 15: <b>{lines}</b>\nDespacho a Neon/Vercel vía <code>scripts/importar-lote-central.py</code> (sin depender de PA-API ni AliExpress API).",
+        )
+
+    if command == "/top":
+        rows = _top_products(limit=15)
+        if not rows:
+            return _send(token, chat_id, "Aún no hay productos activos con imagen limpia en Neon.")
+        _send(token, chat_id, f"<b>Top Neon ({len(rows)})</b>")
+        for idx, r in enumerate(rows, 1):
+            item = dict(r) if isinstance(r, dict) else {}
+            if item:
+                item["title"] = f"{idx}. {item.get('title') or 'Producto'}"
+                _send_product(token, chat_id, item)
+        return True
+
+    if command in ("/buscar", "/search"):
+        rows = _search_products(argument, limit=8)
+        if not rows:
+            term = " ".join(argument.split())[:100]
+            if not term:
+                return _send(token, chat_id, "Sin coincidencias en el catálogo. Uso: /buscar término")
+            from urllib.parse import quote
+            amazon_url = "https://www.amazon.com/s?k=" + quote(term)
+            aliexpress_url = (
+                "https://www.aliexpress.com/w/wholesale-"
+                + quote(term.replace(" ", "-"))
+                + ".html"
+            )
+            message = (
+                "<b>Sin coincidencias</b> para " + html.escape(term) + "\n"
+                + '<a href="' + html.escape(amazon_url, quote=True) + '">Amazon</a>\n'
+                + '<a href="' + html.escape(aliexpress_url, quote=True) + '">AliExpress</a>\n'
+                + "Envía una URL directa del producto para importarlo."
+            )
+            return _send(token, chat_id, message)
+        for r in rows:
+            item = dict(r) if isinstance(r, dict) else {}
+            if item:
+                _send_product(token, chat_id, item)
+        return True
 
     if command == "/estado":
         conn = get_connection()
         try:
             with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT COUNT(*) AS total,
-                           COUNT(*) FILTER (WHERE is_active = TRUE) AS active,
-                           COUNT(*) FILTER (WHERE is_active = FALSE) AS inactive,
-                           COUNT(*) FILTER (WHERE source_metadata->>'catalog_status' = 'stale' OR (catalog_expires_at IS NOT NULL AND catalog_expires_at <= NOW())) AS stale,
-                           COUNT(*) FILTER (WHERE product_url IS NOT NULL AND product_url <> '') AS with_url,
-                           COUNT(*) FILTER (WHERE is_active = TRUE AND current_price IS NULL) AS missing_price,
-                           COUNT(*) FILTER (WHERE is_active = TRUE AND image_url IS NULL) AS missing_image,
-                           COUNT(*) FILTER (WHERE is_active = TRUE AND category_id IS NULL) AS missing_category,
-                           COUNT(*) FILTER (WHERE is_active = TRUE AND source_metadata->>'enrichment_status' IN ('partial','retry','blocked')) AS pending_recovery
-                    FROM products
-                """)
-                counts = cur.fetchone()
-                total = int(counts["total"] or 0)
-                active = int(counts["active"] or 0)
-                inactive = int(counts["inactive"] or 0)
-                stale = int(counts["stale"] or 0)
-                with_url = int(counts["with_url"] or 0)
-                missing_price = int(counts.get("missing_price") or 0)
-                missing_image = int(counts.get("missing_image") or 0)
-                missing_category = int(counts.get("missing_category") or 0)
-                pending_recovery = int(counts.get("pending_recovery") or 0)
                 cur.execute(
                     """
-                    SELECT COUNT(DISTINCT p.id) AS modeled
-                    FROM products p
-                    JOIN product_scores s ON s.product_id = p.id
-                    WHERE p.is_active = TRUE AND p.current_price IS NOT NULL AND p.currency NOT IN ('UNK', 'N/D')
-                      AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
-                      AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
-                      AND p.image_url IS NOT NULL AND p.category_id IS NOT NULL
-                      AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
-                      AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
-                      AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
-                      AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
-                      AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
-                      AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                    SELECT COUNT(*) AS total,
+                           COUNT(*) FILTER (WHERE is_active = TRUE) AS active,
+                           COUNT(*) FILTER (WHERE is_active = FALSE) AS inactive
+                    FROM products
                     """
                 )
-                modeled = cur.fetchone()["modeled"]
-            message = (
-                f"<b>Estado del catálogo</b>\nProductos registrados: {total}\n"
-                f"Productos activos: {active}\nProductos inactivos: {inactive}\n"
-                f"Productos por revalidar: {stale}\nProductos con URL: {with_url}\n"
-                f"Pendientes de recuperación: {pending_recovery}\n"
-                f"Sin precio: {missing_price} | Sin imagen: {missing_image} | Sin categoría: {missing_category}\n"
-                f"Productos modelados y verificados: {modeled}"
+                c = cur.fetchone() or {}
+            qpath = _queue_path()
+            queued = sum(1 for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.strip().startswith("#")) if qpath.exists() else 0
+            return _send(
+                token,
+                chat_id,
+                f"<b>Estado Neon</b>\nTotal: {c.get('total', 0)} | Activos: {c.get('active', 0)} | Inactivos: {c.get('inactive', 0)}\nCola local: {queued}",
             )
-            if not total:
-                message += "\nAgrega el primer producto con /agregar URL."
-            return _send(token, chat_id, message)
         finally:
             conn.close()
 
-    return _send(token, chat_id, "Comando no reconocido. Usa /help.")
-
-
-def _clear_webhook(token):
-    try:
-        response = requests.post(
-            f"{API_BASE}/bot{token}/deleteWebhook",
-            json={"drop_pending_updates": False},
-            timeout=10,
-        )
-        payload = response.json()
-        if not response.ok or not isinstance(payload, dict) or payload.get("ok") is not True:
-            print(f"[telegram-bot] no se pudo limpiar webhook: HTTP {response.status_code}")
-            return False
-        return True
-    except (requests.RequestException, ValueError) as exc:
-        print(f"[telegram-bot] error limpiando webhook: {type(exc).__name__}")
-        return False
-
-
-def _acquire_polling_lock():
-    conn = get_connection()
-    try:
-        conn.autocommit = True
-        with conn.cursor() as cur:
-            cur.execute("SELECT pg_try_advisory_lock(%s) AS locked", (834271,))
-            locked = bool(cur.fetchone()["locked"])
-        if not locked:
-            with conn.cursor() as diagnostic_cursor:
-                diagnostic_cursor.execute("""
-                    SELECT a.pid, COALESCE(a.application_name, '') AS application_name,
-                           COALESCE(a.state, '') AS state, a.backend_start
-                    FROM pg_locks l
-                    JOIN pg_stat_activity a ON a.pid = l.pid
-                    WHERE l.locktype = 'advisory' AND l.granted
-                      AND l.classid = 0 AND l.objid = 834271 AND l.objsubid = 1
-                    LIMIT 3
-                """)
-                owners = diagnostic_cursor.fetchall()
-            if owners:
-                details = "; ".join(
-                    f"pid={row['pid']} app={row['application_name']} "
-                    f"state={row['state']} since={row['backend_start']}"
-                    for row in owners
-                )
-                print(f"[telegram-bot] propietario del bloqueo de polling: {details[:360]}")
-            else:
-                print("[telegram-bot] bloqueo de polling ocupado; propietario no visible")
-            conn.close()
-            return None
-        return conn
-    except Exception:
-        conn.close()
-        raise
+    return _send(token, chat_id, "Usa /help.")
 
 
 def run_bot():
-    polling_enabled = os.getenv("ENABLE_TELEGRAM_POLLING", "false").strip().lower() in ("true", "1", "yes")
-    if not polling_enabled:
-        print("[telegram-bot] long polling deshabilitado; usa el webhook de la API.")
+    if _env("ENABLE_TELEGRAM_POLLING", "false").lower() not in ("true", "1", "yes"):
+        print("[telegram-bot] polling deshabilitado; el webhook en Vercel recibe mensajes.")
         return
     token = _token()
-    if not token:
-        print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_BOT_TOKEN.")
+    if not token or not (_env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")):
+        print("[telegram-bot] faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID.")
         return
-    if not (_env("TELEGRAM_CHAT_ID") or _env("CHAT_ID")):
-        print("[telegram-bot] Bot deshabilitado: falta TELEGRAM_CHAT_ID.")
-        return
-
+    offset = None
     while True:
         try:
-            init_database()
-            break
+            params = {"timeout": 25}
+            if offset is not None:
+                params["offset"] = offset
+            resp = requests.get(
+                f"{API_BASE}/bot{token}/getUpdates",
+                params=params,
+                timeout=35,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            for upd in data.get("result", []):
+                uid = upd.get("update_id")
+                if isinstance(uid, int):
+                    offset = uid + 1
+                msg = upd.get("message") or {}
+                chat_id = (msg.get("chat") or {}).get("id")
+                text = msg.get("text") or ""
+                if chat_id is not None and _allowed_chat(chat_id) and text:
+                    _handle(token, chat_id, text)
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else "?"
+            time.sleep(20 if status == 409 else 5)
         except Exception as exc:
-            print(f"[telegram-bot] base de datos no disponible; nuevo intento en 30 s: {type(exc).__name__}")
-            time.sleep(30)
-
-    lock_conn = None
-    while lock_conn is None:
-        try:
-            lock_conn = _acquire_polling_lock()
-        except Exception as exc:
-            # El detalle de la excepción SQL permite diagnosticar el bloqueo sin imprimir credenciales.
-            detail = " ".join(str(exc).split())[:240]
-            print(f"[telegram-bot] No se pudo obtener el bloqueo de polling ({type(exc).__name__}: {detail}); se reintentará.")
-        if lock_conn is None:
-            print("[telegram-bot] Bloqueo de polling ocupado; se reintentará sin detener el servicio.")
-            time.sleep(max(POLL_INTERVAL, 10))
-
-    try:
-        _clear_webhook(token)
-        offset = None
-        print("[telegram-bot] Bot interactivo iniciado.")
-
-        while True:
-            try:
-                params = {"timeout": 25}
-                if offset is not None:
-                    params["offset"] = offset
-                response = requests.get(
-                    f"{API_BASE}/bot{token}/getUpdates",
-                    params=params,
-                    timeout=35,
-                )
-                response.raise_for_status()
-                payload = response.json()
-                if not isinstance(payload, dict) or payload.get("ok") is not True:
-                    raise RuntimeError("Respuesta inválida de Telegram")
-                for update in payload.get("result", []):
-                    if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
-                        print("[telegram-bot] update inválido recibido; se ignora.")
-                        continue
-                    offset = update["update_id"] + 1
-                    chat_id = None
-                    try:
-                        message = update.get("message") or {}
-                        chat = message.get("chat") or {}
-                        text = message.get("text") or ""
-                        chat_id = chat.get("id")
-                        if chat_id is not None and _allowed_chat(chat_id) and text:
-                            _handle(token, chat_id, text)
-                    except Exception as exc:
-                        print(f"[telegram-bot] error procesando mensaje: {type(exc).__name__}")
-                        if chat_id is not None:
-                            _send(token, chat_id, "No pude procesar el mensaje. Usa /help para ver los comandos.")
-            except requests.HTTPError as exc:
-                response = getattr(exc, "response", None)
-                status = response.status_code if response is not None else "?"
-                if status == 409:
-                    print("[telegram-bot] polling bloqueado por otro consumidor externo.")
-                    time.sleep(max(POLL_INTERVAL, 20))
-                else:
-                    print(f"[telegram-bot] polling HTTP error: {status}")
-                    time.sleep(max(POLL_INTERVAL, 5))
-            except (requests.RequestException, ValueError, RuntimeError) as exc:
-                print(f"[telegram-bot] polling error: {type(exc).__name__}")
-                time.sleep(max(POLL_INTERVAL, 5))
-    finally:
-        lock_conn.close()
-        
+            print(f"[telegram-bot] polling error: {type(exc).__name__}")
+            time.sleep(5)
