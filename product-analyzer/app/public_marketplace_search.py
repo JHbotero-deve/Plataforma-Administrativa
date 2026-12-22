@@ -75,6 +75,6 @@ def search_public_marketplace(platform, query, limit=2):
                 "search_query": clean_query,
             },
         })
-        if len(results) >= max(1, min(5, int(limit or 2))):
+        if len(results) >= 1:
             break
     return results
