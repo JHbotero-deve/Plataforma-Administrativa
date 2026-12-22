@@ -1,71 +1,74 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#11151b">
-  <title>Central · Sin conexión</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100dvh;
-      display: grid;
-      place-items: center;
-      padding: 20px;
-      background: #11151b;
-      color: #f5f5f5;
-      font: 16px/1.55 Inter, system-ui, -apple-system, sans-serif;
-    }
-    main {
-      width: min(100%, 520px);
-      padding: 32px 24px;
-      text-align: center;
-      border: 1px solid #262e3a;
-      border-radius: 16px;
-      background: #171d26;
-    }
-    h1 { margin: 0 0 10px; font-size: clamp(24px, 5vw, 32px); line-height: 1.15; }
-    p { margin: 0 0 22px; color: #b8c2cf; }
-    .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-    a, button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 42px;
-      padding: 10px 18px;
-      border-radius: 10px;
-      font: 600 14px/1 inherit;
-      text-decoration: none;
-      cursor: pointer;
-    }
-    a { background: #ff8a00; color: #0c1016; border: 0; }
-    button { background: transparent; color: #f5f5f5; border: 1px solid #394454; }
-    #netState { margin-top: 16px; font-size: 13px; color: #9aa6b5; }
-  </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#020617" />
+  <title>Sin conexión | Central</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+<style id="offline-fallback">
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #020617; color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; padding: 20px; }
+  main { max-width: 512px; width: 100%; background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 32px 24px; text-align: center; }
+  a, button { display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; padding: 10px 20px; font-weight: 700; text-decoration: none; cursor: pointer; }
+  a { background: #34d399; color: #020617; }
+  button { background: #1e293b; color: #f1f5f9; border: 1px solid #334155; }
+</style>
 </head>
-<body>
-  <main>
-    <h1>Estás sin conexión</h1>
-    <p>Vuelve a la administración desde este mismo navegador para continuar con los datos guardados localmente. Los cambios pendientes se enviarán al recuperar internet.</p>
-    <div class="actions">
-      <a href="/admin">Abrir administración</a>
-      <button type="button" id="retryBtn">Reintentar</button>
+<body class="grid min-h-dvh place-items-center bg-slate-950 p-5 text-slate-100 antialiased">
+  <main class="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 px-6 py-8 text-center shadow-lg">
+    <p class="text-xs font-bold uppercase tracking-widest text-emerald-400">Central</p>
+    <h1 class="mt-2 text-2xl font-bold text-white sm:text-3xl">Estás sin conexión</h1>
+    <p class="mt-3 text-sm leading-relaxed text-slate-400">
+      No hay red disponible en este momento. Puedes volver a la tienda o reintentar cuando regrese la conexión.
+    </p>
+
+    <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+      <a
+        href="/tienda"
+        class="rounded-xl bg-emerald-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-300"
+      >
+        Volver a la tienda
+      </a>
+      <button
+        id="retryBtn"
+        type="button"
+        class="rounded-xl border border-slate-700 bg-slate-800 px-5 py-2.5 text-sm font-semibold text-slate-100 transition hover:bg-slate-700"
+      >
+        Reintentar
+      </button>
     </div>
-    <div id="netState" role="status" aria-live="polite">Sin red detectada.</div>
+
+    <p id="netState" role="status" aria-live="polite" class="mt-5 text-xs text-slate-400">
+      Sin red detectada.
+    </p>
   </main>
+
   <script>
     (() => {
       const stateEl = document.getElementById("netState");
-      const syncState = () => {
-        stateEl.textContent = navigator.onLine
-          ? "Conexión detectada. Puedes recargar o abrir administración."
+      const retryBtn = document.getElementById("retryBtn");
+
+      function updateStatus() {
+        const online = navigator.onLine;
+        stateEl.textContent = online
+          ? "Conexión detectada. Puedes recargar o volver a la tienda."
           : "Sin red detectada.";
-      };
-      document.getElementById("retryBtn").addEventListener("click", () => location.reload());
-      window.addEventListener("online", () => { syncState(); location.reload(); });
-      window.addEventListener("offline", syncState);
-      syncState();
+        return online;
+      }
+
+      retryBtn.addEventListener("click", () => {
+        if (updateStatus()) {
+          location.reload();
+        }
+      });
+
+      window.addEventListener("online", () => {
+        updateStatus();
+        location.reload();
+      });
+
+      window.addEventListener("offline", updateStatus);
+      updateStatus();
     })();
   </script>
 </body>
