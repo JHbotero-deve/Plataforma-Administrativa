@@ -463,18 +463,12 @@ def _search_external_candidates(query: str, platform: str, limit: int = 2):
 def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
     raw = " ".join((query or "").split())[:120]
     if not raw:
-        return _send(
-            token,
-            chat_id,
-            "Uso: /buscar [categoria|]producto  |  /amazon producto  |  /aliexpress producto",
-        )
+        return _send(token, chat_id, "Uso: /buscar [categoria|]producto  |  /amazon producto  |  /aliexpress producto")
     if "|" in raw:
         maybe_cat, rest = raw.split("|", 1)
-        cat = maybe_cat.strip().lower()
-        q = rest.strip()
+        cat, q = maybe_cat.strip().lower(), rest.strip()
         if cat not in ALLOWED_CATEGORIES or not q:
-            cat = "otros"
-            q = raw
+            cat, q = "otros", raw
     else:
         q = raw
         terms = {
@@ -496,41 +490,30 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
         cat = next((name for name, words in terms.items() if any(word in normalized for word in words)), "otros")
     try:
         from marketplace_search import search_and_publish as mp_search_and_publish
-        res = mp_search_and_publish(q, limit=6, category=cat)
-        if isinstance(res, dict):
-            published_count = (
-                res.get("published")
-                or res.get("imported")
-                or res.get("count")
-                or len(res.get("items") or res.get("products") or [])
-            )
-            if published_count:
-                store_url = html.escape(_store_link(), quote=True)
-                msg = (
-                    "<b>Busqueda automatica completada</b>\n"
-                    f"Consulta: {html.escape(q)}\n"
-                    f"Categoria: <code>{html.escape(cat)}</code>\n"
-                    f"Procesados/publicados: <b>{published_count}</b>\n"
-                    f'<a href="{store_url}">Abrir tienda</a>'
-                )
-                return _send(token, chat_id, msg)
+        result = mp_search_and_publish(q, limit=6, category=cat)
     except Exception as exc:
-        print(f"[telegram-bot] marketplace_search error: {type(exc).__name__}: {exc}")
-
-    fallbacks = []
-    for plat in platforms:
-        if plat == "amazon":
-            tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
-            url = f"https://www.amazon.com/s?k={quote(q)}" + (f"&tag={quote(tag)}" if tag else "")
-        else:
-            url = f"https://www.aliexpress.com/w/wholesale-{quote(q.replace(' ', '-'))}.html"
-        fallbacks.append(f'• <a href="{html.escape(url, quote=True)}">{html.escape(plat.capitalize())}</a>')
-    msg = (
-        f"<b>Sin resultados directos de {html.escape(q)}</b>\n"
-        + "\n".join(fallbacks)
-        + "\nEnvia una URL directa del producto para importarlo y publicarlo."
-    )
-    return _send(token, chat_id, msg)
+        print(f"[telegram-bot] marketplace search error: {type(exc).__name__}")
+        return _send(token, chat_id, "No se pudo completar la búsqueda pública. El sistema reintentará en el próximo ciclo automático.")
+    if not isinstance(result, dict):
+        return _send(token, chat_id, "La búsqueda no devolvió un resultado válido.")
+    verified = int(result.get("verified") or result.get("published") or 0)
+    found = int(result.get("found") or 0)
+    pending = int(result.get("pending_verification") or 0)
+    if verified:
+        store_url = html.escape(_store_link(), quote=True)
+        return _send(token, chat_id,
+            "<b>Búsqueda pública completada</b>\n"
+            f"Consulta: {html.escape(q)}\nCategoría: <code>{html.escape(cat)}</code>\n"
+            f"Productos verificados y guardados: <b>{verified}</b>\n"
+            f"Pendientes de verificación: {pending}\n"
+            f'<a href="{store_url}">Abrir tienda</a>')
+    errors = result.get("errors") or []
+    detail = "; ".join(str(error)[:100] for error in errors[:2])
+    return _send(token, chat_id,
+        "<b>No hay productos nuevos verificados</b>\n"
+        f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(cat)}</code>\n"
+        f"Candidatos encontrados: {found} | Pendientes de verificación: {pending}\n"
+        + (f"Detalle: {html.escape(detail)}" if detail else "Se reintentará en el siguiente ciclo automático."))
 
 def _product_images(product):
     return []
@@ -641,15 +624,26 @@ def _handle(token, chat_id, text):
         return _send_imported(token, chat_id, result, payload, score, header)
 
     if command == "/rellenar":
-        qpath = _queue_path()
-        lines = 0
-        if qpath.exists():
-            lines = sum(1 for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.strip().startswith("#"))
-        return _send(
-            token,
-            chat_id,
-            f"<b>Cola URL-first activa</b>\nArchivo: <code>{html.escape(str(qpath))}</code>\nEntradas listas para lotes de 15: <b>{lines}</b>\nDespacho a Neon/Vercel vía <code>scripts/importar-lote-central.py</code> (sin depender de PA-API ni AliExpress API).",
-        )
+        from marketplace_ingestion import run_marketplace_ingestion
+        categories = [argument.strip().lower()] if argument else None
+        if categories and categories[0] not in ALLOWED_CATEGORIES:
+            return _send(token, chat_id, "Categoría no válida. Usa /help.")
+        try:
+            result = run_marketplace_ingestion(target_per_platform=2, categories=categories)
+            lines = ["<b>Descubrimiento ejecutado</b>"]
+            for platform in ("amazon", "aliexpress"):
+                item = result.get(platform) or {}
+                lines.append(
+                    f"{html.escape(platform.capitalize())}: recibidos {int(item.get('received') or 0)}, "
+                    f"guardados {int(item.get('verified_and_saved') or 0)}, "
+                    f"pendientes {int(item.get('pending_public_verification') or 0)}, "
+                    f"estado {html.escape(str(item.get('status') or 'N/D'))}"
+                )
+            lines.append("El descubrimiento automático continúa cada dos horas.")
+            return _send(token, chat_id, "\\n".join(lines))
+        except Exception as exc:
+            print(f"[telegram-bot] refill error: {type(exc).__name__}")
+            return _send(token, chat_id, "No se pudo ejecutar el descubrimiento. Revisa la conexión con Neon y el acceso público a las tiendas.")
 
     if command == "/top":
         rows = _top_products(limit=15)
