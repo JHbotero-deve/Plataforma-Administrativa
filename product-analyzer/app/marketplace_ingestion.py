@@ -172,7 +172,7 @@ def _is_provider_auth_error(error):
 
 def run_marketplace_ingestion(target_per_platform=2, categories=None):
     """Descubre productos mediante resultados públicos, sin claves de API de marketplace."""
-    target = min(1, _limit(target_per_platform))
+    target = _limit(target_per_platform)
     if categories:
         requested = {str(value).strip().lower() for value in categories}
         selected_queries = [item for item in DISCOVERY_QUERIES if item[0] in requested]
