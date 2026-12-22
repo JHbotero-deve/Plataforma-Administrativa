@@ -361,7 +361,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
 
 
 
-    def test_buscar_does_not_call_external_marketplace_search(self):
+    def test_buscar_discovers_marketplaces_when_catalog_has_no_match(self):
         send = MagicMock(return_value=True)
         with (
             patch.object(telegram_alert, "_search_products", return_value=[]),
@@ -369,9 +369,11 @@ class SupportedMarketplaceTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
-        external_search.assert_not_called()
-        self.assertIn("Sin coincidencias", send.call_args.args[2])
-        self.assertIn("Envía una URL", send.call_args.args[2])
+        external_search.assert_called_once_with(
+            "auriculares",
+            limit=6,
+            category="tecnologia",
+        )
 
     def test_producto_command_is_alias_for_agregar(self):
         imported = (73, {"title": "Auriculares"}, 68.5)
