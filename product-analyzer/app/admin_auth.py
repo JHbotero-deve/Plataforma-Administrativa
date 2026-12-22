@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request, Response
 
 ADMIN_COOKIE_NAME = "central_admin_session"
+ADMIN_EMAIL = "jorgebotero190@gmail.com"
 SESSION_MAX_AGE = 12 * 60 * 60
 _DEFAULT_ORIGINS = (
     "http://localhost:3000,http://localhost:8000,"
@@ -23,7 +24,7 @@ _DEFAULT_ORIGINS = (
 
 
 def _settings() -> tuple[str, str]:
-    email = "jorgebotero190@gmail.com"
+    email = ADMIN_EMAIL
     secret = os.getenv("CENTRAL_AUTH_SECRET", "").strip()
     if len(secret) < 32:
         raise HTTPException(
