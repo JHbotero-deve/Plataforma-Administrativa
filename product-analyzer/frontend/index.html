@@ -1771,23 +1771,32 @@
         if (!message || !list) return;
         if (dirtyPublicationIds.size || document.activeElement?.closest?.("[data-publication-form]")) return;
         try {
-          const [rows, drafts] = await Promise.all([
+          await get("/auth/session");
+          adminSessionActive = true;
+          const [publicationsResult, draftsResult] = await Promise.allSettled([
             get("/publications?include_unpublished=true&limit=100"),
             get("/publications/drafts")
           ]);
-          adminSessionActive = true;
-          try {
-            localStorage.setItem(offlineAdminKey, "1");
-            localStorage.setItem(offlinePublicationsKey, JSON.stringify(rows));
-          } catch { }
-          $("inteligencia").hidden = false;
-          renderPublicationRows(rows, drafts);
+          if (publicationsResult.status === "fulfilled") {
+            const rows = publicationsResult.value;
+            const drafts = draftsResult.status === "fulfilled" ? draftsResult.value : {};
+            try {
+              localStorage.setItem(offlineAdminKey, "1");
+              localStorage.setItem(offlinePublicationsKey, JSON.stringify(rows));
+            } catch { }
+            $("inteligencia").hidden = false;
+            renderPublicationRows(rows, drafts);
+            if (draftsResult.status === "rejected") message.textContent += " No se pudieron cargar los borradores.";
+          } else {
+            list.innerHTML = "";
+            if (!requireSession(publicationsResult.reason)) message.textContent = "No fue posible cargar las publicaciones: " + publicationsResult.reason.message;
+          }
           await Promise.allSettled([loadAdminCatalog(), loadAffiliateAdmin(), loadSectionSettings()]);
           updateOfflineStatus();
           if (readOfflineQueue().length) flushOfflineQueue();
         } catch (error) {
           list.innerHTML = "";
-          if (!requireSession(error)) message.textContent = "No fue posible cargar las tarjetas: " + error.message;
+          if (!requireSession(error)) message.textContent = "No fue posible comprobar la sesión administrativa: " + error.message;
         }
       }
 
