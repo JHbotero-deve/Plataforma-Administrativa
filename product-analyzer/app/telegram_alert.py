@@ -634,7 +634,7 @@ def _handle(token, chat_id, text):
             for platform in ("amazon", "aliexpress"):
                 item = result.get(platform) or {}
                 lines.append(
-                    f"{html.escape(platform.capitalize())}: recibidos {int(item.get('received') or 0)}, "
+                    f"{'AliExpress' if platform == 'aliexpress' else 'Amazon'}: recibidos {int(item.get('received') or 0)}, "
                     f"guardados {int(item.get('verified_and_saved') or 0)}, "
                     f"pendientes {int(item.get('pending_public_verification') or 0)}, "
                     f"estado {html.escape(str(item.get('status') or 'N/D'))}"
