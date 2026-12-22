@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -11,6 +12,14 @@ import api
 
 
 class PipelineCronTests(unittest.TestCase):
+    def test_pipeline_schedule_is_registered_every_two_hours(self):
+        config_path = Path(__file__).resolve().parents[2] / "vercel.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            config["schedules"]["catalog-pipeline"],
+            {"schedule": "0 */2 * * *", "path": "/api/v1/pipeline/cron", "requestMethod": "GET"},
+        )
+
     def test_cron_requires_configured_secret(self):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(HTTPException) as raised:
