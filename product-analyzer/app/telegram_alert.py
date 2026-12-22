@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 import requests
 
 from db import get_connection, upsert_product
+from init_db import init_database
 from url_import import import_url
 from product_sources import (
     ALLOWED_CATEGORIES,
@@ -515,6 +516,72 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     )
     return _send(token, chat_id, msg)
 
+def _product_images(product):
+    return []
+
+
+def _top_products(limit=25):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url, p.image_url, p.image_gallery,
+                       p.description, p.source_metadata, seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
+                       p.rating, p.reviews_count, p.sales_estimate,
+                       pl.name AS platform, c.name AS category,
+                       COALESCE(s.price_score, 0) AS price_score,
+                       COALESCE(s.demand_score, 0) AS demand_score,
+                       COALESCE(s.trend_score, 0) AS trend_score,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
+                LEFT JOIN sellers seller ON seller.id = p.seller_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND p.product_url IS NOT NULL
+                  AND COALESCE(p.image_url, '') !~* '(\\.svg($|\\?)|01rrzVoKd5L|placeholder|example\\.com)'
+                ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            return cur.fetchall() or []
+    finally:
+        conn.close()
+
+
+def _search_products(term, limit=8):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url, p.image_url, p.image_gallery,
+                       p.description, p.source_metadata, seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
+                       p.rating, p.reviews_count, p.sales_estimate,
+                       pl.name AS platform, c.name AS category,
+                       COALESCE(s.price_score, 0) AS price_score,
+                       COALESCE(s.demand_score, 0) AS demand_score,
+                       COALESCE(s.trend_score, 0) AS trend_score,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
+                LEFT JOIN sellers seller ON seller.id = p.seller_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND (p.title ILIKE %s OR COALESCE(c.name, '') ILIKE %s)
+                ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
+                LIMIT %s
+                """,
+                (f"%{term}%", f"%{term}%", limit),
+            )
+            return cur.fetchall() or []
+    finally:
+        conn.close()
+
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
     if match:
@@ -527,87 +594,106 @@ def _handle(token, chat_id, text):
     if not command.startswith("/"):
         url_match = re.search(r"https?://[^\s<>]+", text or "", re.I)
         if not url_match:
-            return _send(
-                token,
-                chat_id,
-                "Envía una URL real (Amazon/AliExpress) o usa /help.",
-            )
+            return _send(token, chat_id, "Envía una URL real (Amazon/AliExpress) o usa /help.")
         candidate = url_match.group(0).rstrip(".,;)")
-        title = (
-            re.sub(
-                r"^[\s:–—-]+|[\s:–—-]+$",
-                "",
-                (text[: url_match.start()] + " " + text[url_match.end() :]).strip(),
-            )[:500]
-            or None
-        )
+        title = re.sub(r"^[\s:–—-]+|[\s:–—-]+$", "", (text[:url_match.start()] + " " + text[url_match.end():]).strip())[:500] or None
         if title:
-            title = (
-                re.sub(r"^He encontrado esto en AliExpress:\s*", "", title, flags=re.I).strip()
-                or None
-            )
+            title = re.sub(r"^He encontrado esto en AliExpress:\s*", "", title, flags=re.I).strip() or None
         result, payload, score = _add_url(candidate, title=title)
         if result is None:
-            return _send(
-                token,
-                chat_id,
-                "<b>No pude encolar el enlace</b>\n" + html.escape(str(payload)),
-            )
-        return _send_imported(
-            token,
-            chat_id,
-            result,
-            payload,
-            score,
-            "<b>URL recibida (URL-first)</b>",
-        )
+            return _send(token, chat_id, "<b>No pude encolar el enlace</b>\n" + html.escape(str(payload)))
+        return _send_imported(token, chat_id, result, payload, score, "<b>URL recibida (URL-first)</b>")
 
     if command in ("/start", "/help"):
         return _send(
             token,
             chat_id,
-            "<b>Buscador y publicador (Amazon / AliExpress)</b>\n"
-            "/buscar término — busca en Amazon y AliExpress y publica\n"
-            "/amazon término — busca en Amazon y publica\n"
-            "/aliexpress término — busca en AliExpress y publica\n"
-            "/agregar [cat|]URL — importa y publica una URL directa\n"
-            "/rellenar — muestra estado de cola JSONL",
+            "<b>Radar URL-first (sin exigir APIs)</b>\n"
+            "/agregar [cat|]URL — encola o importa sin bloquear\n"
+            "/rellenar — muestra estado de cola JSONL y catálogo Neon\n"
+            "/top — mejores productos activos en Neon\n"
+            "/buscar término — buscar en catálogo\n"
+            "/estado — conteo en Neon",
         )
 
     if command in ("/agregar", "/producto", "/inyectar"):
         result, payload, score = _add_url(argument)
         if result is None:
             return _send(token, chat_id, "<b>Error</b>\n" + html.escape(str(payload)))
-        header = (
-            "<b>URL registrada</b>"
-            if isinstance(payload, dict) and payload.get("queued")
-            else "<b>Producto agregado</b>"
-        )
+        header = "<b>URL registrada</b>" if isinstance(payload, dict) and payload.get("queued") else "<b>Producto agregado</b>"
         return _send_imported(token, chat_id, result, payload, score, header)
 
     if command == "/rellenar":
         qpath = _queue_path()
         lines = 0
         if qpath.exists():
-            lines = sum(
-                1
-                for line in qpath.read_text(encoding="utf-8", errors="replace").splitlines()
-                if line.strip() and not line.strip().startswith("#")
-            )
+            lines = sum(1 for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.strip().startswith("#"))
         return _send(
             token,
             chat_id,
-            f"<b>Cola URL-first activa</b>\nArchivo: <code>{html.escape(str(qpath))}</code>\nEntradas listas para lotes de 15: <b>{lines}</b>\nDespacho vía <code>scripts/importar-lote-central.py</code>.",
+            f"<b>Cola URL-first activa</b>\nArchivo: <code>{html.escape(str(qpath))}</code>\nEntradas listas para lotes de 15: <b>{lines}</b>\nDespacho a Neon/Vercel vía <code>scripts/importar-lote-central.py</code> (sin depender de PA-API ni AliExpress API).",
         )
 
-    if command == "/buscar":
-        return _search_and_publish(token, chat_id, argument, platforms=("amazon", "aliexpress"))
+    if command == "/top":
+        rows = _top_products(limit=15)
+        if not rows:
+            return _send(token, chat_id, "Aún no hay productos activos con imagen limpia en Neon.")
+        _send(token, chat_id, f"<b>Top Neon ({len(rows)})</b>")
+        for idx, r in enumerate(rows, 1):
+            item = dict(r) if isinstance(r, dict) else {}
+            if item:
+                item["title"] = f"{idx}. {item.get('title') or 'Producto'}"
+                _send_product(token, chat_id, item)
+        return True
 
-    if command == "/amazon":
-        return _search_and_publish(token, chat_id, argument, platforms=("amazon",))
+    if command in ("/buscar", "/search"):
+        rows = _search_products(argument, limit=8)
+        if not rows:
+            term = " ".join(argument.split())[:100]
+            if not term:
+                return _send(token, chat_id, "Sin coincidencias en el catálogo. Uso: /buscar término")
+            from urllib.parse import quote
+            amazon_url = "https://www.amazon.com/s?k=" + quote(term)
+            aliexpress_url = (
+                "https://www.aliexpress.com/w/wholesale-"
+                + quote(term.replace(" ", "-"))
+                + ".html"
+            )
+            message = (
+                "<b>Sin coincidencias</b> para " + html.escape(term) + "\n"
+                + '<a href="' + html.escape(amazon_url, quote=True) + '">Amazon</a>\n'
+                + '<a href="' + html.escape(aliexpress_url, quote=True) + '">AliExpress</a>\n'
+                + "Envía una URL directa del producto para importarlo."
+            )
+            return _send(token, chat_id, message)
+        for r in rows:
+            item = dict(r) if isinstance(r, dict) else {}
+            if item:
+                _send_product(token, chat_id, item)
+        return True
 
-    if command == "/aliexpress":
-        return _search_and_publish(token, chat_id, argument, platforms=("aliexpress",))
+    if command == "/estado":
+        conn = get_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT COUNT(*) AS total,
+                           COUNT(*) FILTER (WHERE is_active = TRUE) AS active,
+                           COUNT(*) FILTER (WHERE is_active = FALSE) AS inactive
+                    FROM products
+                    """
+                )
+                c = cur.fetchone() or {}
+            qpath = _queue_path()
+            queued = sum(1 for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.strip().startswith("#")) if qpath.exists() else 0
+            return _send(
+                token,
+                chat_id,
+                f"<b>Estado Neon</b>\nTotal: {c.get('total', 0)} | Activos: {c.get('active', 0)} | Inactivos: {c.get('inactive', 0)}\nCola local: {queued}",
+            )
+        finally:
+            conn.close()
 
     return _send(token, chat_id, "Usa /help.")
 
