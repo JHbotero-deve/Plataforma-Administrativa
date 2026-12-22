@@ -1,89 +1,168 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>Central · Acceso administrativo</title>
-<style>
-:root{color-scheme:light;--bg:#f6f1e8;--panel:#fffdf8;--line:#ded6c8;--text:#20241f;--muted:#6f746d;--accent:#4f7a2a;--danger:#a62626}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}
-main{width:min(100%,440px);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:0 12px 35px #20241f12}
-h1{margin:0 0 8px;font-size:26px;line-height:1.15}
-p{color:var(--muted);margin:0 0 12px}
-label{display:block;margin:16px 0 6px;font-weight:600;font-size:13px}
-input{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;color:inherit}
-input:focus{outline:2px solid #4f7a2a33;border-color:var(--accent)}
-button{width:100%;margin-top:20px;padding:12px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:600 15px/1.2 inherit;cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}
-#message{min-height:24px;margin:14px 0 0;font-size:13px}
-#message.is-error{color:var(--danger);font-weight:600}
-#message.is-ok{color:var(--accent);font-weight:600}
-a{color:var(--accent)}
-.brand{font-weight:800;letter-spacing:.08em;margin-bottom:20px}
-.brand span{color:var(--accent)}
-.back-link{margin-top:16px;font-size:14px}
-@media(max-width:440px){main{padding:22px 18px;border-radius:14px}h1{font-size:23px}}
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Central · Acceso administrativo</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: "#ecfdf5",
+              100: "#d1fae5",
+              200: "#a7f3d0",
+              600: "#059669",
+              700: "#047857",
+            },
+          },
+        },
+      },
+    };
+  </script>
 </head>
-<body><main>
-<div class="brand">CENTRAL <span>·</span> ADMIN</div>
-<h1>Iniciar sesión</h1>
-<p>Ingresa con el correo autorizado para acceder al panel.</p>
-<form id="login" novalidate>
-  <label for="email">Correo electrónico</label>
-  <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">
-  <button id="submit" type="submit">Entrar al panel</button>
-  <p id="message" role="status" aria-live="polite"></p>
-</form>
-<p class="back-link"><a href="/">Volver al inicio</a></p>
-</main>
-<script>
-(()=>{"use strict";
-const form=document.querySelector("#login");
-const button=document.querySelector("#submit");
-const message=document.querySelector("#message");
-const setMessage=(text,kind="")=>{
-  message.textContent=text;
-  message.classList.toggle("is-error",kind==="error");
-  message.classList.toggle("is-ok",kind==="ok");
-};
-const safeNext=()=>{
-  const next=new URLSearchParams(window.location.search).get("next")||"";
-  return next.startsWith("/")&&!next.startsWith("//")?next:"/admin";
-};
-form.addEventListener("input",()=>{
-  if(message.classList.contains("is-error"))setMessage("");
-});
-form.addEventListener("submit",async event=>{
-  event.preventDefault();
-  const email=form.email.value.trim();
-  if(!email){
-    setMessage("Ingresa tu correo electrónico.","error");
-    return;
-  }
-  button.disabled=true;
-  setMessage("Validando correo…");
-  try{
-    const response=await fetch("/api/v1/auth/login",{
-      method:"POST",
-      credentials:"include",
-      cache:"no-store",
-      headers:{"Content-Type":"application/json","Accept":"application/json"},
-      body:JSON.stringify({email})
-    });
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(data.detail||"No fue posible iniciar sesión.");
-    setMessage("Sesión iniciada. Abriendo panel…","ok");
-    window.location.replace(safeNext());
-  }catch(error){
-    setMessage(error.message||"Error de conexión. Intenta de nuevo.","error");
-  }finally{
-    button.disabled=false;
-  }
-});
-})();
-</script>
+<body class="grid min-h-screen place-items-center bg-gradient-to-b from-emerald-50/80 via-slate-50 to-white px-4 py-8 text-slate-900 antialiased">
+
+  <main class="w-full max-w-md rounded-3xl border border-emerald-100 bg-white p-7 shadow-xl shadow-emerald-950/5 sm:p-8">
+    <!-- Marca -->
+    <a href="/tienda" class="inline-flex items-center gap-3">
+      <span class="grid h-10 w-10 place-items-center rounded-xl bg-emerald-600 text-lg font-black text-white shadow-sm shadow-emerald-600/20">
+        C
+      </span>
+      <div class="leading-tight">
+        <span class="block text-sm font-black tracking-widest text-slate-900">
+          CENTRAL <span class="text-emerald-600">·</span> ADMIN
+        </span>
+        <span class="block text-[10px] font-semibold tracking-[0.18em] text-emerald-700">
+          PANEL DE CONTROL
+        </span>
+      </div>
+    </a>
+
+    <!-- Título -->
+    <div class="mt-7">
+      <h1 class="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">
+        Iniciar sesión
+      </h1>
+      <p class="mt-1.5 text-sm text-slate-500">
+        Ingresa con el correo autorizado para acceder al panel.
+      </p>
+    </div>
+
+    <!-- Formulario -->
+    <form id="login" novalidate class="mt-6 space-y-4">
+      <div>
+        <label for="email" class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-700">
+          Correo electrónico
+        </label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="email"
+          required
+          maxlength="254"
+          placeholder="admin@tudominio.com"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-100"
+        />
+      </div>
+
+      <button
+        id="submit"
+        type="submit"
+        class="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-200 disabled:cursor-wait disabled:opacity-60"
+      >
+        Entrar al panel
+      </button>
+
+      <p id="message" role="status" aria-live="polite" class="min-h-[1.25rem] text-xs font-medium text-slate-500"></p>
+    </form>
+
+    <!-- Enlace de regreso -->
+    <div class="mt-6 border-t border-emerald-50 pt-4">
+      <a
+        href="/tienda"
+        class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 transition hover:text-emerald-800 hover:underline"
+      >
+        ← Volver al catálogo
+      </a>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const form = document.querySelector("#login");
+      const button = document.querySelector("#submit");
+      const message = document.querySelector("#message");
+
+      const setMessage = (text, kind = "") => {
+        message.textContent = text;
+        message.className = "min-h-[1.25rem] text-xs";
+
+        if (kind === "error") {
+          message.classList.add("font-semibold", "text-rose-600");
+        } else if (kind === "ok") {
+          message.classList.add("font-semibold", "text-emerald-700");
+        } else {
+          message.classList.add("font-medium", "text-slate-500");
+        }
+      };
+
+      const safeNext = () => {
+        const next = new URLSearchParams(window.location.search).get("next") || "";
+        return next.startsWith("/") && !next.startsWith("//") ? next : "/admin";
+      };
+
+      form.addEventListener("input", () => {
+        if (message.classList.contains("text-rose-600")) {
+          setMessage("");
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const email = form.email.value.trim();
+
+        if (!email) {
+          setMessage("Ingresa tu correo electrónico.", "error");
+          return;
+        }
+
+        button.disabled = true;
+        setMessage("Validando correo…");
+
+        try {
+          const response = await fetch("/api/v1/auth/login", {
+            method: "POST",
+            credentials: "include",
+            cache: "no-store",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ email }),
+          });
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(data.detail || "No fue posible iniciar sesión.");
+          }
+
+          setMessage("Sesión iniciada. Abriendo panel…", "ok");
+          window.location.replace(safeNext());
+        } catch (error) {
+          setMessage(error.message || "Error de conexión. Intenta de nuevo.", "error");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
 </body>
 </html>
