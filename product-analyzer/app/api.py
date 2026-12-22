@@ -138,12 +138,11 @@ core_router = APIRouter(tags=["core"])
 
 class AdminLoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=1, max_length=256)
 
 
 @core_router.post("/auth/login")
 def admin_login(payload: AdminLoginRequest, response: Response):
-    email = authenticate_admin(payload.email, payload.password)
+    email = authenticate_admin(payload.email)
     set_admin_cookie(response, email)
     return {"authenticated": True}
 
@@ -498,7 +497,6 @@ def intelligence_overview():
                 """
             )
             top_products = cur.fetchall()
-
             cur.execute(
                 """
                 SELECT pl.name AS platform,
@@ -997,8 +995,7 @@ def import_product_from_cli(
 
     result = import_product_from_url(payload)
     product = result["product"]
-    score = result.get("opportunity_score")
-    notified = send_telegram_alert(
+    score = result.get("opportunity_score")    notified = send_telegram_alert(
         {
             "title": product.get("title"),
             "price": product.get("current_price"),
