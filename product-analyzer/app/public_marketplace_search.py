@@ -52,6 +52,7 @@ def search_public_marketplace(platform, query, limit=2):
                 last_error.__cause__ = exc
                 continue
             had_valid_feed = True
+            last_error = None
         except requests.RequestException as exc:
             last_error = exc
             continue
@@ -71,7 +72,7 @@ def search_public_marketplace(platform, query, limit=2):
             external_id = _external_id(normalized, platform)
             if external_id in seen:
                 continue
-            title = re.sub(r"\\s*[-|]\\s*(Amazon\\.com|AliExpress)(?:\\s+.*)?$", "", title, flags=re.I).strip()
+            title = re.sub(r"\s*[-|]\s*(Amazon\.com|AliExpress)(?:\s+.*)?$", "", title, flags=re.I).strip()
             if len(title) < 5:
                 continue
             seen.add(external_id)
@@ -93,7 +94,7 @@ def search_public_marketplace(platform, query, limit=2):
             })
             if len(results) >= limit:
                 return results
-    if results or had_valid_feed:
+    if results:
         return results
     if last_error:
         raise last_error
