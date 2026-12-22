@@ -95,11 +95,12 @@ def run_pipeline():
         with conn.cursor() as cur:
             cur.execute(
                 f"""
-                SELECT p.id, p.title, p.current_price, p.currency, p.image_url, p.source_metadata,
-                       p.product_url, p.affiliate_url, pl.name AS platform,
+                SELECT p.id, p.title, p.current_price, p.previous_price, p.currency, p.image_url, p.source_metadata,
+                       p.product_url, p.affiliate_url, pl.name AS platform, c.name AS category,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
                 LEFT JOIN product_scores s ON s.product_id = p.id
                 WHERE p.is_active = TRUE AND LOWER(pl.name) IN ('amazon', 'aliexpress')
                   AND p.current_price > 0 AND p.currency NOT IN ('UNK', 'N/D')
