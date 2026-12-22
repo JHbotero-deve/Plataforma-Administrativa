@@ -52,6 +52,9 @@ class WorkerPipelineTests(unittest.TestCase):
         broadcast.assert_called_once_with(limit=5)
         connection.close.assert_called_once()
         sql = " ".join(call.args[0] for call in cursor.execute.call_args_list)
+        self.assertIn("p.previous_price", sql)
+        self.assertIn("c.name AS category", sql)
+        self.assertIn("LEFT JOIN categories c ON c.id = p.category_id", sql)
         self.assertIn("LOWER(pl.name) IN ('amazon', 'aliexpress')", sql)
 
     def test_pipeline_continues_when_a_provider_discovery_fails(self):
