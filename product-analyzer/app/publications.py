@@ -76,7 +76,14 @@ def list_publications(
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            where = "" if include_unpublished else "AND pc.is_published = TRUE " + PUBLIC_CARD_QUALITY_FILTER
+            where = "" if include_unpublished else """AND pc.is_published = TRUE """ + PUBLIC_CARD_QUALITY_FILTER + """
+AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+"""
             private_fields = (
                 "pc.cost_price, pc.profit_amount, pc.profit_margin_pct"
                 if include_unpublished
