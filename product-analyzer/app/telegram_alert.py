@@ -1,4 +1,4 @@
-﻿import inspect
+import inspect
 from pathlib import Path as _Path
 import sys as _sys
 
@@ -461,6 +461,20 @@ def _search_external_candidates(query: str, platform: str, limit: int = 2):
     return candidates[:limit]
 
 
+def _row_to_dict(row):
+    if isinstance(row, dict):
+        return dict(row)
+    if isinstance(row, (tuple, list)):
+        keys = (
+            "title", "current_price", "currency", "product_url", "affiliate_url",
+            "image_url", "image_gallery", "description", "source_metadata",
+            "seller_name", "seller_url", "rating", "reviews_count",
+            "sales_estimate", "platform", "category", "price_score",
+            "demand_score", "trend_score", "opportunity_score",
+        )
+        return dict(zip(keys, row))
+    return {}
+
 def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
     raw = " ".join((query or "").split())[:120]
     if not raw:
@@ -489,40 +503,58 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
         }
         normalized = q.casefold()
         cat = next((name for name, words in terms.items() if any(word in normalized for word in words)), "otros")
+    result = None
+    error_detail = ""
     try:
         from marketplace_search import search_and_publish as mp_search_and_publish
         result = mp_search_and_publish(q, limit=6, category=cat)
     except Exception as exc:
-        print(f"[telegram-bot] marketplace search error: {type(exc).__name__}")
-        return _send(token, chat_id, "No se pudo completar la búsqueda pública. El sistema reintentará en el próximo ciclo automático.")
+        error_detail = type(exc).__name__
+        print(f"[telegram-bot] marketplace search error: {error_detail}")
     if not isinstance(result, dict):
-        return _send(token, chat_id, "La búsqueda no devolvió un resultado válido.")
+        result = {}
     verified = int(result.get("verified") or result.get("published") or 0)
     found = int(result.get("found") or 0)
     pending = int(result.get("pending_verification") or 0)
+    store_url = html.escape(_store_link(), quote=True)
     if verified:
-        store_url = html.escape(_store_link(), quote=True)
-        return _send(
-            token,
-            chat_id,
-            "<b>Búsqueda pública completada</b>\n"
-            f"Consulta: {html.escape(q)}\nCategoría: <code>{html.escape(cat)}</code>\n"
-            f"Productos verificados y guardados: <b>{verified}</b>\n"
-            f"Pendientes de verificación: {pending}\n"
+        msg = "\n".join([
+            "<b>Búsqueda pública completada</b>",
+            f"Consulta: {html.escape(q)}",
+            f"Categoría: <code>{html.escape(cat)}</code>",
+            f"Productos verificados y guardados: <b>{verified}</b>",
+            f"Pendientes de verificación: {pending}",
             f'<a href="{store_url}">Abrir tienda</a>',
-        )
+        ])
+        return _send(token, chat_id, msg)
+    queued_count = 0
+    for plat in platforms:
+        for cand in _search_external_candidates(q, plat, limit=1):
+            if cand.get("is_search_fallback"):
+                continue
+            cand_url = _product_link(cand.get("url"))
+            if cand_url:
+                _enqueue_url_first(
+                    cand_url,
+                    category=cat,
+                    title=cand.get("title"),
+                    price=cand.get("price"),
+                    image_url=cand.get("image_url"),
+                    currency=cand.get("currency"),
+                )
+                queued_count += 1
     errors = result.get("errors") or []
-    detail = "; ".join(str(error)[:100] for error in errors[:2])
-    return _send(
-        token,
-        chat_id,
-        "<b>No hay productos nuevos verificados</b>\n"
-        f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(cat)}</code>\n"
-        f"Candidatos encontrados: {found} | Pendientes de verificación: {pending}\n"
-        + (f"Detalle: {html.escape(detail)}" if detail else "Se reintentará en el siguiente ciclo automático."),
-    )
-
-
+    detail = "; ".join(str(error)[:100] for error in errors[:2]) or error_detail
+    lines = [
+        "<b>Sin verificación automática en vivo (sin bloquear el flujo)</b>",
+        f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(cat)}</code>",
+        f"Candidatos: {found} | Pendientes: {pending} | Encolados URL-first: <b>{queued_count}</b>",
+    ]
+    if detail:
+        lines.append(f"Detalle: {html.escape(detail)}")
+    lines.append("Envía un enlace directo de Amazon/AliExpress o ejecuta tu lote en <code>scripts/urls.txt</code> para publicar al instante.")
+    lines.append(f'<a href="{store_url}">Abrir tienda</a>')
+    return _send(token, chat_id, "\n".join(lines))
 def _product_images(product):
     return []
 
@@ -664,7 +696,7 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, "Aún no hay productos activos con imagen limpia en Neon.")
         _send(token, chat_id, f"<b>Top Neon ({len(rows)})</b>")
         for idx, r in enumerate(rows, 1):
-            item = dict(r) if isinstance(r, dict) else {}
+            item = _row_to_dict(r)
             if item:
                 item["title"] = f"{idx}. {item.get('title') or 'Producto'}"
                 _send_product(token, chat_id, item)
@@ -677,7 +709,7 @@ def _handle(token, chat_id, text):
                 return _send(token, chat_id, "Uso: /buscar término")
             return _search_and_publish(token, chat_id, argument)
         for r in rows:
-            item = dict(r) if isinstance(r, dict) else {}
+            item = _row_to_dict(r)
             if item:
                 _send_product(token, chat_id, item)
         return True
