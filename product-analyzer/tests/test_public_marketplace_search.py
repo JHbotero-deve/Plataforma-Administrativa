@@ -49,5 +49,29 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
                 public_marketplace_search.search_public_marketplace("amazon", "auriculares")
 
 
+    def test_search_falls_back_to_domain_query_when_path_query_has_no_results(self):
+        empty = MagicMock()
+        empty.content = b"<rss><channel /></rss>"
+        empty.raise_for_status.return_value = None
+        match = MagicMock()
+        match.content = self._feed("https://www.amazon.com/dp/B000000002")
+        match.raise_for_status.return_value = None
+        with patch.object(public_marketplace_search.requests, "get", side_effect=[empty, match]) as request:
+            results = public_marketplace_search.search_public_marketplace("amazon", "audifonos", 2)
+        self.assertEqual([item["external_id"] for item in results], ["B000000002"])
+        self.assertEqual(request.call_count, 2)
+        self.assertIn("site:amazon.com/dp", request.call_args_list[0].kwargs["params"]["q"])
+        self.assertEqual(request.call_args_list[1].kwargs["params"]["q"], "site:amazon.com audifonos")
+
+    def test_search_collects_multiple_valid_results_up_to_limit(self):
+        feed = b"<rss><channel><item><title>Producto uno</title><link>https://www.aliexpress.com/item/1005001234567890.html</link></item><item><title>Producto dos</title><link>https://www.aliexpress.com/item/1005001234567891.html</link></item></channel></rss>"
+        response = MagicMock()
+        response.content = feed
+        response.raise_for_status.return_value = None
+        with patch.object(public_marketplace_search.requests, "get", return_value=response):
+            results = public_marketplace_search.search_public_marketplace("aliexpress", "audifonos", 2)
+        self.assertEqual(len(results), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
