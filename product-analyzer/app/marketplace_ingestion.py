@@ -20,14 +20,19 @@ BAD_IMAGE_RE = re.compile(
 FAKE_ASIN_RE = re.compile(r"/dp/B0(MOTO|FERR)\d+", re.I)
 
 DISCOVERY_QUERIES = (
-    ("tecnologia", "auriculares bluetooth"),
-    ("oficina", "mini pc escritorio"),
-    ("hogar", "organizador cocina"),
-    ("motos", "accesorios moto"),
-    ("ferreteria", "herramientas precision"),
-    ("deportes", "accesorios fitness"),
-    ("belleza", "cuidado personal"),
-    ("juguetes", "juegos de mesa"),
+    ("tecnologia", "accesorios electronicos"),
+    ("ropa", "ropa hombre mujer"),
+    ("calzado", "zapatos tenis"),
+    ("accesorios", "relojes bolsos billeteras"),
+    ("hogar", "organizacion cocina hogar"),
+    ("moda", "gafas accesorios moda"),
+    ("deportes", "accesorios fitness deporte"),
+    ("belleza", "cuidado personal belleza"),
+    ("bienestar", "masaje bienestar"),
+    ("juguetes", "juguetes juegos educativos"),
+    ("oficina", "accesorios oficina estudio"),
+    ("motos", "accesorios motocicleta"),
+    ("ferreteria", "herramientas hogar"),
 )
 
 

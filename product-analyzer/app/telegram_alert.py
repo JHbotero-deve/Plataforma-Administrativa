@@ -472,12 +472,28 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
         maybe_cat, rest = raw.split("|", 1)
         cat = maybe_cat.strip().lower()
         q = rest.strip()
-        if cat not in ALLOWED_CATEGORIES:
-            cat = "tecnologia"
+        if cat not in ALLOWED_CATEGORIES or not q:
+            cat = "otros"
             q = raw
     else:
-        cat = "tecnologia"
         q = raw
+        terms = {
+            "tecnologia": ("celular", "portatil", "laptop", "tablet", "audifono", "auricular", "computador", "teclado"),
+            "ropa": ("camiseta", "pantalon", "chaqueta", "sudadera", "vestido", "ropa"),
+            "calzado": ("zapato", "tenis", "bota", "sandalia", "calzado"),
+            "accesorios": ("reloj", "bolso", "billetera", "gafas", "joya", "accesorio"),
+            "hogar": ("cocina", "mueble", "organizador", "lampara", "hogar", "sarten"),
+            "moda": ("moda", "gafas de sol"),
+            "deportes": ("deporte", "fitness", "bicicleta", "gimnasio", "yoga"),
+            "belleza": ("maquillaje", "cosmetico", "serum", "belleza", "skincare"),
+            "bienestar": ("masaje", "bienestar", "cuidado personal"),
+            "juguetes": ("juguete", "juego", "muneca", "lego"),
+            "oficina": ("oficina", "papeleria", "escritorio", "mouse", "impresora"),
+            "motos": ("moto", "casco", "motocicleta"),
+            "ferreteria": ("herramienta", "taladro", "ferreteria", "destornillador"),
+        }
+        normalized = q.casefold()
+        cat = next((name for name, words in terms.items() if any(word in normalized for word in words)), "otros")
     try:
         from marketplace_search import search_and_publish as mp_search_and_publish
         res = mp_search_and_publish(q, limit=6, category=cat)
@@ -612,7 +628,8 @@ def _handle(token, chat_id, text):
             "/agregar [cat|]URL — encola o importa sin bloquear\n"
             "/rellenar — muestra estado de cola JSONL y catálogo Neon\n"
             "/top — mejores productos activos en Neon\n"
-            "/buscar término — buscar en catálogo\n"
+            "/buscar término — busca el catálogo y descubre en Amazon/AliExpress si no hay coincidencias\n"
+            "/descubrir categoría|término — búsqueda de ambas plataformas\n"
             "/estado — conteo en Neon",
         )
 
@@ -649,28 +666,17 @@ def _handle(token, chat_id, text):
     if command in ("/buscar", "/search"):
         rows = _search_products(argument, limit=8)
         if not rows:
-            term = " ".join(argument.split())[:100]
-            if not term:
-                return _send(token, chat_id, "Sin coincidencias en el catálogo. Uso: /buscar término")
-            from urllib.parse import quote
-            amazon_url = "https://www.amazon.com/s?k=" + quote(term)
-            aliexpress_url = (
-                "https://www.aliexpress.com/w/wholesale-"
-                + quote(term.replace(" ", "-"))
-                + ".html"
-            )
-            message = (
-                "<b>Sin coincidencias</b> para " + html.escape(term) + "\n"
-                + '<a href="' + html.escape(amazon_url, quote=True) + '">Amazon</a>\n'
-                + '<a href="' + html.escape(aliexpress_url, quote=True) + '">AliExpress</a>\n'
-                + "Envía una URL directa del producto para importarlo."
-            )
-            return _send(token, chat_id, message)
+            if not argument:
+                return _send(token, chat_id, "Uso: /buscar término")
+            return _search_and_publish(token, chat_id, argument)
         for r in rows:
             item = dict(r) if isinstance(r, dict) else {}
             if item:
                 _send_product(token, chat_id, item)
         return True
+
+    if command in ("/descubrir", "/discover"):
+        return _search_and_publish(token, chat_id, argument)
 
     if command == "/estado":
         conn = get_connection()

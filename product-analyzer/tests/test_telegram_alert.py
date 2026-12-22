@@ -96,18 +96,22 @@ class TelegramCommandTests(unittest.TestCase):
         send_product.assert_called_once()
         send.assert_not_called()
 
-    def test_search_command_does_not_queue_external_search_when_no_local_results(self):
-        send = MagicMock(return_value=True)
-
+    def test_search_command_discovers_both_marketplaces_when_catalog_has_no_match(self):
         with (
             patch.object(telegram_alert, "_search_products", return_value=[]),
-            patch.object(telegram_alert, "_send", send),
+            patch.object(telegram_alert, "_search_and_publish", return_value=True) as discover,
         ):
             result = telegram_alert._handle("token", "chat", "/buscar teclado")
 
         self.assertTrue(result)
-        self.assertIn("Sin coincidencias", send.call_args.args[2])
-        self.assertIn("Envía una URL", send.call_args.args[2])
+        discover.assert_called_once_with("token", "chat", "teclado")
+
+    def test_discover_command_uses_explicit_category_and_query(self):
+        with patch.object(telegram_alert, "_search_and_publish", return_value=True) as discover:
+            result = telegram_alert._handle("token", "chat", "/descubrir calzado|tenis")
+
+        self.assertTrue(result)
+        discover.assert_called_once_with("token", "chat", "calzado|tenis")
 
     def test_search_matches_category_as_well_as_title(self):
         connection = MagicMock()
@@ -357,7 +361,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
 
 
 
-    def test_buscar_does_not_call_external_marketplace_search(self):
+    def test_buscar_discovers_marketplaces_when_catalog_has_no_match(self):
         send = MagicMock(return_value=True)
         with (
             patch.object(telegram_alert, "_search_products", return_value=[]),
@@ -365,9 +369,11 @@ class SupportedMarketplaceTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
-        external_search.assert_not_called()
-        self.assertIn("Sin coincidencias", send.call_args.args[2])
-        self.assertIn("Envía una URL", send.call_args.args[2])
+        external_search.assert_called_once_with(
+            "auriculares",
+            limit=6,
+            category="tecnologia",
+        )
 
     def test_producto_command_is_alias_for_agregar(self):
         imported = (73, {"title": "Auriculares"}, 68.5)
