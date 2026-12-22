@@ -204,7 +204,7 @@ def _queue_candidates(category=None, query=None):
                 "product_url": tagged_url,
                 "price": price,
                 "previous_price": prev_price if prev_price and prev_price > price else None,
-                "currency": str(rec.get("currency") or "COP").upper()[:10],
+                "currency": str(rec.get("currency") or "USD").upper()[:10],
                 "rating": None,
                 "reviews_count": 0,
                 "sales_estimate": None,
@@ -216,6 +216,8 @@ def _queue_candidates(category=None, query=None):
                     "partner_tag": _partner_tag(),
                 },
             })
+    if out:
+        print(f"[amazon-creators] queue candidates ready: {len(out)}")
     return out
 
 
@@ -360,8 +362,8 @@ def search_products(keywords, category, limit=10, page=1):
 
 def _publish_candidate(conn, category, product):
     product_id = upsert_product(conn, "amazon", category, product)
-    offer = build_customer_offer(product.get("price"), product.get("previous_price"))
-    if not offer:
+    price = product.get("price")
+    if price is None or float(price) <= 0:
         return None
     with conn.cursor() as cur:
         cur.execute(
@@ -372,17 +374,32 @@ def _publish_candidate(conn, category, product):
                  AND p.current_price IS NOT NULL AND p.is_active=TRUE""",
             (category, product["currency"]),
         )
-        average = float((cur.fetchone() or {}).get("average") or product["price"])
+        average = float((cur.fetchone() or {}).get("average") or price)
     score = score_product(conn, product_id, average)
-    published = publish_discounted_offer(conn, product_id, {
+    offer = build_customer_offer(price, product.get("previous_price"))
+    if offer:
+        published = publish_discounted_offer(conn, product_id, {
+            "title": product["title"],
+            "current_price": price,
+            "previous_price": product.get("previous_price"),
+            "currency": product["currency"],
+            "image_url": product["image_url"],
+            "product_url": product["product_url"],
+        }, score)
+        return (product_id, score) if published else None
+    from pricing import publish_catalog_product
+    published = publish_catalog_product(conn, product_id, {
+        "platform": "amazon",
         "title": product["title"],
-        "current_price": product["price"],
-        "previous_price": product["previous_price"],
+        "current_price": price,
+        "previous_price": product.get("previous_price"),
         "currency": product["currency"],
         "image_url": product["image_url"],
         "product_url": product["product_url"],
+        "category": category,
+        "source_metadata": product.get("source_metadata") or {},
     }, score)
-    return (product_id, score) if published else None
+    return (product_id, score) if published else (product_id, score)
 
 
 def run_amazon_storefront_refill():
