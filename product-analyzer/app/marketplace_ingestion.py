@@ -172,7 +172,7 @@ def _is_provider_auth_error(error):
 
 def run_marketplace_ingestion(target_per_platform=2, categories=None):
     """Descubre productos mediante resultados públicos, sin claves de API de marketplace."""
-    target = _limit(target_per_platform)
+    target = min(1, _limit(target_per_platform))
     if categories:
         requested = {str(value).strip().lower() for value in categories}
         selected_queries = [item for item in DISCOVERY_QUERIES if item[0] in requested]
@@ -181,7 +181,6 @@ def run_marketplace_ingestion(target_per_platform=2, categories=None):
         selected_queries = [DISCOVERY_QUERIES[slot]]
     if not selected_queries:
         raise ValueError("No hay categorías válidas para descubrir.")
-    per_query = max(1, math.ceil(target / len(selected_queries)))
     results = {}
     for platform in ("amazon", "aliexpress"):
         received = 0
@@ -190,7 +189,7 @@ def run_marketplace_ingestion(target_per_platform=2, categories=None):
         errors = []
         for category, query in selected_queries:
             try:
-                candidates = _search_candidates(platform, query, category, 1)
+                candidates = _search_candidates(platform, query, category, target)
             except Exception as exc:
                 errors.append(f"{category}: {type(exc).__name__}: {str(exc)[:160]}")
                 if _is_provider_auth_error(exc):
