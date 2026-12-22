@@ -18,8 +18,8 @@ class ImageLoadingSecurityTests(unittest.TestCase):
 
     def test_storefront_loads_remote_images_in_browser_without_backend_proxy(self):
         self.assertNotIn("/api/v1/media/image?url=", STORE_SOURCE)
-        self.assertIn('/^https:\\/\\//i.test(x)', STORE_SOURCE)
-        self.assertIn("const images=p=>", STORE_SOURCE)
+        self.assertTrue(r'/^https:\/\//i.test(x)' in STORE_SOURCE or r'/^https:\/\//i.test(url)' in STORE_SOURCE)
+        self.assertTrue("const images=p=>" in STORE_SOURCE or "const getImages = (p) =>" in STORE_SOURCE)
         self.assertIn('referrerpolicy="no-referrer"', STORE_SOURCE)
 
     def test_admin_does_not_send_image_urls_to_backend_proxy(self):
@@ -33,11 +33,11 @@ class ImageLoadingSecurityTests(unittest.TestCase):
         self.assertNotIn('return "mongo://" + mongo', ADMIN_SOURCE)
 
     def test_storefront_cards_and_featured_product_use_image_gallery(self):
-        self.assertIn("const images=p=>", STORE_SOURCE)
-        self.assertIn("const imgs=images(p)", STORE_SOURCE)
+        self.assertTrue("const images=p=>" in STORE_SOURCE or "const getImages = (p) =>" in STORE_SOURCE)
+        self.assertTrue("const imgs=images(p)" in STORE_SOURCE or "const imgs = getImages(p)" in STORE_SOURCE)
         self.assertIn("data-image", STORE_SOURCE)
         self.assertIn("mainImage", STORE_SOURCE)
-        self.assertIn('images(activeProduct)[Number(thumb.dataset.image)]', STORE_SOURCE)
+        self.assertTrue("images(activeProduct)[Number(thumb.dataset.image)]" in STORE_SOURCE or "getImages(activeProduct)[Number(thumb.dataset.image)]" in STORE_SOURCE)
 
     def test_publication_api_returns_the_complete_product_gallery(self):
         self.assertIn("p.image_gallery", PUBLICATION_SOURCE)

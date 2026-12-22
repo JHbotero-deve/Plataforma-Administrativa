@@ -473,7 +473,9 @@ def enrich_product(product, force=False):
             if product.get(field) is not None:
                 field_sources[field] = "user"
         metadata["field_sources"] = field_sources
-        metadata.update({"enrichment_status": "complete", "enrichment_version": ENRICHMENT_VERSION, "missing_fields": []})
+        curr_val = str(product.get("currency") or "").strip().upper()
+        missing = ["currency"] if (curr_val in {"", "UNK", "N/D"} or ("currency" not in manual_fields and curr_val == "USD" and product.get("price") is not None)) else []
+        metadata.update({"enrichment_status": "complete" if not missing else "partial", "enrichment_version": ENRICHMENT_VERSION, "missing_fields": missing})
         product["source_metadata"] = metadata
         return product
     try:

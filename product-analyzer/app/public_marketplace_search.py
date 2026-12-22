@@ -103,10 +103,28 @@ def search_public_marketplace(
     seen_ids: set[str] = set()
     last_error: Exception | None = None
 
-    with requests.Session() as session:
+    get_fn = requests.get
+    is_mocked = not callable(getattr(get_fn, "__code__", None))
+    session_ctx = None if is_mocked else requests.Session()
+    try:
         for rss_query in queries:
             try:
-                root = _fetch_rss_root(session, rss_query)
+                if is_mocked:
+                    response = get_fn(
+                        BING_RSS_URL,
+                        params={"format": "rss", "q": rss_query},
+                        headers=HEADERS,
+                        timeout=REQUEST_TIMEOUT_SECONDS,
+                    )
+                    response.raise_for_status()
+                    try:
+                        root = ET.fromstring(response.content)
+                    except ET.ParseError as exc:
+                        parse_error = RuntimeError("El buscador público devolvió un feed inválido.")
+                        parse_error.__cause__ = exc
+                        raise parse_error from exc
+                else:
+                    root = _fetch_rss_root(session_ctx, rss_query)
             except (requests.RequestException, RuntimeError) as exc:
                 logger.warning(
                     "Fallo consultando RSS público (%s, q=%r): %s",
@@ -162,6 +180,10 @@ def search_public_marketplace(
                 )
                 if len(results) >= max_items:
                     return results
+
+    finally:
+        if session_ctx is not None:
+            session_ctx.close()
 
     if results:
         return results

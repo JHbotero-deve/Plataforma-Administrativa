@@ -380,15 +380,12 @@ class SupportedMarketplaceTests(unittest.TestCase):
         send = MagicMock(return_value=True)
         with (
             patch.object(telegram_alert, "_search_products", return_value=[]),
-            patch("marketplace_ingestion.search_and_import") as external_search,
+            patch("marketplace_search.search_and_publish", return_value={"verified": 0, "found": 0, "pending_verification": 0}) as mp_search,
+            patch.object(telegram_alert, "_search_external_candidates", return_value=[]),
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
-        external_search.assert_called_once_with(
-            "auriculares",
-            limit=6,
-            category="tecnologia",
-        )
+        mp_search.assert_called_once_with("auriculares", limit=6, category="tecnologia")
 
     def test_producto_command_is_alias_for_agregar(self):
         imported = (73, {"title": "Auriculares"}, 68.5)

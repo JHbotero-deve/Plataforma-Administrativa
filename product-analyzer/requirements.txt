@@ -1,3 +1,15 @@
-requests==2.34.2
-python-dotenv==1.2.4
+# Entorno limpio Plataforma-Administrativa (Python 3.12.x)
+# Basado en installed.lock.txt + requirements.txt reales del repo
+cryptography==46.0.3
+fastapi==0.115.0
+opentelemetry-distro==0.67b2
+opentelemetry-exporter-otlp==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-instrumentation-psycopg2==0.67b2
+opentelemetry-instrumentation-requests==0.67b2
 psycopg2-binary==2.9.13
+python-dotenv==1.0.1
+requests==2.32.3
+schedule==1.2.2
+uvicorn==0.30.6
+gunicorn

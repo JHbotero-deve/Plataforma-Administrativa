@@ -152,8 +152,10 @@ def import_url(
         missing_fields.append("category")
     if not final_image:
         missing_fields.append("image_url")
-    if not final_currency:
-        missing_fields.append("currency")
+    raw_currency = str(currency or "").strip()
+    if not final_currency or (not raw_currency and final_price is not None and final_currency.upper() == "USD"):
+        if "currency" not in missing_fields:
+            missing_fields.append("currency")
 
     return {
         "platform": platform,

@@ -164,7 +164,7 @@ class MarketplaceSafetyTests(unittest.TestCase):
         admin = (frontend / "index.html").read_text(encoding="utf-8")
         store = (frontend / "tienda.html").read_text(encoding="utf-8")
         self.assertIn("isMarketplaceImage", admin)
-        self.assertIn('/^https:\\/\\//i.test(x)', store)
+        self.assertTrue(r'/^https:\/\//i.test(x)' in store or r'/^https:\/\//i.test(url)' in store)
         self.assertIn('referrerpolicy="no-referrer"', store)
         self.assertNotIn("imageProxy", store)
         self.assertNotIn("/api/v1/media/image?url=", admin)
