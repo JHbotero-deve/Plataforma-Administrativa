@@ -23,8 +23,10 @@ def search_and_publish(query, limit: int = 8, category: str = "tecnologia"):
     errors = list(result.get("errors") or [])
     verified = sum(1 for product in products if product.get("verified"))
 
-    if products:
+    if verified:
         status = "completed"
+    elif products:
+        status = "pending_verification"
     elif errors:
         status = "error"
     else:
