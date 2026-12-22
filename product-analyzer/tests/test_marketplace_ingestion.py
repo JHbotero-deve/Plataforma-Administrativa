@@ -88,5 +88,22 @@ class MarketplaceIngestionTests(unittest.TestCase):
         get_connection.assert_not_called()
 
 
+    def test_discovery_honors_requested_limit_per_platform(self):
+        verified = {
+            **self.candidate,
+            "source_metadata": {"enrichment_status": "complete", "catalog_refresh_verified": True},
+        }
+        with (
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[self.candidate, self.candidate]) as search,
+            patch.object(marketplace_ingestion, "enrich_product", return_value=verified),
+            patch.object(marketplace_ingestion, "_persist_verified", return_value=(17, 78.5)),
+        ):
+            result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=8, categories=["tecnologia"])
+        self.assertEqual(search.call_count, 2)
+        self.assertTrue(all(call.args[3] == 8 for call in search.call_args_list))
+        self.assertEqual(result["amazon"]["received"], 2)
+        self.assertEqual(result["aliexpress"]["received"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
