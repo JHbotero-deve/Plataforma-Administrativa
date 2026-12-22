@@ -1,4 +1,4 @@
-import inspect
+﻿import inspect
 from pathlib import Path as _Path
 import sys as _sys
 
@@ -21,6 +21,7 @@ import requests
 
 from db import get_connection, upsert_product
 from init_db import init_database
+from pricing import publish_catalog_product
 from url_import import import_url
 from product_sources import (
     ALLOWED_CATEGORIES,
@@ -156,6 +157,7 @@ def _enqueue_url_first(
     cat = (category or "otros").strip().lower()
     if cat not in ALLOWED_CATEGORIES:
         cat = "otros"
+    default_curr = "USD" if platform == "amazon" else "COP"
     record = {
         "external_id": hashlib.sha1(norm_url.encode("utf-8")).hexdigest()[:16],
         "platform": platform,
@@ -163,7 +165,7 @@ def _enqueue_url_first(
         "title": (title or norm_url)[:220],
         "url": norm_url,
         "price": price,
-        "currency": (currency or "COP").strip(),
+        "currency": (str(currency or "").strip().upper() or default_curr),
         "image_url": image_url if (image_url and not BAD_IMAGE_RE.search(str(image_url))) else None,
         "source": "telegram_url_first",
     }
@@ -389,14 +391,13 @@ def _add_url(argument, title=None):
         conn = get_connection()
         try:
             product_id = upsert_product(conn, product.get("platform") or "amazon", cat, product)
-            from app.pricing import publish_catalog_product
-
             offer = publish_catalog_product(conn, product_id, product)
-            product["published_in_central"] = bool(offer)
+            product["published_in_central"] = isinstance(offer, dict)
             return product_id, product, None
         finally:
             conn.close()
-    except Exception:
+    except Exception as exc:
+        print(f"[telegram-bot] _add_url fallback: {type(exc).__name__}")
         rec = _enqueue_url_first(
             url,
             category=category,
@@ -501,19 +502,26 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     pending = int(result.get("pending_verification") or 0)
     if verified:
         store_url = html.escape(_store_link(), quote=True)
-        return _send(token, chat_id,
+        return _send(
+            token,
+            chat_id,
             "<b>Búsqueda pública completada</b>\n"
             f"Consulta: {html.escape(q)}\nCategoría: <code>{html.escape(cat)}</code>\n"
             f"Productos verificados y guardados: <b>{verified}</b>\n"
             f"Pendientes de verificación: {pending}\n"
-            f'<a href="{store_url}">Abrir tienda</a>')
+            f'<a href="{store_url}">Abrir tienda</a>',
+        )
     errors = result.get("errors") or []
     detail = "; ".join(str(error)[:100] for error in errors[:2])
-    return _send(token, chat_id,
+    return _send(
+        token,
+        chat_id,
         "<b>No hay productos nuevos verificados</b>\n"
         f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(cat)}</code>\n"
         f"Candidatos encontrados: {found} | Pendientes de verificación: {pending}\n"
-        + (f"Detalle: {html.escape(detail)}" if detail else "Se reintentará en el siguiente ciclo automático."))
+        + (f"Detalle: {html.escape(detail)}" if detail else "Se reintentará en el siguiente ciclo automático."),
+    )
+
 
 def _product_images(product):
     return []
@@ -581,6 +589,7 @@ def _search_products(term, limit=8):
     finally:
         conn.close()
 
+
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
     if match:
@@ -595,7 +604,11 @@ def _handle(token, chat_id, text):
         if not url_match:
             return _send(token, chat_id, "Envía una URL real (Amazon/AliExpress) o usa /help.")
         candidate = url_match.group(0).rstrip(".,;)")
-        title = re.sub(r"^[\s:–—-]+|[\s:–—-]+$", "", (text[:url_match.start()] + " " + text[url_match.end():]).strip())[:500] or None
+        title = re.sub(
+            r"^[\s:–—-]+|[\s:–—-]+$",
+            "",
+            (text[:url_match.start()] + " " + text[url_match.end():]).strip(),
+        )[:500] or None
         if title:
             title = re.sub(r"^He encontrado esto en AliExpress:\s*", "", title, flags=re.I).strip() or None
         result, payload, score = _add_url(candidate, title=title)
@@ -686,7 +699,11 @@ def _handle(token, chat_id, text):
                 )
                 c = cur.fetchone() or {}
             qpath = _queue_path()
-            queued = sum(1 for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.strip().startswith("#")) if qpath.exists() else 0
+            queued = sum(
+                1
+                for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines()
+                if l.strip() and not l.strip().startswith("#")
+            ) if qpath.exists() else 0
             return _send(
                 token,
                 chat_id,
@@ -734,3 +751,4 @@ def run_bot():
         except Exception as exc:
             print(f"[telegram-bot] polling error: {type(exc).__name__}")
             time.sleep(5)
+            
