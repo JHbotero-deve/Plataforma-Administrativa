@@ -1,12 +1,10 @@
 """Descubre candidatos URL-first/APIs y verifica cada URL antes de persistir."""
-import json
 import logging
 import math
-import os
 import re
-from pathlib import Path
+import time
 
-from amazon_creators import search_products as search_amazon
+from public_marketplace_search import search_public_marketplace
 from analysis import score_product
 from db import get_connection, upsert_product
 from product_sources import enrich_product
@@ -48,61 +46,10 @@ def _has_clean_image(url: str | None) -> bool:
     return u.startswith(("http://", "https://")) and not BAD_IMAGE_RE.search(u)
 
 
-def _manual_aliexpress_queue(category: str | None = None, limit: int = 10) -> list[dict]:
-    """Lee enlaces reales de AliExpress desde cola local (URL-first, sin API)."""
-    temp_dir = Path(os.getenv("TEMP") or os.getenv("TMP") or "/tmp")
-    files = [temp_dir / "entradas_telegram.jsonl", Path("entradas_telegram.jsonl")]
-    out = []
-    seen = set()
-    for path in files:
-        if not path.exists():
-            continue
-        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = raw.strip().lstrip("\ufeff")
-            if not line or line.startswith("#"):
-                continue
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(rec, dict):
-                continue
-            url = str(rec.get("url") or rec.get("product_url") or "").strip()
-            if "aliexpress." not in url.lower() or url in seen or FAKE_ASIN_RE.search(url):
-                continue
-            rec_cat = str(rec.get("category") or category or "otros").strip().lower()
-            if category and rec_cat != category:
-                continue
-            img = str(rec.get("image_url") or "").strip()
-            if img and not _has_clean_image(img):
-                continue
-            seen.add(url)
-            out.append({
-                "platform": "aliexpress",
-                "external_id": str(rec.get("external_id") or abs(hash(url)))[:16],
-                "title": str(rec.get("title") or url)[:500],
-                "product_url": url,
-                "image_url": img or None,
-                "price": rec.get("price"),
-                "previous_price": rec.get("previous_price"),
-                "currency": str(rec.get("currency") or "COP").upper()[:10],
-                "category": rec_cat,
-                "source_metadata": {"import_method": "aliexpress_manual_url_first"},
-            })
-            if len(out) >= limit:
-                return out
-    return out
-
-
 def _search_candidates(platform, query, category, limit):
-    if platform == "amazon":
-        return search_amazon(query, category, limit=limit, page=1) or []
-    if platform == "aliexpress":
-        if os.getenv("ALIEXPRESS_API_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}:
-            from promotion_bots import _search_bucket
-            return _search_bucket(category, query, page_no=1, review=False, minimum_discount=0)[:limit]
-        return _manual_aliexpress_queue(category=category, limit=limit)
-    raise ValueError("Marketplace no admitido.")
+    if platform not in {"amazon", "aliexpress"}:
+        raise ValueError("Marketplace no admitido.")
+    return search_public_marketplace(platform, query, limit=limit)
 
 
 def _is_candidate_persistable(product: dict) -> bool:
@@ -120,6 +67,8 @@ def _is_candidate_persistable(product: dict) -> bool:
         return False
     if meta.get("catalog_refresh_verified") and meta.get("enrichment_status") == "complete":
         return True
+    if meta.get("import_method") == "public_search_discovery":
+        return False
     return str(meta.get("import_method") or "").endswith("url_first") or str(meta.get("metadata_source") or "") == "user_queue"
 
 
@@ -181,7 +130,7 @@ def search_and_import(query, limit=8, category="tecnologia"):
             meta = dict(item.get("source_metadata") or {})
             meta["discovery_query"] = query
             meta["discovery_provider"] = (
-                "amazon_creators_api" if platform == "amazon" else "aliexpress_manual_url_first"
+                "bing_public_rss"
             )
             item["source_metadata"] = meta
             try:
@@ -221,19 +170,27 @@ def _is_provider_auth_error(error):
     ))
 
 
-def run_marketplace_ingestion(target_per_platform=8):
-    """Ciclo de descubrimiento independiente: una API fallida no detiene la otra."""
+def run_marketplace_ingestion(target_per_platform=2, categories=None):
+    """Descubre productos mediante resultados públicos, sin claves de API de marketplace."""
     target = _limit(target_per_platform)
-    per_query = max(1, math.ceil(target / len(DISCOVERY_QUERIES)))
+    if categories:
+        requested = {str(value).strip().lower() for value in categories}
+        selected_queries = [item for item in DISCOVERY_QUERIES if item[0] in requested]
+    else:
+        slot = int(time.time() // 7200) % len(DISCOVERY_QUERIES)
+        selected_queries = [DISCOVERY_QUERIES[slot]]
+    if not selected_queries:
+        raise ValueError("No hay categorías válidas para descubrir.")
+    per_query = max(1, math.ceil(target / len(selected_queries)))
     results = {}
     for platform in ("amazon", "aliexpress"):
         received = 0
         verified = 0
         pending = 0
         errors = []
-        for category, query in DISCOVERY_QUERIES:
+        for category, query in selected_queries:
             try:
-                candidates = _search_candidates(platform, query, category, min(10, per_query))
+                candidates = _search_candidates(platform, query, category, min(2, per_query))
             except Exception as exc:
                 errors.append(f"{category}: {type(exc).__name__}: {str(exc)[:160]}")
                 if _is_provider_auth_error(exc):
@@ -266,7 +223,7 @@ def run_marketplace_ingestion(target_per_platform=8):
             "verified_and_saved": verified,
             "pending_public_verification": pending,
             "errors": errors[:8],
-            "status": "configuration_error" if configuration_error else ("completed" if received else ("error" if errors else "empty")),
+            "status": "configuration_error" if configuration_error else ("completed" if verified else ("pending_verification" if received else ("error" if errors else "empty"))),
         }
     print("[marketplace-discovery] " + " | ".join(
         f"{platform}: recibidos={item['received']} verificados={item['verified_and_saved']} "
