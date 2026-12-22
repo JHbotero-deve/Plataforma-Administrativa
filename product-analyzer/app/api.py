@@ -995,7 +995,8 @@ def import_product_from_cli(
 
     result = import_product_from_url(payload)
     product = result["product"]
-    score = result.get("opportunity_score")    notified = send_telegram_alert(
+    score = result.get("opportunity_score")
+    notified = send_telegram_alert(
         {
             "title": product.get("title"),
             "price": product.get("current_price"),
