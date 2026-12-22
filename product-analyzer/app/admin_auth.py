@@ -62,7 +62,7 @@ def verify_session_token(token: str) -> bool:
         payload = base64.urlsafe_b64decode(encoded_payload + padding)
         email, expires_at, nonce = payload.decode("utf-8").split("|", 2)
         expiry = int(expires_at)
-        configured_email, _, secret = _settings()
+        configured_email, secret = _settings()
     except (binascii.Error, ValueError, UnicodeDecodeError, HTTPException):
         return False
 
