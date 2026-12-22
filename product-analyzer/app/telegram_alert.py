@@ -607,9 +607,9 @@ def _handle(token, chat_id, text):
         return _send(
             token,
             chat_id,
-            "<b>Radar URL-first (sin exigir APIs)</b>\n"
-            "/agregar [cat|]URL — encola o importa sin bloquear\n"
-            "/rellenar — muestra estado de cola JSONL y catálogo Neon\n"
+            "<b>Central Radar — búsqueda pública automática sin claves de marketplace</b>\n"
+            "/agregar URL — importación manual opcional\n"
+            "/rellenar [categoría] — ejecuta descubrimiento de Amazon y AliExpress\n"
             "/top — mejores productos activos en Neon\n"
             "/buscar término — busca el catálogo y descubre en Amazon/AliExpress si no hay coincidencias\n"
             "/descubrir categoría|término — búsqueda de ambas plataformas\n"
