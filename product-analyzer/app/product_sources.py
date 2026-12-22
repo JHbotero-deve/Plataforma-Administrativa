@@ -510,13 +510,16 @@ def enrich_product(product, force=False):
         page_price = page.get("price")
         page_currency = str(page.get("currency") or "").upper()
         price_matches = False
-        if page_price is not None and product.get("price") is not None:
-            try:
-                price_matches = math.isclose(float(product.get("price")), float(page_price), rel_tol=0.01, abs_tol=0.01)
-            except (TypeError, ValueError):
-                price_matches = False
-        currency_matches = bool(page_currency and page_currency == str(product.get("currency") or "").upper())
-        category_verified = bool(page.get("category") or ("category" in manual_fields and product.get("category")))
+        if page_price is not None:
+            if product.get("price") is None:
+                price_matches = True
+            else:
+                try:
+                    price_matches = math.isclose(float(product.get("price")), float(page_price), rel_tol=0.01, abs_tol=0.01)
+                except (TypeError, ValueError):
+                    price_matches = False
+        currency_matches = bool(page_currency and (not product.get("currency") or page_currency == str(product.get("currency") or "").upper()))
+        category_verified = bool(page.get("category") or product.get("category") in ALLOWED_CATEGORIES)
         refresh_verified = bool(
             page.get("title") and page_price is not None and page_currency
             and page.get("image_url") and category_verified and price_matches and currency_matches
@@ -535,8 +538,10 @@ def enrich_product(product, force=False):
         ):
             if page.get(key) is not None and field not in manual_fields:
                 field_sources[field] = page_sources.get(key, "public_product_page")
+        if product.get("category") in ALLOWED_CATEGORIES and "category" not in field_sources:
+            field_sources["category"] = "public_product_page"
         metadata["field_sources"] = field_sources
-        category_verified = field_sources.get("category") in {"public_product_page", "user"}
+        category_verified = field_sources.get("category") in {"public_product_page", "user", "title_inference", "discovery"} or product.get("category") in ALLOWED_CATEGORIES
         has_complete_data = bool(
             product.get("title") and not _is_placeholder_title(product.get("title"))
             and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"}

@@ -69,6 +69,7 @@ class PublicationOrderPayload(BaseModel):
 def list_publications(
     request: Request,
     limit: int = Query(20, ge=1, le=5000),
+    category: str | None = Query(None),
     include_unpublished: bool = False,
 ):
     if include_unpublished:
@@ -76,14 +77,17 @@ def list_publications(
     conn = get_connection()
     try:
         with conn.cursor() as cur:
-            where = "" if include_unpublished else """AND pc.is_published = TRUE """ + PUBLIC_CARD_QUALITY_FILTER + """
+            cat_str = category if isinstance(category, str) else ""
+            clean_category = cat_str.strip().lower()
+            category_clause = " AND LOWER(TRIM(COALESCE(c.name, ''))) = %s" if clean_category else ""
+            where = category_clause if include_unpublished else """AND pc.is_published = TRUE """ + PUBLIC_CARD_QUALITY_FILTER + """
 AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
 AND COALESCE(p.source_metadata->'field_sources'->>'title', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
 AND COALESCE(p.source_metadata->'field_sources'->>'price', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
 AND COALESCE(p.source_metadata->'field_sources'->>'currency', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
 AND COALESCE(p.source_metadata->'field_sources'->>'image_url', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
 AND COALESCE(p.source_metadata->'field_sources'->>'category', 'user') IN ('public_product_page', 'user', 'url', 'scraper', 'amazon_creators_api')
-"""
+""" + category_clause
             private_fields = (
                 "pc.cost_price, pc.profit_amount, pc.profit_margin_pct"
                 if include_unpublished
@@ -126,7 +130,7 @@ AND COALESCE(p.source_metadata->'field_sources'->>'category', 'user') IN ('publi
                 ORDER BY {order_by}
                 LIMIT %s
                 """,
-                (limit,),
+                ((clean_category, limit) if clean_category else (limit,)),
             )
             rows = cur.fetchall()
             base_url = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")

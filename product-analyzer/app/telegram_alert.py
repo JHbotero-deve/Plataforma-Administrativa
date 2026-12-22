@@ -201,7 +201,7 @@ def _competitive_admin_lines(p) -> str:
 
 def _format_product(p):
     p = dict(p) if not isinstance(p, dict) else p
-    title = html.escape(str(p.get("title") or "Sin título")[:90])
+    title = html.escape(_clean_tg_text(p.get("title") or "Sin título")[:90])
     price = p.get("current_price")
     currency_value = str(p.get("currency") or "").upper()
     currency = html.escape(currency_value if currency_value not in {"", "UNK", "N/D"} else "N/D")
@@ -625,8 +625,9 @@ def _search_products(term, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50")
 
 
 def _clean_tg_text(val):
-    s = html.unescape(str(val or ''))
-    s = s.replace('\\u0026', '&').replace('\\u003c', '<').replace('\\u003e', '>')
+    s = str(val or '')
+    s = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), s)
+    s = html.unescape(s)
     return ' '.join(s.split())
 
 def _handle(token, chat_id, text):
@@ -721,12 +722,13 @@ def _handle(token, chat_id, text):
                 _send_product(token, chat_id, item)
         return True
 
+    if command == "/amazon":
+        q = argument if argument else "amazon"
+        return _search_and_publish(token, chat_id, q, platforms=("amazon",))
+
     if command == "/aliexpress":
-        q = f"aliexpress|{arg}" if arg else "aliexpress"
-        return _handle_buscar(token, chat_id, q)
-    if command == "/aliexpress":
-        q = f"aliexpress|{argument}" if argument else "aliexpress"
-        return _search_and_publish(token, chat_id, q)
+        q = argument if argument else "aliexpress"
+        return _search_and_publish(token, chat_id, q, platforms=("aliexpress",))
 
     if command in ("/descubrir", "/discover"):
         if not argument:

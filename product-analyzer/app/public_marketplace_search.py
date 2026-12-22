@@ -3,7 +3,7 @@ import os
 
 import logging
 import re
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 import xml.etree.ElementTree as ET
 
 import requests
@@ -66,6 +66,30 @@ def _clean_title(raw_title: str) -> str:
     return cleaned if len(cleaned) >= 5 else ""
 
 
+
+def _unwrap_bing_link(raw_url: str) -> str:
+    u = (raw_url or "").strip()
+    if "bing.com/ck/a" not in u:
+        return u
+    from urllib.parse import parse_qs, unquote, urlparse
+    import base64
+    qs = parse_qs(urlparse(u).query)
+    target = (qs.get("u") or [None])[0]
+    if not target:
+        return u
+    if target.startswith(("http://", "https://")):
+        return unquote(target)
+    if target.startswith("a1"):
+        b64 = target[2:]
+        b64 += "=" * (-len(b64) % 4)
+        try:
+            decoded = base64.urlsafe_b64decode(b64.encode("ascii")).decode("utf-8", errors="ignore")
+            if decoded.startswith(("http://", "https://")):
+                return decoded
+        except Exception:
+            pass
+    return u
+
 def _fetch_rss_root(
     session: requests.Session,
     rss_query: str,
@@ -84,6 +108,18 @@ def _fetch_rss_root(
         parse_error.__cause__ = exc
         raise parse_error from exc
 
+
+
+def _matches_marketplace_url(url: str, platform: str) -> bool:
+    u = (url or "").strip().lower()
+    if not u.startswith(("http://", "https://")):
+        return False
+    plat = (platform or "").strip().lower()
+    if plat == "amazon":
+        return ("amazon." in u) and ("/dp/" in u or "/gp/product/" in u)
+    if plat == "aliexpress":
+        return ("aliexpress." in u) and ("/item/" in u)
+    return True
 
 def search_public_marketplace(
     platform: str,
@@ -137,7 +173,7 @@ def search_public_marketplace(
                 continue
 
             for item in root.findall(".//item"):
-                link = (item.findtext("link") or "").strip()
+                link = _unwrap_bing_link((item.findtext("link") or "").strip())
                 raw_title = item.findtext("title") or ""
                 if not link or not raw_title:
                     continue
@@ -188,6 +224,69 @@ def search_public_marketplace(
 
     if results:
         return results
+
+    fallback_results = _direct_search_fallback(normalized_platform, clean_query, max_items)
+    if fallback_results:
+        return fallback_results
+
     if last_error is not None:
         raise last_error
     return []
+
+
+def _direct_search_fallback(platform: str, clean_query: str, max_items: int) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+    }
+    try:
+        if platform == "amazon":
+            url = f"https://www.amazon.com/gp/aw/s?k={quote(clean_query)}"
+            resp = requests.get(url, headers=headers, timeout=12)
+            if resp.ok:
+                asins = list(dict.fromkeys(re.findall(r'data-asin="([A-Z0-9]{10})"', resp.text)))
+                asins = [a for a in asins if a and not a.startswith("000")]
+                for asin in asins[:max_items]:
+                    prod_url = f"https://www.amazon.com/dp/{asin}"
+                    results.append({
+                        "platform": "amazon",
+                        "external_id": asin,
+                        "title": f"Amazon {clean_query} ({asin})",
+                        "product_url": prod_url,
+                        "price": None,
+                        "currency": None,
+                        "image_url": None,
+                        "category": None,
+                        "source_metadata": {
+                            "import_method": "public_search_discovery",
+                            "discovery_source": "direct_marketplace_search",
+                            "search_query": clean_query,
+                        },
+                    })
+        elif platform == "aliexpress":
+            url = f"https://www.aliexpress.com/w/wholesale-{quote(clean_query.replace(' ', '-'))}.html"
+            resp = requests.get(url, headers=headers, timeout=12)
+            if resp.ok:
+                item_ids = list(dict.fromkeys(re.findall(r'/item/(\d{10,18})\.html', resp.text)))
+                for item_id in item_ids[:max_items]:
+                    prod_url = f"https://www.aliexpress.com/item/{item_id}.html"
+                    results.append({
+                        "platform": "aliexpress",
+                        "external_id": item_id,
+                        "title": f"AliExpress {clean_query} ({item_id})",
+                        "product_url": prod_url,
+                        "price": None,
+                        "currency": None,
+                        "image_url": None,
+                        "category": None,
+                        "source_metadata": {
+                            "import_method": "public_search_discovery",
+                            "discovery_source": "direct_marketplace_search",
+                            "search_query": clean_query,
+                        },
+                    })
+    except Exception as exc:
+        logger.warning("Fallo en búsqueda directa pública (%s, q=%r): %s", platform, clean_query, exc)
+    return results

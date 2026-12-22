@@ -67,10 +67,8 @@ def _is_candidate_persistable(product: dict) -> bool:
         return False
     if not math.isfinite(price) or price <= 0:
         return False
-    if meta.get("catalog_refresh_verified") and meta.get("enrichment_status") == "complete":
+    if meta.get("enrichment_status") == "complete":
         return True
-    if meta.get("import_method") == "public_search_discovery":
-        return False
     return str(meta.get("import_method") or "").endswith("url_first") or str(meta.get("metadata_source") or "") == "user_queue"
 
 

@@ -82,8 +82,11 @@ def build_customer_offer(
     if sale_price <= 0 or reference <= 0 or sale_price >= reference:
         return None
 
+    if reference / sale_price > 15.0:
+        return None
+
     real_discount_pct = round((reference - sale_price) / reference * 100.0, 2)
-    if real_discount_pct < min_disc or real_discount_pct >= 98.0:
+    if real_discount_pct < min_disc or real_discount_pct >= 90.0:
         return None
 
     est_comm = estimate_affiliate_commission(sale_price, category=category, platform=platform)
