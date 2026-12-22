@@ -394,6 +394,18 @@ async def telegram_webhook(request: Request):
     return {"status": "ok"}
 
 
+@core_router.get("/pipeline/cron")
+def pipeline_cron(authorization: str = Header(default="", alias="Authorization")):
+    expected = (os.getenv("CRON_SECRET") or "").strip()
+    supplied = authorization.removeprefix("Bearer ").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="CRON_SECRET no está configurado")
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Cron no autorizado")
+    from job_runner import run_job
+    return run_job("pipeline", include_result=True)
+
+
 @core_router.post("/catalog/sync", dependencies=[Depends(require_admin)])
 def sync_catalog():
     from job_runner import run_job
