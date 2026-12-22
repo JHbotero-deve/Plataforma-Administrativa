@@ -13,8 +13,15 @@ class WorkerPipelineTests(unittest.TestCase):
     def test_pipeline_discovers_official_marketplaces_and_publishes_verified_offers(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
+        catalog_row = {
+            "id": 9, "title": "Producto verificado", "current_price": 50,
+            "previous_price": 100, "currency": "USD", "image_url": "https://images.example/product.jpg",
+            "source_metadata": {}, "product_url": "https://www.amazon.com/dp/B012345678",
+            "affiliate_url": None, "platform": "amazon", "category": "accesorios",
+            "opportunity_score": 75,
+        }
         cursor.fetchall.side_effect = [
-            [],
+            [catalog_row],
             [{"category": "accesorios", "currency": "USD", "avg_price": 30}],
             [{"id": 7}],
         ]
@@ -29,17 +36,18 @@ class WorkerPipelineTests(unittest.TestCase):
             patch.object(main, "get_connection", return_value=connection),
             patch.object(main, "expire_catalog") as expire,
             patch.object(main, "enrich_pending_products", return_value=5) as enrich,
-            patch.object(main, "publish_catalog_product", return_value=None) as publish,
+            patch.object(main, "publish_catalog_product", return_value={"sale_price": 50}) as publish,
             patch.object(main, "score_product", return_value=80) as score,
             patch.object(main, "_broadcast_top_verified_offers") as broadcast,
             patch("builtins.print"),
         ):
-            main.run_pipeline()
+            result = main.run_pipeline()
         initialize.assert_called_once_with()
         discover.assert_called_once_with(target_per_platform=8)
         expire.assert_called_once_with(connection)
         enrich.assert_called_once_with(connection, limit=80, max_workers=4)
-        publish.assert_not_called()
+        publish.assert_called_once_with(connection, 9, catalog_row, 75, commit=False)
+        self.assertEqual(result["published"], 1)
         score.assert_called_once_with(connection, 7, 30.0)
         broadcast.assert_called_once_with(limit=5)
         connection.close.assert_called_once()
