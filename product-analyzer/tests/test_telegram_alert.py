@@ -80,6 +80,21 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertIn("/agregar URL", send.call_args.args[2])
 
+    def test_rellenar_runs_public_discovery_for_both_marketplaces(self):
+        send = MagicMock(return_value=True)
+        outcome = {
+            "amazon": {"received": 1, "verified_and_saved": 1, "pending_public_verification": 0, "status": "completed"},
+            "aliexpress": {"received": 1, "verified_and_saved": 0, "pending_public_verification": 1, "status": "pending_verification"},
+        }
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=outcome) as discover,
+            patch.object(telegram_alert, "_send", send),
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/rellenar"))
+        discover.assert_called_once_with(target_per_platform=2, categories=None)
+        self.assertIn("Amazon: recibidos 1, guardados 1", send.call_args.args[2])
+        self.assertIn("AliExpress: recibidos 1, guardados 0, pendientes 1", send.call_args.args[2])
+
     def test_search_command_uses_only_local_catalog(self):
         send = MagicMock(return_value=True)
         products = [{"title": "Auriculares", "current_price": 25, "currency": "USD"}]
