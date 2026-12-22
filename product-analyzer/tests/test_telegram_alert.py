@@ -1,3 +1,4 @@
+import os
 import contextlib
 import io
 import sys
@@ -91,7 +92,7 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/rellenar"))
-        discover.assert_called_once_with(target_per_platform=2, categories=None)
+        discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "100")), categories=None)
         self.assertIn("Amazon: recibidos 1, guardados 1", send.call_args.args[2])
         self.assertIn("AliExpress: recibidos 1, guardados 0, pendientes 1", send.call_args.args[2])
 
@@ -107,7 +108,7 @@ class TelegramCommandTests(unittest.TestCase):
             result = telegram_alert._handle("token", "chat", "/buscar auriculares")
 
         self.assertTrue(result)
-        search.assert_called_once_with("auriculares", limit=8)
+        search.assert_called_once_with("auriculares", limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50")))
         send_product.assert_called_once()
         send.assert_not_called()
 
@@ -138,7 +139,7 @@ class TelegramCommandTests(unittest.TestCase):
 
         query, parameters = cursor.execute.call_args.args
         self.assertIn("p.title ILIKE %s OR COALESCE(c.name, '') ILIKE %s", query)
-        self.assertEqual(parameters, ("%calzado%", "%calzado%", 8))
+        self.assertEqual(parameters, ("%calzado%", "%calzado%", int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50"))))
         self.assertEqual(products, cursor.fetchall.return_value)
         connection.close.assert_called_once()
 
@@ -208,7 +209,7 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_send_product", send_product),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar"))
-        search.assert_called_once_with("", limit=8)
+        search.assert_called_once_with("", limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50")))
         send.assert_not_called()
         self.assertEqual(send_product.call_count, 1)
 
@@ -385,7 +386,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
-        mp_search.assert_called_once_with("auriculares", limit=6, category="tecnologia")
+        mp_search.assert_called_once_with("auriculares", limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")), category="tecnologia")
 
     def test_producto_command_is_alias_for_agregar(self):
         imported = (73, {"title": "Auriculares"}, 68.5)

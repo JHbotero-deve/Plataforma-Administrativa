@@ -1,3 +1,4 @@
+import os
 """Descubre productos públicos y verifica cada URL antes de persistir."""
 import logging
 import math
@@ -36,7 +37,8 @@ DISCOVERY_QUERIES = (
 
 def _limit(value, default=8):
     try:
-        return max(1, min(10, int(value)))
+        max_cap = int(os.getenv("CENTRAL_INGESTION_MAX_LIMIT", "500"))
+        return max(1, min(max_cap, int(value)))
     except (TypeError, ValueError):
         return default
 
@@ -102,7 +104,7 @@ def _persist_verified(product, category):
         conn.close()
 
 
-def search_and_import(query, limit=8, category="tecnologia"):
+def search_and_import(query, limit=int(os.getenv("CENTRAL_SEARCH_IMPORT_LIMIT", "100")), category="tecnologia"):
     """Busca en ambos marketplaces; solo guarda y puntúa candidatos válidos con imagen limpia."""
     query = " ".join(str(query or "").split())[:120]
     if not query:
@@ -170,15 +172,19 @@ def _is_provider_auth_error(error):
     ))
 
 
-def run_marketplace_ingestion(target_per_platform=2, categories=None):
+def run_marketplace_ingestion(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "100")), categories=None):
     """Descubre productos mediante resultados públicos, sin claves de API de marketplace."""
     target = _limit(target_per_platform)
     if categories:
         requested = {str(value).strip().lower() for value in categories}
         selected_queries = [item for item in DISCOVERY_QUERIES if item[0] in requested]
     else:
-        slot = int(time.time() // 7200) % len(DISCOVERY_QUERIES)
-        selected_queries = [DISCOVERY_QUERIES[slot]]
+        mode = str(os.getenv("CENTRAL_INGESTION_ROTATION", "all")).strip().lower()
+        if mode == "slot":
+            slot = int(time.time() // 7200) % len(DISCOVERY_QUERIES)
+            selected_queries = [DISCOVERY_QUERIES[slot]]
+        else:
+            selected_queries = list(DISCOVERY_QUERIES)
     if not selected_queries:
         raise ValueError("No hay categorías válidas para descubrir.")
     results = {}

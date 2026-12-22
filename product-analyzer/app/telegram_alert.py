@@ -507,7 +507,7 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     error_detail = ""
     try:
         from marketplace_search import search_and_publish as mp_search_and_publish
-        result = mp_search_and_publish(q, limit=6, category=cat)
+        result = mp_search_and_publish(q, limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")), category=cat)
     except Exception as exc:
         error_detail = type(exc).__name__
         print(f"[telegram-bot] marketplace search error: {error_detail}")
@@ -529,7 +529,7 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
         return _send(token, chat_id, msg)
     queued_count = 0
     for plat in platforms:
-        for cand in _search_external_candidates(q, plat, limit=1):
+        for cand in _search_external_candidates(q, plat, limit=int(os.getenv("CENTRAL_BOT_EXTERNAL_CANDIDATES", "10"))):
             if cand.get("is_search_fallback"):
                 continue
             cand_url = _product_link(cand.get("url"))
@@ -581,6 +581,7 @@ def _top_products(limit=25):
                 WHERE p.is_active = TRUE
                   AND p.product_url IS NOT NULL
                   AND COALESCE(p.image_url, '') !~* '(\\.svg($|\\?)|01rrzVoKd5L|placeholder|example\\.com)'
+                AND COALESCE(p.source_metadata->>'competitive_tier', '') <> 'DISCARD'
                 ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
                 LIMIT %s
                 """,
@@ -591,7 +592,7 @@ def _top_products(limit=25):
         conn.close()
 
 
-def _search_products(term, limit=8):
+def _search_products(term, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50"))) :
     conn = get_connection()
     try:
         with conn.cursor() as cur:
@@ -621,6 +622,12 @@ def _search_products(term, limit=8):
     finally:
         conn.close()
 
+
+
+def _clean_tg_text(val):
+    s = html.unescape(str(val or ''))
+    s = s.replace('\\u0026', '&').replace('\\u003c', '<').replace('\\u003e', '>')
+    return ' '.join(s.split())
 
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
@@ -674,7 +681,7 @@ def _handle(token, chat_id, text):
         if categories and categories[0] not in ALLOWED_CATEGORIES:
             return _send(token, chat_id, "Categoría no válida. Usa /help.")
         try:
-            result = run_marketplace_ingestion(target_per_platform=2, categories=categories)
+            result = run_marketplace_ingestion(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "100")), categories=categories)
             lines = ["<b>Descubrimiento ejecutado</b>"]
             for platform in ("amazon", "aliexpress"):
                 item = result.get(platform) or {}
@@ -691,19 +698,19 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, "No se pudo ejecutar el descubrimiento. Revisa la conexión con Neon y el acceso público a las tiendas.")
 
     if command == "/top":
-        rows = _top_products(limit=15)
+        rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "50")))
         if not rows:
             return _send(token, chat_id, "Aún no hay productos activos con imagen limpia en Neon.")
         _send(token, chat_id, f"<b>Top Neon ({len(rows)})</b>")
         for idx, r in enumerate(rows, 1):
             item = _row_to_dict(r)
             if item:
-                item["title"] = f"{idx}. {item.get('title') or 'Producto'}"
+                item["title"] = f"{idx}. {_clean_tg_text(item.get('title')) or 'Producto'}"
                 _send_product(token, chat_id, item)
         return True
 
     if command in ("/buscar", "/search"):
-        rows = _search_products(argument, limit=8)
+        rows = _search_products(argument, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50")))
         if not rows:
             if not argument:
                 return _send(token, chat_id, "Uso: /buscar término")
@@ -714,7 +721,16 @@ def _handle(token, chat_id, text):
                 _send_product(token, chat_id, item)
         return True
 
+    if command == "/aliexpress":
+        q = f"aliexpress|{arg}" if arg else "aliexpress"
+        return _handle_buscar(token, chat_id, q)
+    if command == "/aliexpress":
+        q = f"aliexpress|{argument}" if argument else "aliexpress"
+        return _search_and_publish(token, chat_id, q)
+
     if command in ("/descubrir", "/discover"):
+        if not argument:
+            return _send(token, chat_id, "Uso: /descubrir categoría|término (ej. /descubrir tecnologia|audifonos)")
         return _search_and_publish(token, chat_id, argument)
 
     if command == "/estado":

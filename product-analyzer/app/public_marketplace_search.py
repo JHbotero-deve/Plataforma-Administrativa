@@ -1,3 +1,4 @@
+import os
 """Búsqueda pública de productos en Amazon y AliExpress sin credenciales de marketplace."""
 
 import logging
@@ -26,7 +27,7 @@ HEADERS: dict[str, str] = {
 BING_RSS_URL = "https://www.bing.com/search"
 REQUEST_TIMEOUT_SECONDS = 8
 MAX_QUERY_LENGTH = 100
-MAX_LIMIT = 10
+MAX_LIMIT = int(os.getenv("CENTRAL_PUBLIC_SEARCH_MAX_LIMIT", "500"))
 
 
 def _normalize_platform(platform: str) -> str:
