@@ -84,6 +84,16 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertIn("AliExpress: recibidos 0, guardados en Radar 0", message)
         self.assertIn("HTTPError: HTTP 403", message)
 
+    def test_rellenar_rejects_categories_without_a_public_query(self):
+        send = MagicMock(return_value=True)
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion") as discover,
+            patch.object(telegram_alert, "_send", send),
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/rellenar otros"))
+        discover.assert_not_called()
+        self.assertIn("Categoría no disponible", send.call_args.args[2])
+
     def test_search_uses_radar_store_before_public_discovery(self):
         send = MagicMock(return_value=True)
         products = [{"title": "Auriculares", "price": 25, "currency": "USD", "source_metadata": {"field_sources": {}}}]
