@@ -36,6 +36,7 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
     def test_search_pages_and_non_marketplace_links_are_rejected(self):
         response = MagicMock()
         response.content = self._feed("https://www.amazon.com/s?k=auriculares")
+        response.text = ""
         response.raise_for_status.return_value = None
         with patch.object(public_marketplace_search.requests, "get", return_value=response):
             self.assertEqual(public_marketplace_search.search_public_marketplace("amazon", "auriculares"), [])
@@ -43,6 +44,7 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
     def test_invalid_feed_is_reported(self):
         response = MagicMock()
         response.content = b"<rss>"
+        response.text = ""
         response.raise_for_status.return_value = None
         with patch.object(public_marketplace_search.requests, "get", return_value=response):
             with self.assertRaises(RuntimeError):
