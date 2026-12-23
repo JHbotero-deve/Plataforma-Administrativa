@@ -152,6 +152,24 @@ class TelegramCommandTests(unittest.TestCase):
         top.assert_called_once_with(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "10")))
         self.assertIn("Radar todavía no tiene candidatos", send.call_args.args[2])
 
+    def test_top_reports_private_storage_read_errors(self):
+        send = MagicMock(return_value=True)
+        with (
+            patch.object(telegram_alert, "_top_products", side_effect=RuntimeError("storage unavailable")),
+            patch.object(telegram_alert, "_send", send),
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/top"))
+        self.assertIn("No se pudo leer el catálogo de Radar", send.call_args.args[2])
+
+    def test_search_reports_private_storage_read_errors(self):
+        send = MagicMock(return_value=True)
+        with (
+            patch.object(telegram_alert, "_search_products", side_effect=RuntimeError("storage unavailable")),
+            patch.object(telegram_alert, "_send", send),
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/buscar teclado"))
+        self.assertIn("No se pudo consultar el catálogo de Radar", send.call_args.args[2])
+
     def test_url_first_queue_does_not_guess_marketplace_currency(self):
         with patch.object(telegram_alert, "save_products", return_value=[]):
             amazon = telegram_alert._enqueue_url_first("https://www.amazon.com/dp/B000000001")
