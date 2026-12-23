@@ -175,8 +175,10 @@ def search_and_import(query, limit=4, category="otros", platforms=("amazon", "al
         if stored:
             item.update(stored)
     verified = sum(1 for item in saved_records if item.get("status") == "verified")
+    received_total = sum(item["received"] for item in results.values())
+    final_status = "completed" if verified else ("pending_verification" if saved_records else ("error" if errors else ("rejected" if received_total else "empty")))
     return {
-        "status": "completed" if verified else ("pending_verification" if saved_records else ("error" if errors else "empty")),
+        "status": final_status,
         "query": clean_query,
         "found": len(saved_records),
         "verified": verified,
