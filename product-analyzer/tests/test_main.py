@@ -83,8 +83,8 @@ class WorkerPipelineTests(unittest.TestCase):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
         cursor.fetchall.side_effect = [
-            [{"id": 11, "title": "Portátil", "current_price": 500, "previous_price": None, "currency": "USD", "image_url": "https://images.example/portatil.jpg", "final_url": "https://amazon.com/dp/B000000011", "platform": "amazon", "category": "tecnologia", "opportunity_score": 80}],
-            [{"id": 12, "title": "Taladro", "current_price": 90, "previous_price": None, "currency": "USD", "image_url": "https://images.example/taladro.jpg", "final_url": "https://amazon.com/dp/B000000012", "platform": "amazon", "category": "ferreteria", "opportunity_score": 75}],
+            [{"id": 11, "title": "Portátil", "current_price": 500, "previous_price": 1000, "currency": "USD", "image_url": "https://images.example/portatil.jpg", "final_url": "https://amazon.com/dp/B000000011", "platform": "amazon", "category": "tecnologia", "opportunity_score": 80}],
+            [{"id": 12, "title": "Taladro", "current_price": 90, "previous_price": 180, "currency": "USD", "image_url": "https://images.example/taladro.jpg", "final_url": "https://amazon.com/dp/B000000012", "platform": "amazon", "category": "ferreteria", "opportunity_score": 75}],
         ]
         sections = [
             {"slug": "tecnologia", "title": "Tecnología", "category_names": ["tecnologia"]},
