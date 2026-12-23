@@ -160,6 +160,25 @@ class CustomerOfferTests(unittest.TestCase):
         })
         self.assertEqual(result["publication_type"], "offer")
 
+    def test_publishes_verified_listing_without_inventing_reference_discount(self):
+        connection = MagicMock()
+        result = publish_catalog_product(connection, 17, {
+            "title": "Mouse inalámbrico",
+            "current_price": 24.99,
+            "currency": "USD",
+            "image_url": "https://images.example/mouse.jpg",
+            "product_url": "https://www.amazon.com/dp/B012345679",
+            "platform": "amazon",
+            "source_metadata": {"missing_fields": ["previous_price"]},
+        }, 65)
+        calls = connection.cursor.return_value.__enter__.return_value.execute.call_args_list
+        insert = next(call for call in calls if "INSERT INTO published_cards" in call.args[0])
+        self.assertEqual(result["publication_type"], "listing")
+        self.assertEqual(result["discount_pct"], 0.0)
+        self.assertEqual(insert.args[1][2], "Precio vigente · Amazon")
+        self.assertEqual(insert.args[1][8], "Producto verificado · compra directa en el comercio")
+        connection.commit.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
