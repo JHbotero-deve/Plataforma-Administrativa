@@ -324,8 +324,9 @@ def _is_public_access_challenge(content: str) -> bool:
             slug = quote(clean_query.replace(" ", "-"))
             url = f"https://www.aliexpress.com/w/wholesale-{slug}.html"
             resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
-            if not resp.ok:
-                return results
+            resp.raise_for_status()
+            if _is_public_access_challenge(resp.text):
+                raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
             item_ids = [
                 item_id
                 for item_id in dict.fromkeys(re.findall(r"/item/(\d{10,18})\.html", resp.text))
