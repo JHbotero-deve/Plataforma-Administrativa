@@ -151,11 +151,6 @@ def _normalize_affiliate_url(url: str, platform: str) -> str:
     return clean
 
 
-def _queue_path() -> _Path:
-    base = _env("TEMP") or _env("TMP") or "/tmp"
-    return _Path(base) / "entradas_telegram.jsonl"
-
-
 def _enqueue_url_first(url, category=None, title=None, price=None, image_url=None, currency=None):
     platform = "aliexpress" if "aliexpress." in url.lower() else "amazon"
     norm_url = _normalize_affiliate_url(url, platform)
@@ -204,14 +199,16 @@ def _competitive_admin_lines(p) -> str:
     specs = p.get("detected_specs") or meta.get("detected_specs") or []
     if isinstance(specs, list) and specs:
         parts.append("Specs: " + ", ".join(str(s) for s in specs[:4]))
+    field_sources = meta.get("field_sources") if isinstance(meta.get("field_sources"), dict) else {}
     comm = p.get("estimated_commission_cop")
     if comm is None:
         comm = meta.get("estimated_commission_cop")
-    try:
-        if float(comm or 0) > 0:
-            parts.append(f"Comisión est.: ${float(comm):,.0f} COP")
-    except Exception:
-        pass
+    if field_sources.get("estimated_commission_cop") in {"affiliate_program", "user"}:
+        try:
+            if float(comm or 0) > 0:
+                parts.append(f"Comisión verificada: ${float(comm):,.0f} COP")
+        except (TypeError, ValueError):
+            pass
     return "\n" + " · ".join(parts) if parts else ""
 
 
@@ -395,72 +392,6 @@ def _add_url(argument, title=None):
         except Exception as storage_exc:
             return None, f"No se pudo guardar en Radar ({type(storage_exc).__name__}).", None
 
-def _search_external_candidates(query: str, platform: str, limit: int = 2):
-    q = " ".join((query or "").split()).strip()
-    if not q:
-        return []
-    candidates = []
-    try:
-        from marketplace_search import search_marketplace  # type: ignore
-
-        rows = search_marketplace(q, platform=platform, limit=limit) or []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            url = _product_link(row.get("url") or row.get("product_url"))
-            if not url:
-                continue
-            candidates.append(
-                {
-                    "title": str(row.get("title") or q)[:180],
-                    "url": _normalize_affiliate_url(url, platform),
-                    "price": row.get("price"),
-                    "currency": row.get("currency") or ("USD" if platform == "amazon" else "COP"),
-                    "image_url": row.get("image_url"),
-                    "platform": platform,
-                }
-            )
-    except Exception:
-        pass
-
-    if not candidates:
-        if platform == "amazon":
-            tag = _env("AMAZON_PARTNER_TAG", "jh0c35-20")
-            search_url = f"https://www.amazon.com/s?k={quote(q)}" + (
-                f"&tag={quote(tag)}" if tag else ""
-            )
-        else:
-            search_url = (
-                f"https://www.aliexpress.com/w/wholesale-{quote(q.replace(' ', '-'))}.html"
-            )
-        candidates.append(
-            {
-                "title": f"Búsqueda {platform}: {q}",
-                "url": search_url,
-                "price": None,
-                "currency": "USD" if platform == "amazon" else "COP",
-                "image_url": None,
-                "platform": platform,
-                "is_search_fallback": True,
-            }
-        )
-    return candidates[:limit]
-
-
-def _row_to_dict(row):
-    if isinstance(row, dict):
-        return dict(row)
-    if isinstance(row, (tuple, list)):
-        keys = (
-            "title", "current_price", "currency", "product_url", "affiliate_url",
-            "image_url", "image_gallery", "description", "source_metadata",
-            "seller_name", "seller_url", "rating", "reviews_count",
-            "sales_estimate", "platform", "category", "price_score",
-            "demand_score", "trend_score", "opportunity_score",
-        )
-        return dict(zip(keys, row))
-    return {}
-
 def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
     from marketplace_ingestion import search_and_import
     raw = " ".join((query or "").split())[:120]
@@ -553,8 +484,8 @@ def _handle(token, chat_id, text):
             "<b>Central Radar — búsqueda pública automática sin claves de marketplace</b>\n"
             "/agregar URL — importación manual opcional\n"
             "/rellenar [categoría] — ejecuta descubrimiento de Amazon y AliExpress\n"
-            "/top — mejores productos activos en Neon\n"
-            "/buscar término — busca el catálogo y descubre en Amazon/AliExpress si no hay coincidencias\n"
+            "/top — mejores productos activos en Radar\n"
+            "/buscar término — busca Radar y descubre en Amazon/AliExpress si no hay coincidencias\n"
             "/descubrir categoría|término — búsqueda de ambas plataformas\n"
             "/estado — conteo, última ejecución y errores de Radar",
         )
