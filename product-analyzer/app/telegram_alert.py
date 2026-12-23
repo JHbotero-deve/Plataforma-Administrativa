@@ -26,6 +26,7 @@ from product_sources import (
     enrich_product,
     _is_placeholder_title,
     _is_placeholder_image_url,
+    _category as _infer_category,
 )
 
 POLL_INTERVAL = int(os.getenv("TELEGRAM_POLL_INTERVAL", "3"))
@@ -473,7 +474,7 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
             return _send(token, chat_id, "Formato inválido. Usa /descubrir categoría|término.")
     else:
         q = raw
-        category = "otros"
+        category = _infer_category(None, q) or "otros"
     try:
         result = search_and_import(
             q,
