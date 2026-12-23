@@ -219,7 +219,7 @@ def _format_product(p):
     verified_sources = {"public_product_page", "user"}
     title = html.escape(_clean_tg_text(p.get("title") or "Producto sin título")[:90])
     price = p.get("price", p.get("current_price"))
-    if field_sources.get("price") not in verified_sources:
+    if field_sources.get("price") not in verified_sources or field_sources.get("currency") not in verified_sources:
         price = None
     currency_value = str(p.get("currency") or "").upper()
     currency = html.escape(currency_value if field_sources.get("currency") in verified_sources and currency_value not in {"", "UNK", "N/D"} else "N/D")
