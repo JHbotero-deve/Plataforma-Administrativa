@@ -426,7 +426,10 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     if errors:
         lines.append("Errores: " + html.escape("; ".join(str(error)[:120] for error in errors[:2])))
     if not products and not errors:
-        lines.append("Los buscadores públicos no devolvieron fichas de producto para esta consulta.")
+        if result.get("status") == "rejected":
+            lines.append("Se recibieron enlaces, pero ninguno correspondía a una ficha de producto válida.")
+        else:
+            lines.append("Los buscadores públicos no devolvieron fichas de producto para esta consulta.")
     if not _send(token, chat_id, "\n".join(lines)):
         return False
     for product in products[:8]:
@@ -522,6 +525,8 @@ def _handle(token, chat_id, text):
                 )
                 if status == "empty":
                     lines.append("  Sin fichas públicas de producto en este ciclo.")
+                elif status == "rejected":
+                    lines.append("  Los enlaces encontrados no eran fichas de producto válidas.")
                 elif status in {"error", "configuration_error"}:
                     lines.append("  La consulta pública falló; revisa el detalle.")
                 if errors:
