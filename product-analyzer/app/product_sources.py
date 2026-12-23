@@ -227,8 +227,6 @@ def _public_product_page(url, platform):
             raise RuntimeError("La tienda devolvió un ciclo de redirección, normalmente causado por un inicio de sesión obligatorio.")
         seen_urls.add(normalized)
         headers = dict(BROWSER_HEADERS)
-        if platform == "amazon":
-            headers["Cookie"] = "i18n-prefs=COP; lc-main=es_US"
         if referer_url:
             headers["Referer"] = referer_url
         response = requests.get(current, headers=headers, timeout=15, allow_redirects=False)
@@ -480,7 +478,7 @@ def enrich_product(product, force=False):
                 field_sources[field] = "user"
         metadata["field_sources"] = field_sources
         curr_val = str(product.get("currency") or "").strip().upper()
-        missing = ["currency"] if (curr_val in {"", "UNK", "N/D"} or ("currency" not in manual_fields and curr_val == "USD" and product.get("price") is not None)) else []
+        missing = ["currency"] if curr_val in {"", "UNK", "N/D"} else []
         metadata.update({"enrichment_status": "complete" if not missing else "partial", "enrichment_version": ENRICHMENT_VERSION, "missing_fields": missing})
         product["source_metadata"] = metadata
         return product
