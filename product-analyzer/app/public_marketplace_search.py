@@ -364,6 +364,8 @@ def search_public_marketplace(
         fallback_results = _duckduckgo_search(normalized_platform, clean_query, max_items, seen_ids)
     except (requests.RequestException, RuntimeError) as exc:
         logger.warning("Fallo en búsqueda pública alternativa (%s, q=%r): %s", normalized_platform, clean_query, exc)
+        if isinstance(exc, RuntimeError) and "solicitó verificación" in str(exc):
+            raise
         last_error = exc
         fallback_results = []
     if fallback_results:
