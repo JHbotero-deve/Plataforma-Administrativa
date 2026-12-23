@@ -180,6 +180,18 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertIsNone(import_mock.call_args.kwargs["currency"])
         save.assert_called_once_with([product])
 
+    def test_add_rejects_unsupported_marketplace_urls(self):
+        with (
+            patch.object(telegram_alert, "import_url") as import_mock,
+            patch.object(telegram_alert, "save_products") as save,
+        ):
+            result, message, score = telegram_alert._add_url("https://www.mercadolibre.com.co/item")
+        self.assertIsNone(result)
+        self.assertIn("Amazon y AliExpress", message)
+        self.assertIsNone(score)
+        import_mock.assert_not_called()
+        save.assert_not_called()
+
     def test_send_error_does_not_log_the_bot_token(self):
         token = "123456:example-secret"
         output = io.StringIO()
