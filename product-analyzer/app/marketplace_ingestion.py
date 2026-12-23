@@ -78,6 +78,9 @@ def _enrich_candidate(candidate, platform, category, query):
         "discovery_category": category,
         "discovery_provider": metadata.get("discovery_source") or "public_search",
     })
+    field_sources = dict(metadata.get("field_sources") or {})
+    field_sources.setdefault("category", "discovery")
+    metadata["field_sources"] = field_sources
     item["source_metadata"] = metadata
     try:
         enriched = enrich_product(item, force=False)
