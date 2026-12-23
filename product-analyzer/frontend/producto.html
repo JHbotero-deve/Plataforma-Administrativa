@@ -145,12 +145,7 @@
           ["Marca", product.detected_brand],
           ["Tienda", storeLabel],
           ["Categoría", product.category],
-          ["Vendedor", product.seller_name],
           ["Calificación", product.rating != null ? `${Number(product.rating).toFixed(1)} / 5` : null],
-          ["Reseñas", product.reviews_count],
-          ["Disponibilidad", product.stock],
-          ["SKU", product.sku || product.external_id],
-          ["Actualizado", product.updated_at ? new Date(product.updated_at).toLocaleString("es-CO") : null],
         ].filter(([, value]) => value != null && String(value).trim() !== "");
 
         return items.map(([label, value]) => `
@@ -177,7 +172,7 @@
         app.innerHTML = `
           <section class="grid gap-8 lg:grid-cols-2">
             <div>
-              <div class="flex h-96 items-center justify-center overflow-hidden rounded-2xl bg-white p-5 sm:h-[460px]">
+              <div class="flex h-64 items-center justify-center overflow-hidden rounded-2xl bg-white p-5 sm:h-72">
                 ${galleryUrls[0]
                   ? `<img id="mainImage" src="${escapeHtml(galleryUrls[0])}" alt="${escapeHtml(product.title)}" referrerpolicy="no-referrer" class="max-h-full max-w-full object-contain" />`
                   : `<span class="text-sm font-medium text-slate-500">Imagen no disponible</span>`
