@@ -204,16 +204,14 @@ def _broadcast_top_verified_offers(limit: int = 1):
                 continue
             params = [slug]
             category_filter = ""
-            featured_filter = ""
             if categories:
                 category_filter = "AND LOWER(c.name) = ANY(%s)"
                 params.append(categories)
-            else:
-                featured_filter = """
-                  AND p.previous_price > p.current_price
-                  AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) >= 40
-                  AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) < 90
-                """
+            discount_filter = """
+              AND p.previous_price > p.current_price
+              AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) >= 40
+              AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) < 90
+            """
             params.append(per_section)
             with conn.cursor() as cur:
                 cur.execute(
@@ -242,7 +240,7 @@ def _broadcast_top_verified_offers(limit: int = 1):
                       AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
                       AND NOT (COALESCE(p.source_metadata->'telegram_sections_notified', '[]'::jsonb) ? %s)
                       {category_filter}
-                      {featured_filter}
+                      {discount_filter}
                     ORDER BY COALESCE(s.opportunity_score, pc.opportunity_score, 0) DESC, pc.updated_at DESC
                     LIMIT %s
                     """,
