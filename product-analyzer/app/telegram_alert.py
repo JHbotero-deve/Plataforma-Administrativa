@@ -544,7 +544,10 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, f"No se pudo ejecutar Radar ({type(exc).__name__}). Revisa el estado del almacenamiento.")
 
     if command == "/top":
-        rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "10")))
+        try:
+            rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "10")))
+        except Exception as exc:
+            return _send(token, chat_id, f"No se pudo leer el catálogo de Radar ({type(exc).__name__}).")
         if not rows:
             return _send(token, chat_id, "Radar todavía no tiene candidatos guardados. Ejecuta /rellenar o /descubrir categoría|término.")
         _send(token, chat_id, f"<b>Top Radar ({len(rows)})</b>")
@@ -558,7 +561,10 @@ def _handle(token, chat_id, text):
     if command in ("/buscar", "/search"):
         if not argument:
             return _send(token, chat_id, "Uso: /buscar término")
-        rows = _search_products(argument, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "10")))
+        try:
+            rows = _search_products(argument, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "10")))
+        except Exception as exc:
+            return _send(token, chat_id, f"No se pudo consultar el catálogo de Radar ({type(exc).__name__}).")
         if rows:
             _send(token, chat_id, f"<b>Coincidencias en Radar: {len(rows)}</b>")
             for row in rows[:10]:
