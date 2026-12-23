@@ -221,10 +221,13 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
     try:
         raw_price = product.get("current_price") if product.get("current_price") is not None else product.get("price")
         price = float(raw_price)
-        previous_price = float(product.get("previous_price"))
     except (TypeError, ValueError):
         _unpublish_catalog_product(conn, product_id, commit)
         return None
+    try:
+        previous_price = float(product.get("previous_price"))
+    except (TypeError, ValueError):
+        previous_price = None
 
     currency = str(product.get("currency") or "").upper()
     if not currency or currency in {"UNK", "N/D"} or not math.isfinite(price) or price <= 0:
