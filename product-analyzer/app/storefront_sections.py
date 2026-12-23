@@ -6,6 +6,7 @@ from db import get_connection
 
 PUBLIC_CARD_QUALITY_FILTER = """
 AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
+AND p.is_active = TRUE
 AND EXISTS (
     SELECT 1 FROM platforms source_platform
     WHERE source_platform.id = p.platform_id
