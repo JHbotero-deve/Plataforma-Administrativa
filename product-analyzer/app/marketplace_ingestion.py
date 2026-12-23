@@ -202,6 +202,10 @@ def run_marketplace_ingestion(target_per_platform=3, categories=None):
             selected = [DISCOVERY_QUERIES[slot]]
     if not selected:
         raise ValueError("No hay categorías válidas para descubrir.")
+    max_categories = max(1, min(3, int(os.getenv("CENTRAL_INGESTION_CATEGORIES_PER_CYCLE", "1"))))
+    if len(selected) > max_categories:
+        slot = int(time.time() // 7200) % len(DISCOVERY_QUERIES)
+        selected = [DISCOVERY_QUERIES[(slot + offset) % len(DISCOVERY_QUERIES)] for offset in range(max_categories)]
     started_at = datetime.now(timezone.utc).isoformat()
 
     def discover_platform(platform):
