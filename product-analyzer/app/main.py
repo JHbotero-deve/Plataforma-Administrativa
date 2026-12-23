@@ -195,6 +195,8 @@ def _broadcast_top_verified_offers(limit: int = 1):
     section_results = {}
     try:
         for section in sections:
+            if section.get("is_active") is False:
+                continue
             slug = str(section.get("slug") or "").strip()
             title = str(section.get("title") or slug).strip()
             categories = [str(value).strip().lower() for value in (section.get("category_names") or []) if str(value).strip()]
