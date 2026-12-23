@@ -246,6 +246,12 @@ def _public_product_page(url, platform):
         try:
             response.raise_for_status()
             html_body = response.text[:2_000_000]
+            lowered_body = html_body.casefold()
+            if any(marker in lowered_body for marker in (
+                "robot check", "captcha", "unusual traffic", "verify you are human",
+                "verify that you are human", "security verification", "access denied",
+            )):
+                raise RuntimeError("La tienda solicitó verificación; no se intenta eludir el bloqueo.")
             parser = _ProductHTML()
             parser.feed(html_body)
         finally:
@@ -399,7 +405,7 @@ def _public_product_page(url, platform):
 
     if not currency and price:
         m_curr = re.search(r'"currencyCode"\s*:\s*"([A-Z]{3})"', html_body)
-        currency = m_curr.group(1) if m_curr else ("USD" if "amazon.com" in current else None)
+        currency = m_curr.group(1) if m_curr else None
 
     if not gallery:
         for pat in (
