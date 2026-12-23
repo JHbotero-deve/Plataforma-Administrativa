@@ -288,7 +288,7 @@ class TelegramCommandTests(unittest.TestCase):
             },
         })
         self.assertIn("Rating: 4.8 | Reseñas: 128 | Ventas: 450", message)
-        self.assertIn("demanda 90, tendencia 60", message)
+        self.assertIn("demanda 90.0, tendencia 60.0", message)
         self.assertNotIn("provisional", message)
 
     def test_stale_product_is_marked_for_price_revalidation(self):
