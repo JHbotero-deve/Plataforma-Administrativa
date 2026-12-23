@@ -507,10 +507,11 @@ def _handle(token, chat_id, text):
         return _send_imported(token, chat_id, result, payload, score, header)
 
     if command == "/rellenar":
-        from marketplace_ingestion import run_marketplace_ingestion
+        from marketplace_ingestion import DISCOVERY_QUERIES, run_marketplace_ingestion
         categories = [argument.strip().lower()] if argument else None
-        if categories and categories[0] not in ALLOWED_CATEGORIES:
-            return _send(token, chat_id, "Categoría no válida. Usa /help.")
+        discovery_categories = {category for category, _ in DISCOVERY_QUERIES}
+        if categories and categories[0] not in discovery_categories:
+            return _send(token, chat_id, "Categoría no disponible para /rellenar. Usa una de estas: " + ", ".join(sorted(discovery_categories)) + ".")
         try:
             result = run_marketplace_ingestion(
                 target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "5")),
