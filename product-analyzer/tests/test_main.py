@@ -51,7 +51,7 @@ class WorkerPipelineTests(unittest.TestCase):
         publish.assert_called_once_with(connection, 9, catalog_row, 75, commit=False)
         self.assertEqual(result["published"], 1)
         score.assert_called_once_with(connection, 7, 30.0)
-        broadcast.assert_called_once_with(limit=1)
+        broadcast.assert_called_once_with(limit="1")
         connection.close.assert_called_once()
         sql = " ".join(call.args[0] for call in cursor.execute.call_args_list)
         self.assertIn("p.previous_price", sql)
