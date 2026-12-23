@@ -273,14 +273,6 @@ def search_public_marketplace(
     return []
 
 
-def _is_public_access_challenge(content: str) -> bool:
-    body = str(content or "").casefold()
-    return any(marker in body for marker in (
-        "captcha", "robot check", "unusual traffic", "verify you are human",
-        "automated access", "access denied", "security verification",
-    ))
-
-
 def _direct_search_fallback(
     platform: str,
     clean_query: str,
@@ -294,7 +286,10 @@ def _direct_search_fallback(
             url = f"https://www.amazon.com/gp/aw/s?k={quote(clean_query)}"
             resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
             resp.raise_for_status()
-            if _is_public_access_challenge(resp.text):
+            if any(marker in resp.text.casefold() for marker in (
+                "captcha", "robot check", "unusual traffic", "verify you are human",
+                "automated access", "access denied", "security verification",
+            )):
                 raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
             asins = [
                 asin
@@ -325,7 +320,10 @@ def _direct_search_fallback(
             url = f"https://www.aliexpress.com/w/wholesale-{slug}.html"
             resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
             resp.raise_for_status()
-            if _is_public_access_challenge(resp.text):
+            if any(marker in resp.text.casefold() for marker in (
+                "captcha", "robot check", "unusual traffic", "verify you are human",
+                "automated access", "access denied", "security verification",
+            )):
                 raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
             item_ids = [
                 item_id
