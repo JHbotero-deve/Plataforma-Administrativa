@@ -210,7 +210,7 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
     )
     metadata = product.get("source_metadata") or {}
     missing_fields = set(metadata.get("missing_fields") or [])
-    if missing_fields.intersection({"title", "price", "currency", "image_url", "previous_price"}):
+    if missing_fields.intersection({"title", "price", "currency", "image_url"}):
         _unpublish_catalog_product(conn, product_id, commit)
         return None
 
