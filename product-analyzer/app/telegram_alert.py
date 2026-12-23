@@ -237,15 +237,20 @@ def _format_product(p):
     except (TypeError, ValueError):
         trend_known = False
     discount = p.get("discount_pct")
-    if discount is None:
-        discount = None
     previous_price = p.get("previous_price")
     if not isinstance(discount, (int, float)) or not (
+        field_sources.get("price") in verified_sources
+        and field_sources.get("currency") in verified_sources
+        and trend_known
+    ):
+        discount = None
+    advertised_discount = p.get("advertised_discount_pct")
+    if not isinstance(advertised_discount, (int, float)) or not (
         field_sources.get("price") in verified_sources
         and field_sources.get("previous_price") in verified_sources
         and field_sources.get("currency") in verified_sources
     ):
-        discount = None
+        advertised_discount = None
     url = _product_link(p.get("affiliate_url") or p.get("product_url")) or _store_link()
     seller = p.get("seller") if isinstance(p.get("seller"), dict) else {}
     seller_name = str(p.get("seller_name") or seller.get("name") or "").strip()
@@ -276,9 +281,10 @@ def _format_product(p):
     lines = [
         f"<b>{title}</b>",
         f"Precio: {price_text}",
-        *( [f"Descuento verificado: -{float(discount):.1f}% (antes $ {float(previous_price):,.2f} {currency})"] if discount is not None and previous_price else [] ),
+        *([f"Descuento observado por Radar: -{float(discount):.1f}%"] if discount is not None else []),
+        *([f"Descuento anunciado por la tienda: -{float(advertised_discount):.1f}% (referencia $ {float(previous_price):,.2f} {currency})"] if advertised_discount is not None and previous_price else []),
         f"Oportunidad: {opportunity}/100",
-        f"Modelo: precio {price_score}, demanda {demand_score}, tendencia {trend_score}",
+        f"Modelo: descuento observado {price_score}, demanda {demand_score}, tendencia {trend_score}",
         f"Rating: {rating} | Reseñas: {reviews} | Ventas: {sales}",
         f"Plataforma: {platform} | Categoría: {category}",
         f"Estado: {status}",
