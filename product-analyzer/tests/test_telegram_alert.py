@@ -283,6 +283,25 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertIn("demanda 90.0, tendencia 60.0", message)
         self.assertIn("Oportunidad: 80.0/100", message)
 
+    def test_advertised_discount_is_not_presented_as_observed_price_drop(self):
+        message = telegram_alert._format_product({
+            "title": "Producto",
+            "price": 50,
+            "previous_price": 100,
+            "currency": "USD",
+            "advertised_discount_pct": 50,
+            "image_url": "https://images.example/product.jpg",
+            "source_metadata": {"field_sources": {
+                "price": "public_product_page",
+                "previous_price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+            }},
+        })
+        self.assertIn("Descuento anunciado por la tienda: -50.0%", message)
+        self.assertNotIn("Descuento observado por Radar", message)
+        self.assertIn("Oportunidad: N/D/100", message)
+
     def test_send_product_button_opens_original_marketplace_url(self):
         product = {"title": "Producto", "product_url": "https://www.amazon.com/dp/B000000001"}
         with (
