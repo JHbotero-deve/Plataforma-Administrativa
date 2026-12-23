@@ -103,6 +103,18 @@ class RadarStoreTests(unittest.TestCase):
         self.assertEqual(second["price_history_points"], 2)
         self.assertEqual(second["price_history"][-1]["price"], 45)
 
+    def test_stable_price_requires_two_hours_between_history_points(self):
+        with patch.object(radar_store, "_iso", return_value="2026-12-23T10:00:00+00:00"):
+            first = radar_store._merge_product(self.product)
+        with patch.object(radar_store, "_iso", return_value="2026-12-23T11:00:00+00:00"):
+            second = radar_store._merge_product(self.product, first)
+        with patch.object(radar_store, "_iso", return_value="2026-12-23T12:00:00+00:00"):
+            third = radar_store._merge_product(self.product, second)
+        self.assertEqual(first["price_history_points"], 1)
+        self.assertEqual(second["price_history_points"], 1)
+        self.assertEqual(third["price_history_points"], 2)
+        self.assertEqual(third["trend_score"], 50.0)
+
     def test_state_counts_are_read_from_private_blob_catalog(self):
         radar_store.save_products([self.product], run_state={
             "status": "completed",
