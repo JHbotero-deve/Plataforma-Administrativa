@@ -1,0 +1,38 @@
+# Central Radar: almacenamiento y operación
+
+## Fuente de datos
+
+Central Radar mantiene su catálogo propio en el almacén privado de **Vercel Blob** conectado al proyecto `central-7ykr`. El almacén se llama `central-radar-data`, es privado y está en la región `gru1`.
+
+Neon sigue siendo la base de datos de la plataforma Central, pero no se utiliza para descubrir, seleccionar, deduplicar, puntuar ni consultar productos del Radar.
+
+## Estructura
+
+- `radar/catalog.json`: catálogo persistente de productos encontrados por URL.
+- `radar/state/latest.json`: última ejecución, resultados por tienda y errores.
+- `radar/runs/`: historial de ejecuciones.
+- `radar/locks/catalog.json`: bloqueo de escritura para evitar que dos ejecuciones sobrescriban el catálogo al mismo tiempo.
+
+El catálogo conserva productos parciales cuando la tienda solo expone una URL o parte de sus metadatos. Los precios, monedas, imágenes, vendedores, rating y reseñas solo se presentan como verificados cuando tienen procedencia verificable. El descuento anunciado por la tienda se distingue del descuento observado por Radar: el score usa únicamente cambios de precio observados en al menos dos lecturas separadas por dos horas. El score de oportunidad queda como N/D mientras falten métricas necesarias.
+
+## Descubrimiento
+
+- Bing RSS es el primer proveedor público.
+- DuckDuckGo HTML es el segundo proveedor público.
+- La página pública de cada marketplace es el último recurso para obtener el identificador del producto.
+- No se usan claves de API de marketplace para descubrir.
+- CAPTCHA, verificación humana, errores HTTP y bloqueos se reportan; no se intentan eludir.
+- La ejecución automática rota una categoría cada dos horas. `/rellenar categoría` permite forzar una categoría.
+
+## Comandos de Telegram
+
+- `/agregar URL`: importa una ficha y la guarda en el Radar, aunque quede pendiente de verificación.
+- `/rellenar [categoría]`: descubre productos en Amazon y AliExpress.
+- `/buscar término`: busca el catálogo privado del Radar y, si no hay coincidencias, consulta las tiendas.
+- `/descubrir categoría|término`: consulta ambas tiendas y guarda los candidatos.
+- `/top`: muestra los mejores candidatos almacenados en Radar.
+- `/estado`: muestra conteos, última ejecución y errores.
+
+## Programación
+
+Vercel ejecuta `GET /api/v1/radar/cron` cada dos horas. La ruta exige `Authorization: Bearer CRON_SECRET`. El cron del catálogo de Central continúa separado y no ejecuta la búsqueda del Radar.

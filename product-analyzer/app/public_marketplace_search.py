@@ -9,6 +9,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlparse
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 
 import requests
 
@@ -38,8 +39,9 @@ DIRECT_HEADERS: dict[str, str] = {
 }
 
 BING_RSS_URL = "https://www.bing.com/search"
-REQUEST_TIMEOUT_SECONDS = 8
-DIRECT_TIMEOUT_SECONDS = 12
+DUCKDUCKGO_HTML_URL = "https://html.duckduckgo.com/html/"
+REQUEST_TIMEOUT_SECONDS = 5
+DIRECT_TIMEOUT_SECONDS = 6
 MAX_QUERY_LENGTH = 100
 MAX_LIMIT = int(os.getenv("CENTRAL_PUBLIC_SEARCH_MAX_LIMIT", "500"))
 
@@ -103,6 +105,102 @@ def _unwrap_bing_link(raw_url: str) -> str:
         except Exception:
             return url
     return url
+
+
+def _unwrap_search_link(raw_url: str) -> str:
+    url = (raw_url or "").strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    parsed = urlparse(url)
+    params = parse_qs(parsed.query)
+    for key in ("uddg", "url", "target"):
+        target = (params.get(key) or [None])[0]
+        if target and target.startswith(("http://", "https://")):
+            return unquote(target)
+    return url
+
+
+class _DuckDuckGoResults(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.items = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        values = dict(attrs)
+        classes = set((values.get("class") or "").split())
+        if "result__a" in classes or values.get("data-testid") == "result-title-a":
+            self.current = {"url": values.get("href") or "", "title": []}
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current["title"].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.current is not None:
+            self.items.append({
+                "url": _unwrap_search_link(self.current["url"]),
+                "title": " ".join(" ".join(self.current["title"]).split()),
+            })
+            self.current = None
+
+
+def _parse_duckduckgo_results(body, platform, clean_query, seen_ids, results, max_items):
+    parser = _DuckDuckGoResults()
+    parser.feed(body or "")
+    for entry in parser.items:
+        link = entry["url"]
+        if not _matches_marketplace_url(link, platform):
+            continue
+        try:
+            if detect_platform(link) != platform:
+                continue
+        except ValueError:
+            continue
+        parsed = urlparse(link)
+        normalized_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+        external_id = _external_id(normalized_url, platform)
+        if not external_id or external_id in seen_ids:
+            continue
+        title = _clean_title(entry["title"]) or f"{platform.title()} {clean_query}"
+        seen_ids.add(external_id)
+        results.append({
+            "platform": platform,
+            "external_id": external_id,
+            "title": title[:500],
+            "product_url": normalized_url,
+            "price": None,
+            "currency": None,
+            "image_url": None,
+            "category": None,
+            "source_metadata": {
+                "import_method": "public_search_discovery",
+                "discovery_source": "duckduckgo_public_html",
+                "search_query": clean_query,
+            },
+        })
+        if len(results) >= max_items:
+            return
+
+
+def _duckduckgo_search(platform, clean_query, max_items, seen_ids):
+    query = f"site:{'amazon.com' if platform == 'amazon' else 'aliexpress.com'} {clean_query}"
+    response = requests.get(
+        DUCKDUCKGO_HTML_URL,
+        params={"q": query},
+        headers=DIRECT_HEADERS,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    body = response.text[:1_500_000]
+    lowered = body.casefold()
+    if any(marker in lowered for marker in ("anomaly-modal", "captcha challenge", "bots use duckduckgo", "unusual traffic")):
+        raise RuntimeError("El buscador público solicitó verificación; se omite sin intentar eludirla.")
+    results = []
+    _parse_duckduckgo_results(body, platform, clean_query, seen_ids, results, max_items)
+    return results
 
 
 def _matches_marketplace_url(url: str, platform: str) -> bool:
@@ -262,12 +360,24 @@ def search_public_marketplace(
     if results:
         return results
 
-    fallback_results = _direct_search_fallback(
-        normalized_platform, clean_query, max_items, seen_ids
-    )
+    try:
+        fallback_results = _duckduckgo_search(normalized_platform, clean_query, max_items, seen_ids)
+    except (requests.RequestException, RuntimeError) as exc:
+        logger.warning("Fallo en búsqueda pública alternativa (%s, q=%r): %s", normalized_platform, clean_query, exc)
+        if isinstance(exc, RuntimeError) and "solicitó verificación" in str(exc):
+            raise
+        last_error = exc
+        fallback_results = []
     if fallback_results:
         return fallback_results
 
+    try:
+        fallback_results = _direct_search_fallback(normalized_platform, clean_query, max_items, seen_ids)
+    except (requests.RequestException, RuntimeError) as exc:
+        last_error = exc
+        fallback_results = []
+    if fallback_results:
+        return fallback_results
     if last_error is not None:
         raise last_error
     return []

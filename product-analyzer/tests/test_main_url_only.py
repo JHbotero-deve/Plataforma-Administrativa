@@ -7,11 +7,13 @@ APP_PATH = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP_PATH))
 
 import main
+import api
 
 
 class MarketplaceWorkerTests(unittest.TestCase):
-    def test_worker_uses_official_marketplace_discovery(self):
-        self.assertTrue(callable(main.run_marketplace_ingestion))
+    def test_radar_discovery_is_separate_from_catalog_worker(self):
+        self.assertFalse(hasattr(main, "run_marketplace_ingestion"))
+        self.assertTrue(callable(api.radar_cron))
         self.assertFalse(hasattr(main, "creator_configured"))
         self.assertFalse(hasattr(main, "_run_internal_high_revenue_harvest"))
         self.assertFalse(hasattr(main, "_broadcast_top_harvested_deals"))

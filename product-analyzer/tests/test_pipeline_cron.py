@@ -32,6 +32,33 @@ class PipelineCronTests(unittest.TestCase):
                 api.pipeline_cron("Bearer wrong")
         self.assertEqual(raised.exception.status_code, 401)
 
+    def test_radar_cron_schedule_is_registered_every_two_hours(self):
+        config_path = Path(__file__).resolve().parents[1] / "app" / "vercel.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertIn({"path": "/api/v1/radar/cron", "schedule": "0 */2 * * *"}, config["crons"])
+
+    def test_radar_cron_requires_configured_secret(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(HTTPException) as raised:
+                api.radar_cron("")
+        self.assertEqual(raised.exception.status_code, 503)
+
+    def test_radar_cron_rejects_invalid_secret(self):
+        with patch.dict("os.environ", {"CRON_SECRET": "expected"}):
+            with self.assertRaises(HTTPException) as raised:
+                api.radar_cron("Bearer wrong")
+        self.assertEqual(raised.exception.status_code, 401)
+
+    def test_radar_cron_runs_discovery_after_secret_validation(self):
+        result = {"amazon": {"status": "empty"}, "aliexpress": {"status": "empty"}}
+        with (
+            patch.dict("os.environ", {"CRON_SECRET": "expected"}),
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=result) as discover,
+        ):
+            response = api.radar_cron("Bearer expected")
+        self.assertEqual(response, {"status": "ok", "results": result})
+        discover.assert_called_once_with(target_per_platform=5)
+
     def test_cron_runs_pipeline_after_secret_validation(self):
         with (
             patch.dict("os.environ", {"CRON_SECRET": "expected"}),

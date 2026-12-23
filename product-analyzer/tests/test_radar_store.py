@@ -1,0 +1,144 @@
+import json
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+APP_PATH = Path(__file__).resolve().parents[1] / "app"
+sys.path.insert(0, str(APP_PATH))
+
+import radar_store
+
+
+class FakeBlob:
+    def __init__(self):
+        self.items = {}
+
+    def put_blob(self, pathname, body, access, content_type=None, allow_overwrite=False, cache_control_max_age=None):
+        if pathname in self.items and not allow_overwrite:
+            raise RuntimeError("already exists")
+        etag = str(len(self.items) + 1)
+        self.items[pathname] = {"body": bytes(body), "etag": etag, "uploaded_at": datetime.now(timezone.utc)}
+        return SimpleNamespace(pathname=pathname, etag=etag, url=f"blob://{pathname}")
+
+    def get_blob(self, pathname, access):
+        if pathname not in self.items:
+            raise FileNotFoundError(pathname)
+        return SimpleNamespace(body=self.items[pathname]["body"])
+
+    def head_blob(self, pathname):
+        if pathname not in self.items:
+            raise FileNotFoundError(pathname)
+        item = self.items[pathname]
+        return SimpleNamespace(etag=item["etag"], uploaded_at=item["uploaded_at"])
+
+    def delete_blob(self, pathname, if_match=None):
+        if pathname in self.items:
+            if if_match and self.items[pathname]["etag"] != if_match:
+                raise RuntimeError("etag changed")
+            del self.items[pathname]
+
+
+class RadarStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.blob = FakeBlob()
+        self.client = patch.object(radar_store, "_client", return_value=self.blob)
+        self.client.start()
+        self.addCleanup(self.client.stop)
+        self.product = {
+            "platform": "amazon",
+            "external_id": "B000000001",
+            "title": "Auriculares Bluetooth",
+            "product_url": "https://www.amazon.com/dp/B000000001",
+            "price": 50,
+            "previous_price": 100,
+            "currency": "USD",
+            "image_url": "https://m.media-amazon.com/images/I/photo.jpg",
+            "category": "tecnologia",
+            "source_metadata": {
+                "field_sources": {
+                    "title": "public_product_page",
+                    "price": "public_product_page",
+                    "previous_price": "public_product_page",
+                    "currency": "public_product_page",
+                    "image_url": "public_product_page",
+                    "category": "public_product_page",
+                }
+            },
+        }
+
+    def test_vercel_blob_sync_sdk_is_installed_for_backend_runtime(self):
+        from vercel.blob import sync as blob
+        self.assertTrue(callable(blob.put_blob))
+        self.assertTrue(callable(blob.get_blob))
+        self.assertTrue(callable(blob.delete_blob))
+
+    def test_store_persists_verified_product_and_discount_without_neon(self):
+        saved = radar_store.save_products([self.product])
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["status"], "verified")
+        self.assertEqual(saved[0]["advertised_discount_pct"], 50.0)
+        self.assertIsNone(saved[0]["discount_pct"])
+        self.assertIsNone(saved[0]["opportunity_score"])
+        self.assertNotIn(radar_store.LOCK_PATH, self.blob.items)
+        self.assertEqual(radar_store.get_products(query="auriculares")[0]["external_id"], "B000000001")
+
+    def test_unverified_price_and_currency_are_not_presented_as_verified(self):
+        product = {
+            **self.product,
+            "source_metadata": {"field_sources": {"title": "discovery", "category": "discovery"}},
+        }
+        saved = radar_store.save_products([product])
+        self.assertEqual(saved[0]["status"], "pending_verification")
+        self.assertIsNone(saved[0]["discount_pct"])
+        self.assertIsNone(saved[0]["price_score"])
+        self.assertIsNone(saved[0]["demand_score"])
+        self.assertIsNone(saved[0]["trend_score"])
+        self.assertIsNone(saved[0]["opportunity_score"])
+
+    def test_product_history_records_only_verified_price_changes(self):
+        first = radar_store.save_products([self.product])[0]
+        changed = {
+            **self.product,
+            "price": 45,
+            "source_metadata": self.product["source_metadata"],
+        }
+        second = radar_store.save_products([changed])[0]
+        self.assertEqual(first["price_history_points"], 1)
+        self.assertEqual(second["price_history_points"], 2)
+        self.assertEqual(second["price_history"][-1]["price"], 45)
+        self.assertEqual(second["discount_pct"], 10.0)
+        self.assertEqual(second["advertised_discount_pct"], 55.0)
+
+    def test_stable_price_requires_two_hours_between_history_points(self):
+        with patch.object(radar_store, "_iso", return_value="2026-12-23T10:00:00+00:00"):
+            first = radar_store._merge_product(self.product)
+        with patch.object(radar_store, "_iso", return_value="2026-12-23T11:00:00+00:00"):
+            second = radar_store._merge_product(self.product, first)
+        with patch.object(radar_store, "_iso", return_value="2026-12-23T12:00:00+00:00"):
+            third = radar_store._merge_product(self.product, second)
+        self.assertEqual(first["price_history_points"], 1)
+        self.assertEqual(second["price_history_points"], 1)
+        self.assertEqual(third["price_history_points"], 2)
+        self.assertEqual(third["trend_score"], 50.0)
+
+    def test_state_counts_are_read_from_private_blob_catalog(self):
+        radar_store.save_products([self.product], run_state={
+            "status": "completed",
+            "finished_at": "2026-12-23T18:00:00+00:00",
+            "errors": [],
+        })
+        status = radar_store.get_status()
+        self.assertEqual(status["total"], 1)
+        self.assertEqual(status["verified"], 1)
+        self.assertEqual(status["pending"], 0)
+        self.assertEqual(status["amazon"], 1)
+        self.assertEqual(status["aliexpress"], 0)
+        self.assertEqual(status["last_run"]["status"], "completed")
+        self.assertEqual(status["storage"], "vercel_blob_private")
+
+
+if __name__ == "__main__":
+    unittest.main()

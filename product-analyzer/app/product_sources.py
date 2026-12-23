@@ -227,8 +227,6 @@ def _public_product_page(url, platform):
             raise RuntimeError("La tienda devolvió un ciclo de redirección, normalmente causado por un inicio de sesión obligatorio.")
         seen_urls.add(normalized)
         headers = dict(BROWSER_HEADERS)
-        if platform == "amazon":
-            headers["Cookie"] = "i18n-prefs=COP; lc-main=es_US"
         if referer_url:
             headers["Referer"] = referer_url
         response = requests.get(current, headers=headers, timeout=15, allow_redirects=False)
@@ -246,6 +244,12 @@ def _public_product_page(url, platform):
         try:
             response.raise_for_status()
             html_body = response.text[:2_000_000]
+            lowered_body = html_body.casefold()
+            if any(marker in lowered_body for marker in (
+                "robot check", "captcha", "unusual traffic", "verify you are human",
+                "verify that you are human", "security verification", "access denied",
+            )):
+                raise RuntimeError("La tienda solicitó verificación; no se intenta eludir el bloqueo.")
             parser = _ProductHTML()
             parser.feed(html_body)
         finally:
@@ -349,6 +353,7 @@ def _public_product_page(url, platform):
     if not price and platform == "amazon":
         asin_match = ASIN_RE.search(urlsplit(current).path)
         if asin_match:
+            mob_resp = None
             try:
                 mob_resp = requests.get(
                     f"https://www.amazon.com/gp/aw/d/{asin_match.group(1).upper()}",
@@ -356,25 +361,33 @@ def _public_product_page(url, platform):
                         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
                         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                         "Accept-Language": "es-CO,es;q=0.9,en;q=0.8",
-                        "Cookie": "i18n-prefs=COP; lc-main=es_US",
                     },
                     timeout=15,
                 )
                 if mob_resp.ok:
                     mob_html = mob_resp.text[:1_500_000]
+                    lowered_mobile = mob_html.casefold()
+                    if any(marker in lowered_mobile for marker in ("robot check", "captcha", "unusual traffic", "verify you are human", "security verification", "access denied")):
+                        raise RuntimeError("La tienda solicitó verificación; no se intenta eludir el bloqueo.")
                     for pat in (
-                        r'id=["\'](?:corePriceDisplay_mobile_feature_div|apex_offerDisplay_mobile_feature_div|corePrice_feature_div)["\'][\s\S]{0,3500}?class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9.,]+)',
-                        r'class=["\']a-price\s+aok-align-center[^"\']*["\'][\s\S]{0,600}?class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9.,]+)',
-                        r'class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{2})?)',
+                        r'id=["\'](?:corePriceDisplay_mobile_feature_div|apex_offerDisplay_mobile_feature_div|corePrice_feature_div)["\'][\s\S]{0,3500}?class=["\']a-offscreen["\'][^>]*>\s*(COP|US\$|USD)\s*([0-9.,]+)',
+                        r'class=["\']a-price\s+aok-align-center[^"\']*["\'][\s\S]{0,600}?class=["\']a-offscreen["\'][^>]*>\s*(COP|US\$|USD)\s*([0-9.,]+)',
+                        r'class=["\']a-offscreen["\'][^>]*>\s*(COP|US\$|USD)\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{2})?)',
                     ):
                         m_mob = re.search(pat, mob_html, re.I)
-                        num_mob = _number(m_mob.group(1)) if m_mob else None
+                        num_mob = _number(m_mob.group(2)) if m_mob else None
                         if num_mob:
-                            price = m_mob.group(1)
-                            currency = "COP" if ("COP" in mob_html or num_mob >= 1000) else "USD"
+                            price = m_mob.group(2)
+                            code = m_mob.group(1).upper()
+                            currency = "COP" if code == "COP" else "USD"
                             break
+            except RuntimeError:
+                raise
             except Exception:
                 pass
+            finally:
+                if mob_resp is not None:
+                    mob_resp.close()
 
     if not price:
         for pat in (
@@ -399,7 +412,7 @@ def _public_product_page(url, platform):
 
     if not currency and price:
         m_curr = re.search(r'"currencyCode"\s*:\s*"([A-Z]{3})"', html_body)
-        currency = m_curr.group(1) if m_curr else ("USD" if "amazon.com" in current else None)
+        currency = m_curr.group(1) if m_curr else None
 
     if not gallery:
         for pat in (
@@ -430,6 +443,7 @@ def _public_product_page(url, platform):
         "seller": seller,
         "seller_url": urljoin(current, seller_url) if seller_url else None,
         "resolved_url": current,
+        "_field_sources": {"category": "public_product_page" if category else "title_inference"},
     }
 
 
@@ -474,7 +488,7 @@ def enrich_product(product, force=False):
                 field_sources[field] = "user"
         metadata["field_sources"] = field_sources
         curr_val = str(product.get("currency") or "").strip().upper()
-        missing = ["currency"] if (curr_val in {"", "UNK", "N/D"} or ("currency" not in manual_fields and curr_val == "USD" and product.get("price") is not None)) else []
+        missing = ["currency"] if curr_val in {"", "UNK", "N/D"} else []
         metadata.update({"enrichment_status": "complete" if not missing else "partial", "enrichment_version": ENRICHMENT_VERSION, "missing_fields": missing})
         product["source_metadata"] = metadata
         return product
@@ -519,7 +533,7 @@ def enrich_product(product, force=False):
                 except (TypeError, ValueError):
                     price_matches = False
         currency_matches = bool(page_currency and (not product.get("currency") or page_currency == str(product.get("currency") or "").upper()))
-        category_verified = bool(page.get("category") or product.get("category") in ALLOWED_CATEGORIES)
+        category_verified = bool(page_sources.get("category", "public_product_page" if page.get("category") else None) == "public_product_page" or field_sources.get("category") == "user")
         refresh_verified = bool(
             page.get("title") and page_price is not None and page_currency
             and page.get("image_url") and category_verified and price_matches and currency_matches
@@ -539,9 +553,9 @@ def enrich_product(product, force=False):
             if page.get(key) is not None and field not in manual_fields:
                 field_sources[field] = page_sources.get(key, "public_product_page")
         if product.get("category") in ALLOWED_CATEGORIES and "category" not in field_sources:
-            field_sources["category"] = "public_product_page"
+            field_sources["category"] = "title_inference"
         metadata["field_sources"] = field_sources
-        category_verified = field_sources.get("category") in {"public_product_page", "user", "title_inference", "discovery"} or product.get("category") in ALLOWED_CATEGORIES
+        category_verified = field_sources.get("category") in {"public_product_page", "user"}
         has_complete_data = bool(
             product.get("title") and not _is_placeholder_title(product.get("title"))
             and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"}

@@ -44,6 +44,68 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["image_url"], "https://images.example/tenis.jpg")
         self.assertEqual(result["rating"], 4.7)
         self.assertEqual(result["reviews_count"], 120)
+        self.assertEqual(result["_field_sources"]["category"], "title_inference")
+        response.close.assert_called_once()
+
+    def test_public_page_does_not_infer_usd_when_currency_is_absent(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.text = '<html><meta property="product:price:amount" content="17"><meta property="og:title" content="Producto de prueba"></html>'
+        with patch.object(product_sources.requests, "get", return_value=response):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertEqual(result["price"], 17)
+        self.assertIsNone(result["currency"])
+        response.close.assert_called_once()
+
+    def test_mobile_page_does_not_guess_currency_from_dollar_symbol_or_cop_text(self):
+        main_response = MagicMock()
+        main_response.status_code = 200
+        main_response.text = '<html><meta property="og:title" content="Producto de prueba"></html>'
+        mobile_response = MagicMock()
+        mobile_response.status_code = 200
+        mobile_response.ok = True
+        mobile_response.text = '<div id="corePriceDisplay_mobile_feature_div"><span class="a-offscreen">$17.00</span></div><span>Conversión COP</span>'
+        with patch.object(product_sources.requests, "get", side_effect=[main_response, mobile_response]):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertIsNone(result["price"])
+        self.assertIsNone(result["currency"])
+        main_response.close.assert_called_once()
+
+    def test_mobile_page_accepts_explicit_usd_currency(self):
+        main_response = MagicMock()
+        main_response.status_code = 200
+        main_response.text = '<html><meta property="og:title" content="Producto de prueba"></html>'
+        mobile_response = MagicMock()
+        mobile_response.status_code = 200
+        mobile_response.ok = True
+        mobile_response.text = '<div id="corePriceDisplay_mobile_feature_div"><span class="a-offscreen">US$17.00</span></div>'
+        with patch.object(product_sources.requests, "get", side_effect=[main_response, mobile_response]):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertEqual(result["price"], 17.0)
+        self.assertEqual(result["currency"], "USD")
+        main_response.close.assert_called_once()
+
+    def test_mobile_marketplace_challenge_is_reported_and_closed(self):
+        main_response = MagicMock()
+        main_response.status_code = 200
+        main_response.text = '<html><meta property="og:title" content="Producto de prueba"></html>'
+        mobile_response = MagicMock()
+        mobile_response.status_code = 200
+        mobile_response.ok = True
+        mobile_response.text = '<html><title>Robot Check</title>Verify you are human</html>'
+        with patch.object(product_sources.requests, "get", side_effect=[main_response, mobile_response]):
+            with self.assertRaisesRegex(RuntimeError, "solicitó verificación"):
+                product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        main_response.close.assert_called_once()
+        mobile_response.close.assert_called_once()
+
+    def test_marketplace_verification_page_is_not_treated_as_empty_product(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.text = '<html><title>Robot Check</title><body>Verify you are human</body></html>'
+        with patch.object(product_sources.requests, "get", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "solicitó verificación"):
+                product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
         response.close.assert_called_once()
 
     def test_enrich_product_uses_public_page_and_preserves_user_values(self):
@@ -88,6 +150,36 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["source_metadata"]["field_sources"]["image_url"], "public_product_page")
         self.assertEqual(result["source_metadata"]["field_sources"]["currency"], "user")
         self.assertNotIn("network_enrichment_disabled", result["source_metadata"])
+
+    def test_search_inferred_category_does_not_complete_product_verification(self):
+        product = {
+            "platform": "amazon",
+            "external_id": "B012345678",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+            "title": "Auriculares Bluetooth",
+            "category": "accesorios",
+            "source_metadata": {"field_sources": {"category": "discovery"}},
+        }
+        page = {
+            "resolved_url": product["product_url"],
+            "title": "Auriculares Bluetooth",
+            "price": 19.99,
+            "previous_price": None,
+            "currency": "USD",
+            "image_url": "https://images.example/headphones.jpg",
+            "gallery_urls": ["https://images.example/headphones.jpg"],
+            "description": "Auriculares",
+            "rating": None,
+            "reviews_count": None,
+            "category": None,
+            "seller": None,
+            "seller_url": None,
+        }
+        with patch.object(product_sources, "_public_product_page", return_value=page):
+            result = product_sources.enrich_product(product, force=True)
+        self.assertEqual(result["source_metadata"]["field_sources"]["category"], "title_inference")
+        self.assertEqual(result["source_metadata"]["enrichment_status"], "partial")
+        self.assertFalse(result["source_metadata"]["catalog_refresh_verified"])
 
     def test_complete_user_supplied_product_does_not_refetch_page(self):
         product = {

@@ -405,6 +405,21 @@ def pipeline_cron(authorization: str = Header(default="", alias="Authorization")
     from job_runner import run_job
     return run_job("pipeline", include_result=True)
 
+@core_router.get("/radar/cron")
+def radar_cron(authorization: str = Header(default="", alias="Authorization")):
+    expected = (os.getenv("CRON_SECRET") or "").strip()
+    supplied = authorization.removeprefix("Bearer ").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="CRON_SECRET no está configurado")
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Cron no autorizado")
+    from marketplace_ingestion import run_marketplace_ingestion
+    try:
+        return {"status": "ok", "results": run_marketplace_ingestion(target_per_platform=5)}
+    except Exception as exc:
+        logger.exception("Central Radar scheduled discovery failed")
+        raise HTTPException(status_code=503, detail=f"Radar discovery failed: {type(exc).__name__}") from exc
+
 
 @core_router.post("/catalog/sync", dependencies=[Depends(require_admin)])
 def sync_catalog():
@@ -1275,7 +1290,7 @@ def top_opportunities(limit: int = Query(12, ge=1, le=50)):
                   AND p.image_url IS NOT NULL
                   AND p.image_url <> ''
                   AND p.image_url !~* '(\\.svg($|\\?)|01rrzVoKd5L|placeholder|example\\.com|enlace-de-la-imagen\\.jpg)'
-                  AND LOWER(p.image_url) NOT LIKE '%enlace-de-la-imagen.jpg%'
+                  AND LOWER(p.image_url) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
                   AND p.product_url IS NOT NULL
                   AND p.product_url <> ''
                   AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
