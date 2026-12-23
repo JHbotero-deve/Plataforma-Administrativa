@@ -64,6 +64,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
 
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=fail_amazon),
+            patch.object(marketplace_ingestion, "save_products", return_value=[]),
             patch("radar_store.save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
@@ -76,6 +77,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
     def test_empty_discovery_is_recorded_in_radar_state(self):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
+            patch.object(marketplace_ingestion, "save_products", return_value=[]),
             patch("radar_store.save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
@@ -131,6 +133,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.dict("os.environ", {"CENTRAL_INGESTION_ROTATION": "slot"}, clear=True),
             patch.object(marketplace_ingestion.time, "time", return_value=7200 * 3),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
+            patch.object(marketplace_ingestion, "save_products", return_value=[]),
             patch("radar_store.save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5)
