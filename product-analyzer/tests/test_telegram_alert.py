@@ -316,7 +316,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
         search.assert_called_once_with(
             "auriculares",
             limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "8")),
-            category="otros",
+            category="accesorios",
             platforms=("amazon", "aliexpress"),
         )
 
