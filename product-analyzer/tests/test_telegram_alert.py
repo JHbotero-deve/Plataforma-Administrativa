@@ -216,6 +216,16 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertIn("Rating: N/D | Reseñas: N/D | Ventas: N/D", message)
         self.assertIn("Oportunidad: N/D/100", message)
 
+    def test_price_is_hidden_when_currency_has_no_verified_source(self):
+        message = telegram_alert._format_product({
+            "title": "Producto",
+            "price": 17,
+            "currency": "COP",
+            "source_metadata": {"field_sources": {"price": "public_product_page"}},
+        })
+        self.assertIn("Precio: N/D", message)
+        self.assertIn("moneda verificada", message)
+
     def test_verified_metrics_are_displayed_only_with_field_provenance(self):
         message = telegram_alert._format_product({
             "title": "Auriculares",
