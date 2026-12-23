@@ -13,7 +13,7 @@ Neon sigue siendo la base de datos de la plataforma Central, pero no se utiliza 
 - `radar/runs/`: historial de ejecuciones.
 - `radar/locks/catalog.json`: bloqueo de escritura para evitar que dos ejecuciones sobrescriban el catálogo al mismo tiempo.
 
-El catálogo conserva productos parciales cuando la tienda solo expone una URL o parte de sus metadatos. Los precios, monedas, imágenes, vendedores, rating, reseñas y descuentos solo se presentan como verificados cuando tienen procedencia verificable. El score de oportunidad queda como N/D mientras falten métricas necesarias.
+El catálogo conserva productos parciales cuando la tienda solo expone una URL o parte de sus metadatos. Los precios, monedas, imágenes, vendedores, rating y reseñas solo se presentan como verificados cuando tienen procedencia verificable. El descuento anunciado por la tienda se distingue del descuento observado por Radar: el score usa únicamente cambios de precio observados en al menos dos lecturas separadas por dos horas. El score de oportunidad queda como N/D mientras falten métricas necesarias.
 
 ## Descubrimiento
 
