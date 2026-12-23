@@ -205,7 +205,7 @@ def _broadcast_top_verified_offers(limit: int = 1):
             featured_filter = ""
             if categories:
                 category_filter = "AND LOWER(c.name) = ANY(%s)"
-                params.insert(0, categories)
+                params.append(categories)
             else:
                 featured_filter = """
                   AND p.previous_price > p.current_price
