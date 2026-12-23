@@ -46,6 +46,25 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["reviews_count"], 120)
         response.close.assert_called_once()
 
+    def test_public_page_does_not_infer_usd_when_currency_is_absent(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.text = '<html><meta property="product:price:amount" content="17"><meta property="og:title" content="Producto de prueba"></html>'
+        with patch.object(product_sources.requests, "get", return_value=response):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertEqual(result["price"], 17)
+        self.assertIsNone(result["currency"])
+        response.close.assert_called_once()
+
+    def test_marketplace_verification_page_is_not_treated_as_empty_product(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.text = '<html><title>Robot Check</title><body>Verify you are human</body></html>'
+        with patch.object(product_sources.requests, "get", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "solicitó verificación"):
+                product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        response.close.assert_called_once()
+
     def test_enrich_product_uses_public_page_and_preserves_user_values(self):
         product = {
             "platform": "amazon",
