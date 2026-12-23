@@ -1,5 +1,12 @@
 {
   "dependencies": {
     "@vercel/speed-insights": "^2.0.0"
-  }
+  },
+  "devDependencies": {
+    "turbo": "2.11.7"
+  },
+  "workspaces": [
+    "product-analyzer/headphones"
+  ],
+  "packageManager": "npm@11.21.3"
 }
