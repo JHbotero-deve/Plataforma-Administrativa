@@ -128,6 +128,13 @@ def _clean_product(product, existing=None):
     incoming = dict(product or {})
     metadata = dict(item.get("source_metadata") or {})
     new_metadata = dict(incoming.get("source_metadata") or {})
+    seller = incoming.get("seller")
+    if isinstance(seller, dict):
+        incoming.setdefault("seller_name", seller.get("name"))
+        incoming.setdefault("seller_url", seller.get("url") or seller.get("@id"))
+        new_metadata.setdefault("field_sources", {}).setdefault("seller_name", new_metadata.get("field_sources", {}).get("seller"))
+    if incoming.get("gallery_urls") and not incoming.get("image_gallery"):
+        incoming["image_gallery"] = incoming["gallery_urls"]
     field_sources = dict(metadata.get("field_sources") or {})
     new_sources = dict(new_metadata.get("field_sources") or {})
     fields = (
@@ -287,7 +294,8 @@ def get_products(query=None, limit=25, platform=None, verified_only=False):
             continue
         if verified_only and item.get("status") != "verified":
             continue
-        if clean_query and clean_query not in " ".join((str(item.get("title") or ""), str(item.get("category") or ""), str(item.get("description") or "")).casefold().split()):
+        searchable = " ".join(str(value or "").casefold() for value in (item.get("title"), item.get("category"), item.get("description")))
+        if clean_query and clean_query not in searchable:
             continue
         if item.get("product_url"):
             selected.append(item)
