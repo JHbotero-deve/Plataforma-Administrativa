@@ -251,10 +251,12 @@ def _format_product(p):
     seller_name = str(p.get("seller_name") or seller.get("name") or "").strip()
     seller_url = _product_link(p.get("seller_url") or seller.get("url"))
     description = " ".join(str(p.get("description") or "").split())
-    missing = list(p.get("missing_fields") or [])
-    if price is None and "precio" not in missing:
+    missing_raw = list(p.get("missing_fields") or [])
+    missing_labels = {"title": "título", "price": "precio", "currency": "moneda", "image_url": "imagen", "category": "categoría", "previous_price": "precio anterior"}
+    missing = [missing_labels.get(str(field), str(field)) for field in missing_raw]
+    if price is None and "precio verificado" not in missing:
         missing.append("precio verificado")
-    if currency == "N/D" and "moneda" not in missing:
+    if currency == "N/D" and "moneda verificada" not in missing:
         missing.append("moneda verificada")
     if not _has_product_image(p) and "imágenes" not in missing:
         missing.append("imágenes")
