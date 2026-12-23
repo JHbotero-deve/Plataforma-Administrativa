@@ -89,9 +89,13 @@ def _enrich_candidate(candidate, platform, category, query):
         return item
 
 
-def _status(received, saved, errors):
-    if saved:
+def _status(received, saved, errors, verified=0):
+    if verified and errors:
+        return "partial"
+    if verified:
         return "completed"
+    if saved:
+        return "pending_verification"
     if errors:
         return "error"
     if received:
@@ -176,7 +180,14 @@ def search_and_import(query, limit=4, category="otros", platforms=("amazon", "al
             item.update(stored)
     verified = sum(1 for item in saved_records if item.get("status") == "verified")
     received_total = sum(item["received"] for item in results.values())
-    final_status = "completed" if verified else ("pending_verification" if saved_records else ("error" if errors else ("rejected" if received_total else "empty")))
+    final_status = (
+        "partial" if verified and errors else
+        "completed" if verified else
+        "pending_verification" if saved_records else
+        "error" if errors else
+        "rejected" if received_total else
+        "empty"
+    )
     return {
         "status": final_status,
         "query": clean_query,
@@ -264,14 +275,19 @@ def run_marketplace_ingestion(target_per_platform=3, categories=None):
         result[platform]["verified_and_saved"] = verified
         result[platform]["pending_public_verification"] = len(rows) - verified
         result[platform]["saved_to_radar"] = len(rows)
-        result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"])
+        result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"], verified)
     from radar_store import save_run_state
-    final_status = "completed" if any(item["verified_and_saved"] for item in result.values()) else (
-        "pending_verification" if any(item["saved_to_radar"] for item in result.values()) else (
-            "error" if any(item["errors"] for item in result.values()) else (
-                "rejected" if any(item["received"] for item in result.values()) else "empty"
-            )
-        )
+    has_verified = any(item["verified_and_saved"] for item in result.values())
+    has_saved = any(item["saved_to_radar"] for item in result.values())
+    has_errors = any(item["errors"] for item in result.values())
+    has_received = any(item["received"] for item in result.values())
+    final_status = (
+        "partial" if has_verified and has_errors else
+        "completed" if has_verified else
+        "pending_verification" if has_saved else
+        "error" if has_errors else
+        "rejected" if has_received else
+        "empty"
     )
     save_run_state({
         "type": "scheduled_discovery" if not categories else "manual_refill",
