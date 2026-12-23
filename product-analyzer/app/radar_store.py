@@ -128,15 +128,19 @@ def _clean_product(product, existing=None):
     incoming = dict(product or {})
     metadata = dict(item.get("source_metadata") or {})
     new_metadata = dict(incoming.get("source_metadata") or {})
+    new_sources = new_metadata.get("field_sources")
+    if not isinstance(new_sources, dict):
+        new_sources = {}
     seller = incoming.get("seller")
     if isinstance(seller, dict):
         incoming.setdefault("seller_name", seller.get("name"))
         incoming.setdefault("seller_url", seller.get("url") or seller.get("@id"))
-        new_metadata.setdefault("field_sources", {}).setdefault("seller_name", new_metadata.get("field_sources", {}).get("seller"))
+        if new_sources.get("seller"):
+            new_sources.setdefault("seller_name", new_sources["seller"])
     if incoming.get("gallery_urls") and not incoming.get("image_gallery"):
         incoming["image_gallery"] = incoming["gallery_urls"]
+    new_metadata["field_sources"] = new_sources
     field_sources = dict(metadata.get("field_sources") or {})
-    new_sources = dict(new_metadata.get("field_sources") or {})
     fields = (
         "title", "price", "previous_price", "currency", "image_url", "description",
         "rating", "reviews_count", "sales_estimate", "category", "seller_name", "seller_url",
