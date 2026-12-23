@@ -57,6 +57,34 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertIsNone(result["currency"])
         response.close.assert_called_once()
 
+    def test_mobile_page_does_not_guess_currency_from_dollar_symbol_or_cop_text(self):
+        main_response = MagicMock()
+        main_response.status_code = 200
+        main_response.text = '<html><meta property="og:title" content="Producto de prueba"></html>'
+        mobile_response = MagicMock()
+        mobile_response.status_code = 200
+        mobile_response.ok = True
+        mobile_response.text = '<div id="corePriceDisplay_mobile_feature_div"><span class="a-offscreen">$17.00</span></div><span>Conversión COP</span>'
+        with patch.object(product_sources.requests, "get", side_effect=[main_response, mobile_response]):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertIsNone(result["price"])
+        self.assertIsNone(result["currency"])
+        main_response.close.assert_called_once()
+
+    def test_mobile_page_accepts_explicit_usd_currency(self):
+        main_response = MagicMock()
+        main_response.status_code = 200
+        main_response.text = '<html><meta property="og:title" content="Producto de prueba"></html>'
+        mobile_response = MagicMock()
+        mobile_response.status_code = 200
+        mobile_response.ok = True
+        mobile_response.text = '<div id="corePriceDisplay_mobile_feature_div"><span class="a-offscreen">US$17.00</span></div>'
+        with patch.object(product_sources.requests, "get", side_effect=[main_response, mobile_response]):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertEqual(result["price"], 17.0)
+        self.assertEqual(result["currency"], "USD")
+        main_response.close.assert_called_once()
+
     def test_marketplace_verification_page_is_not_treated_as_empty_product(self):
         response = MagicMock()
         response.status_code = 200
