@@ -274,6 +274,14 @@ def search_public_marketplace(
 
 
 def _direct_search_fallback(
+def _is_public_access_challenge(content: str) -> bool:
+    body = str(content or "").casefold()
+    return any(marker in body for marker in (
+        "captcha", "robot check", "unusual traffic", "verify you are human",
+        "automated access", "access denied", "security verification",
+    ))
+
+
     platform: str,
     clean_query: str,
     max_items: int,
@@ -285,8 +293,9 @@ def _direct_search_fallback(
         if platform == "amazon":
             url = f"https://www.amazon.com/gp/aw/s?k={quote(clean_query)}"
             resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
-            if not resp.ok:
-                return results
+            resp.raise_for_status()
+            if _is_public_access_challenge(resp.text):
+                raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
             asins = [
                 asin
                 for asin in dict.fromkeys(re.findall(r'data-asin="([A-Z0-9]{10})"', resp.text))
@@ -341,8 +350,9 @@ def _direct_search_fallback(
                         },
                     }
                 )
-    except Exception as exc:
+    except (requests.RequestException, RuntimeError) as exc:
         logger.warning(
             "Fallo en búsqueda directa pública (%s, q=%r): %s", platform, clean_query, exc
         )
+        raise
     return results
