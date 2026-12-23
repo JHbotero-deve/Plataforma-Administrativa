@@ -165,7 +165,7 @@ def run_pipeline():
     finally:
         conn.close()
 
-    telegram_result = _broadcast_top_verified_offers(limit=os.getenv("CENTRAL_TELEGRAM_PER_SECTION", "1"))
+    telegram_result = {"status": "disabled_catalog_source"}
     print("== Ciclo de catálogo completo ==")
     return {"discovery": discovery, "published": published, "telegram": telegram_result}
 
