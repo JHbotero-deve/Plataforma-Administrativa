@@ -84,14 +84,32 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
         self.assertEqual(results[0]["external_id"], "B000000003")
         self.assertEqual(results[0]["source_metadata"]["discovery_source"], "duckduckgo_public_html")
 
-    def test_duckduckgo_challenge_is_reported_instead_of_being_bypassed(self):
+    def test_duckduckgo_challenge_does_not_block_independent_marketplace_search(self):
         import xml.etree.ElementTree as ET
         response = MagicMock(ok=True, text='<div class="anomaly-modal">Verify you are human</div>')
+        candidate = {
+            "platform": "amazon",
+            "external_id": "B000000004",
+            "title": "Auriculares de prueba",
+            "product_url": "https://www.amazon.com/dp/B000000004",
+        }
         with (
             patch.object(public_marketplace_search, "_fetch_rss_root", return_value=ET.fromstring("<rss><channel /></rss>")),
             patch.object(public_marketplace_search.requests, "get", return_value=response),
+            patch.object(public_marketplace_search, "_direct_search_fallback", return_value=[candidate]) as direct,
         ):
-            with self.assertRaisesRegex(RuntimeError, "solicitó verificación"):
+            results = public_marketplace_search.search_public_marketplace("amazon", "auriculares")
+        self.assertEqual(results, [candidate])
+        direct.assert_called_once_with("amazon", "auriculares", 2, set())
+
+    def test_marketplace_challenge_is_still_reported_without_bypass(self):
+        import xml.etree.ElementTree as ET
+        with (
+            patch.object(public_marketplace_search, "_fetch_rss_root", return_value=ET.fromstring("<rss><channel /></rss>")),
+            patch.object(public_marketplace_search, "_duckduckgo_search", side_effect=RuntimeError("El buscador público solicitó verificación; se omite sin intentar eludirla.")),
+            patch.object(public_marketplace_search.requests, "get", return_value=MagicMock(ok=True, text="Robot Check: verify you are human")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "tienda solicitó verificación"):
                 public_marketplace_search.search_public_marketplace("amazon", "auriculares")
 
     def test_search_falls_back_to_domain_query_when_path_query_has_no_results(self):
