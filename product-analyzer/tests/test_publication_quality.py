@@ -12,6 +12,7 @@ class PublicationQualityTests(unittest.TestCase):
             self.assertEqual(publications.list_publications(request=MagicMock(), limit=50), [])
         query = cursor.execute.call_args.args[0]
         self.assertIn("pc.is_published = TRUE", query)
+        self.assertIn("p.is_active = TRUE", query)
         self.assertIn("field_sources'->>'previous_price' IN", query)
         self.assertIn("pc.sale_price = p.current_price", query)
         self.assertIn("ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) > 40", query)
