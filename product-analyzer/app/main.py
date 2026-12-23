@@ -177,7 +177,7 @@ def run_pipeline():
     finally:
         conn.close()
 
-    telegram_result = _broadcast_top_verified_offers(limit=int(os.getenv("CENTRAL_TELEGRAM_PER_SECTION", "1")))
+    telegram_result = _broadcast_top_verified_offers(limit=os.getenv("CENTRAL_TELEGRAM_PER_SECTION", "1"))
     print("== Ciclo de catálogo completo ==")
     return {"discovery": discovery, "published": published, "telegram": telegram_result}
 
@@ -219,7 +219,7 @@ def _broadcast_top_verified_offers(limit: int = 1):
                     SELECT p.id, COALESCE(pc.title, p.title) AS title,
                            p.current_price, p.previous_price, p.currency,
                            COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) AS image_url,
-                           COALESCE(p.affiliate_url, NULLIF(pc.product_url, ''), p.product_url) AS final_url,
+                           COALESCE(NULLIF(p.affiliate_url, ''), NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) AS final_url,
                            pl.name AS platform, c.name AS category,
                            COALESCE(s.opportunity_score, pc.opportunity_score, 0) AS opportunity_score
                     FROM published_cards pc
@@ -234,7 +234,7 @@ def _broadcast_top_verified_offers(limit: int = 1):
                       AND COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) IS NOT NULL
                       AND COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) !~* '{_BAD_IMAGE_SQL}'
                       AND COALESCE(NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) IS NOT NULL
-                      AND p.title IS NOT NULL AND p.title <> ''
+                      AND COALESCE(NULLIF(pc.title, ''), NULLIF(p.title, '')) IS NOT NULL
                       AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
                       AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
                       AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
