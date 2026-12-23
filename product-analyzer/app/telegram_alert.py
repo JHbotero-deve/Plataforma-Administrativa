@@ -320,7 +320,7 @@ def _send_imported(token, chat_id, product_id, payload, score, header):
             )
         )
         return _send(token, chat_id, msg)
-    if isinstance(payload, dict) and payload.get("published_in_central") is not None:
+    if isinstance(payload, dict) and payload.get("product_url") and payload.get("platform"):
         if not _send(token, chat_id, header):
             return False
         return _send_product(token, chat_id, payload)
