@@ -154,6 +154,16 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(send.call_args.args[2], "Usa /help.")
 
+    def test_url_first_queue_does_not_guess_marketplace_currency(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            queue = Path(directory) / "queue.jsonl"
+            with patch.object(telegram_alert, "_queue_path", return_value=queue):
+                amazon = telegram_alert._enqueue_url_first("https://www.amazon.com/dp/B000000001")
+                aliexpress = telegram_alert._enqueue_url_first("https://www.aliexpress.com/item/1005001234567890.html")
+        self.assertIsNone(amazon["currency"])
+        self.assertIsNone(aliexpress["currency"])
+
     def test_add_accepts_a_plain_product_url(self):
         product = {
             "platform": "amazon",
