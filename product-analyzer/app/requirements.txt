@@ -10,3 +10,4 @@ opentelemetry-exporter-otlp>=1.27.0,<2.0
 opentelemetry-instrumentation-fastapi>=0.48b0,<1.0
 opentelemetry-instrumentation-psycopg2>=0.48b0,<1.0
 opentelemetry-instrumentation-requests>=0.48b0,<1.0
+vercel-blob>=0.5.0,<1.0
