@@ -85,6 +85,20 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["currency"], "USD")
         main_response.close.assert_called_once()
 
+    def test_mobile_marketplace_challenge_is_reported_and_closed(self):
+        main_response = MagicMock()
+        main_response.status_code = 200
+        main_response.text = '<html><meta property="og:title" content="Producto de prueba"></html>'
+        mobile_response = MagicMock()
+        mobile_response.status_code = 200
+        mobile_response.ok = True
+        mobile_response.text = '<html><title>Robot Check</title>Verify you are human</html>'
+        with patch.object(product_sources.requests, "get", side_effect=[main_response, mobile_response]):
+            with self.assertRaisesRegex(RuntimeError, "solicitó verificación"):
+                product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        main_response.close.assert_called_once()
+        mobile_response.close.assert_called_once()
+
     def test_marketplace_verification_page_is_not_treated_as_empty_product(self):
         response = MagicMock()
         response.status_code = 200
