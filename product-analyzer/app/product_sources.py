@@ -360,22 +360,25 @@ def _public_product_page(url, platform):
                         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
                         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                         "Accept-Language": "es-CO,es;q=0.9,en;q=0.8",
-                        "Cookie": "i18n-prefs=COP; lc-main=es_US",
                     },
                     timeout=15,
                 )
                 if mob_resp.ok:
                     mob_html = mob_resp.text[:1_500_000]
+                    lowered_mobile = mob_html.casefold()
+                    if any(marker in lowered_mobile for marker in ("robot check", "captcha", "unusual traffic", "verify you are human", "security verification", "access denied")):
+                        raise RuntimeError("La tienda solicitó verificación; no se intenta eludir el bloqueo.")
                     for pat in (
-                        r'id=["\'](?:corePriceDisplay_mobile_feature_div|apex_offerDisplay_mobile_feature_div|corePrice_feature_div)["\'][\s\S]{0,3500}?class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9.,]+)',
-                        r'class=["\']a-price\s+aok-align-center[^"\']*["\'][\s\S]{0,600}?class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9.,]+)',
-                        r'class=["\']a-offscreen["\'][^>]*>\s*(?:COP|US\$|\$)\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{2})?)',
+                        r'id=["\'](?:corePriceDisplay_mobile_feature_div|apex_offerDisplay_mobile_feature_div|corePrice_feature_div)["\'][\s\S]{0,3500}?class=["\']a-offscreen["\'][^>]*>\s*(COP|US\$|USD)\s*([0-9.,]+)',
+                        r'class=["\']a-price\s+aok-align-center[^"\']*["\'][\s\S]{0,600}?class=["\']a-offscreen["\'][^>]*>\s*(COP|US\$|USD)\s*([0-9.,]+)',
+                        r'class=["\']a-offscreen["\'][^>]*>\s*(COP|US\$|USD)\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{2})?)',
                     ):
                         m_mob = re.search(pat, mob_html, re.I)
-                        num_mob = _number(m_mob.group(1)) if m_mob else None
+                        num_mob = _number(m_mob.group(2)) if m_mob else None
                         if num_mob:
-                            price = m_mob.group(1)
-                            currency = "COP" if ("COP" in mob_html or num_mob >= 1000) else "USD"
+                            price = m_mob.group(2)
+                            code = m_mob.group(1).upper()
+                            currency = "COP" if code == "COP" else "USD"
                             break
             except Exception:
                 pass
