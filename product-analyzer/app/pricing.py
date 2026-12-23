@@ -210,7 +210,7 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
     )
     metadata = product.get("source_metadata") or {}
     missing_fields = set(metadata.get("missing_fields") or [])
-    if missing_fields.intersection({"title", "price", "currency", "image_url"}):
+    if missing_fields.intersection({"title", "price", "currency", "image_url", "previous_price"}):
         _unpublish_catalog_product(conn, product_id, commit)
         return None
 
@@ -240,12 +240,10 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         category=product.get("category"),
         platform=product.get("platform"),
     )
-    is_verified_offer = bool(offer)
     if not offer:
-        est_comm = estimate_affiliate_commission(
-            price, category=product.get("category"), platform=product.get("platform")
-        )
-        offer = {"discount_pct": 0.0, "estimated_commission": est_comm}
+        _unpublish_catalog_product(conn, product_id, commit)
+        return None
+    is_verified_offer = True
 
     platform_label = str(product.get("platform") or "marketplace").replace("_", " ").title()
     price_display = _format_price(price, currency)
@@ -287,5 +285,5 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         "sale_price": price,
         "discount_pct": offer["discount_pct"],
         "estimated_commission": offer["estimated_commission"],
-        "publication_type": "offer" if is_verified_offer else "listing",
+        "publication_type": "offer",
     }
