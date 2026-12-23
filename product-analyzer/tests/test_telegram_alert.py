@@ -384,7 +384,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
         search.assert_called_once_with(
             "auriculares",
-            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "8")),
+            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")),
             category="accesorios",
             platforms=("amazon", "aliexpress"),
         )
