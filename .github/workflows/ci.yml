@@ -52,12 +52,13 @@ jobs:
               login_html = Path("product-analyzer/frontend/admin-login.html").read_text(encoding="utf-8")
               login_scripts = re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", login_html)
               login_code = "\n".join([script for script in login_scripts if script.strip()])
+              normalized_login = re.sub(r"\\s+", "", login_code)
               required_redirect_checks = (
                   "window.location.replace(safeNext())",
-                  'new URLSearchParams(window.location.search)',
+                  "newURLSearchParams(window.location.search)",
                   'next.startsWith("/")&&!next.startsWith("//")?next:"/admin"',
               )
-              if any(check not in login_code for check in required_redirect_checks):
+              if any(check not in normalized_login for check in required_redirect_checks):
                   raise SystemExit("Admin login must use the validated same-origin /admin redirect.")
               Path("/tmp/central-admin-login.js").write_text(login_code, encoding="utf-8")
               subprocess.run(["node", "--check", "/tmp/central-admin-login.js"], check=True)
