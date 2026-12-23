@@ -29,8 +29,8 @@ DISCOVERY_QUERIES = (
     ("ferreteria", "herramientas hogar"),
 )
 PRODUCT_URL_RE = {
-    "amazon": re.compile(r"^https://(?:www\\.)?amazon\\.[a-z.]+/(?:dp|gp/product|gp/aw/d)/[A-Z0-9]{10}(?:[/?#]|$)", re.I),
-    "aliexpress": re.compile(r"^https://(?:(?:www|[a-z]{2})\\.)?aliexpress\\.[a-z.]+/item/\\d+(?:\\.html)?(?:[/?#]|$)", re.I),
+    "amazon": re.compile(r"^https://(?:www\.)?amazon\.[a-z.]+/(?:dp|gp/product|gp/aw/d)/[A-Z0-9]{10}(?:[/?#]|$)", re.I),
+    "aliexpress": re.compile(r"^https://(?:(?:www|[a-z]{2})\.)?aliexpress\.[a-z.]+/item/\d+(?:\.html)?(?:[/?#]|$)", re.I),
 }
 
 
