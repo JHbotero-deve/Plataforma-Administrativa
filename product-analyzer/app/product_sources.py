@@ -523,7 +523,7 @@ def enrich_product(product, force=False):
                 except (TypeError, ValueError):
                     price_matches = False
         currency_matches = bool(page_currency and (not product.get("currency") or page_currency == str(product.get("currency") or "").upper()))
-        category_verified = bool(page.get("category") or product.get("category") in ALLOWED_CATEGORIES)
+        category_verified = bool(page.get("category") or field_sources.get("category") == "user")
         refresh_verified = bool(
             page.get("title") and page_price is not None and page_currency
             and page.get("image_url") and category_verified and price_matches and currency_matches
@@ -543,9 +543,9 @@ def enrich_product(product, force=False):
             if page.get(key) is not None and field not in manual_fields:
                 field_sources[field] = page_sources.get(key, "public_product_page")
         if product.get("category") in ALLOWED_CATEGORIES and "category" not in field_sources:
-            field_sources["category"] = "public_product_page"
+            field_sources["category"] = "title_inference"
         metadata["field_sources"] = field_sources
-        category_verified = field_sources.get("category") in {"public_product_page", "user", "title_inference", "discovery"} or product.get("category") in ALLOWED_CATEGORIES
+        category_verified = field_sources.get("category") in {"public_product_page", "user"}
         has_complete_data = bool(
             product.get("title") and not _is_placeholder_title(product.get("title"))
             and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"}
