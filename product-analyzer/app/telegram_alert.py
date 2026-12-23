@@ -230,7 +230,7 @@ def _format_product(p):
     sales = html.escape(str(sales_value if sales_value is not None else "N/D")[:20])
     demand_known = any(value is not None for value in (rating_value, reviews_value, sales_value))
     try:
-        trend_known = int(metadata.get("price_history_points") or 0) >= 2
+        trend_known = int(p.get("price_history_points") or metadata.get("price_history_points") or 0) >= 2
     except (TypeError, ValueError):
         trend_known = False
     url = _product_link(p.get("affiliate_url") or p.get("product_url")) or _store_link()
@@ -572,6 +572,7 @@ def _top_products(limit=25):
                        COALESCE(s.price_score, 0) AS price_score,
                        COALESCE(s.demand_score, 0) AS demand_score,
                        COALESCE(s.trend_score, 0) AS trend_score,
+                       (SELECT COUNT(*) FROM price_history ph WHERE ph.product_id = p.id) AS price_history_points,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
@@ -603,6 +604,7 @@ def _search_products(term, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50")
                        COALESCE(s.price_score, 0) AS price_score,
                        COALESCE(s.demand_score, 0) AS demand_score,
                        COALESCE(s.trend_score, 0) AS trend_score,
+                       (SELECT COUNT(*) FROM price_history ph WHERE ph.product_id = p.id) AS price_history_points,
                        COALESCE(s.opportunity_score, 0) AS opportunity_score
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
