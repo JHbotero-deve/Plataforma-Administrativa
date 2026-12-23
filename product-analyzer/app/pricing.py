@@ -240,6 +240,7 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         category=product.get("category"),
         platform=product.get("platform"),
     )
+    is_verified_offer = bool(offer)
     if not offer:
         est_comm = estimate_affiliate_commission(
             price, category=product.get("category"), platform=product.get("platform")
@@ -248,6 +249,8 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
 
     platform_label = str(product.get("platform") or "marketplace").replace("_", " ").title()
     price_display = _format_price(price, currency)
+    subtitle = f"-{offer['discount_pct']:.0f}% OFF · {platform_label}" if is_verified_offer else f"Precio vigente · {platform_label}"
+    footer = "Descuento verificado · compra directa en el comercio" if is_verified_offer else "Producto verificado · compra directa en el comercio"
     with conn.cursor() as cur:
         cur.execute("UPDATE products SET is_active = TRUE WHERE id = %s", (product_id,))
         cur.execute(
@@ -268,13 +271,13 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
             (
                 product_id,
                 title,
-                f"-{offer['discount_pct']:.0f}% OFF · {platform_label}",
+                subtitle,
                 price_display,
                 image,
                 product_url,
                 price,
                 opportunity_score or 0,
-                "Descuento verificado · compra directa en el comercio",
+                footer,
                 "#b6f23a",
             ),
         )
@@ -284,5 +287,5 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         "sale_price": price,
         "discount_pct": offer["discount_pct"],
         "estimated_commission": offer["estimated_commission"],
-        "publication_type": "offer",
+        "publication_type": "offer" if is_verified_offer else "listing",
     }
