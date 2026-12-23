@@ -418,7 +418,7 @@
         productoActivo = p;
         focoAnterior = document.activeElement;
 
-        const imgs = obtenerImagenes(p);
+        const imgs = getImages(p);
         const specs = Array.isArray(p.detected_specs) ? p.detected_specs : [];
         const id = esc(p.product_id);
         const tienda = obtenerTienda(p);
@@ -549,6 +549,10 @@
         else window.location.href = destino;
       };
 
+
+      const getImages = (p) => obtenerImagenes(p);
+      function showDetails(p) { return mostrarDetalle(p); }
+
       const cargarCatalogo = async () => {
         try {
           const resp = await fetch(`${API}/publications?limit=5000`, { cache: "no-store" });
@@ -623,7 +627,7 @@
         const abrir = e.target.closest("[data-open]");
         if (miniatura && productoActivo) {
           const main = $("mainImage");
-          if (main) main.src = obtenerImagenes(productoActivo)[Number(miniatura.dataset.image)];
+          if (main) main.src = getImages(activeProduct)[Number(thumb.dataset.image)];
           $("detailContent").querySelectorAll(".thumb").forEach((el) => {
             el.classList.toggle("border-emerald-600", el === miniatura);
             el.classList.toggle("border-emerald-100", el !== miniatura);

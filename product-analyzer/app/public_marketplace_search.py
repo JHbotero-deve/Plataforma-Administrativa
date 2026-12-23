@@ -63,7 +63,6 @@ def _build_queries(platform: str, clean_query: str) -> tuple[str, ...]:
     if platform == "amazon":
         return (
             f"site:amazon.com/dp {clean_query}",
-            f"site:amazon.com/gp/product {clean_query}",
             f"site:amazon.com {clean_query}",
         )
     return (
