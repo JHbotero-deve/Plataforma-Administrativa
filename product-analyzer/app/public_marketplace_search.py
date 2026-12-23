@@ -273,7 +273,6 @@ def search_public_marketplace(
     return []
 
 
-def _direct_search_fallback(
 def _is_public_access_challenge(content: str) -> bool:
     body = str(content or "").casefold()
     return any(marker in body for marker in (
@@ -282,6 +281,7 @@ def _is_public_access_challenge(content: str) -> bool:
     ))
 
 
+def _direct_search_fallback(
     platform: str,
     clean_query: str,
     max_items: int,
