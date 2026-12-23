@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
 import requests
 
-from url_import import import_url
+from url_import import detect_platform, import_url
 from radar_store import get_products as get_radar_products, get_status as get_radar_status, save_products
 from product_sources import (
     ALLOWED_CATEGORIES,
@@ -152,7 +152,7 @@ def _normalize_affiliate_url(url: str, platform: str) -> str:
 
 
 def _enqueue_url_first(url, category=None, title=None, price=None, image_url=None, currency=None):
-    platform = "aliexpress" if "aliexpress." in url.lower() else "amazon"
+    platform = detect_platform(url)
     norm_url = _normalize_affiliate_url(url, platform)
     cat = (category or "otros").strip().lower()
     if cat not in ALLOWED_CATEGORIES:
@@ -362,6 +362,10 @@ def _add_url(argument, title=None):
         category, url, details = None, parts[0], parts[1:]
     if not _is_http_url(url):
         return None, "URL inválida.", None
+    try:
+        detect_platform(url)
+    except ValueError:
+        return None, "Solo se admiten enlaces de Amazon y AliExpress.", None
     try:
         price = float(details[0].replace(",", ".")) if details and details[0] else None
         if price is not None and (not math.isfinite(price) or price <= 0):
