@@ -16,6 +16,7 @@ VERIFIED_SOURCES = {"public_product_page", "user"}
 MAX_PRODUCTS = 1000
 MAX_HISTORY = 30
 LOCK_MAX_AGE = timedelta(minutes=20)
+MIN_HISTORY_INTERVAL = timedelta(hours=2)
 
 
 class RadarStoreError(RuntimeError):
@@ -229,7 +230,14 @@ def _merge_product(product, existing=None):
         price, currency = None, ""
     if price and price > 0 and currency and sources.get("price") in VERIFIED_SOURCES and sources.get("currency") in VERIFIED_SOURCES:
         previous = history[-1] if history else None
-        if not previous or previous.get("price") != price or previous.get("currency") != currency:
+        changed = not previous or previous.get("price") != price or previous.get("currency") != currency
+        elapsed = MIN_HISTORY_INTERVAL
+        if previous and previous.get("recorded_at"):
+            try:
+                elapsed = datetime.fromisoformat(now) - datetime.fromisoformat(previous["recorded_at"])
+            except (TypeError, ValueError):
+                elapsed = MIN_HISTORY_INTERVAL
+        if changed or elapsed >= MIN_HISTORY_INTERVAL:
             history.append({"price": price, "currency": currency, "recorded_at": now})
     item["price_history"] = history[-MAX_HISTORY:]
     item["price_history_points"] = len(item["price_history"])
