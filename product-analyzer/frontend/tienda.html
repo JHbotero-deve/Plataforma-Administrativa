@@ -7,7 +7,6 @@
   <meta name="description" content="Central: catálogo independiente de productos de Amazon y AliExpress." />
   <title>Central | Ofertas</title>
 
-  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -30,10 +29,7 @@
   </script>
 
   <style>
-    /* Utilidad para integrar fotos con fondo blanco sobre el degradado verde claro */
-    .product-img {
-      mix-blend-mode: multiply;
-    }
+    .product-img { mix-blend-mode: multiply; }
     .line-clamp-3 {
       display: -webkit-box;
       -webkit-line-clamp: 3;
@@ -41,106 +37,42 @@
       overflow: hidden;
     }
   </style>
-<style id="store-fallback-css">
-  :root { color-scheme: light; --bg: #80e8ad; --card: #f6dada; --text: #0f172a; --muted: #475569; --border: #69f3ac; --accent: #059669; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  a { color: inherit; text-decoration: none; }
-  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-  .mx-auto.max-w-7xl { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
-  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; margin-top: 20px; }
-  #grid article { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
-  #grid article > div:first-child { position: relative; height: 208px; display: grid; place-items: center; padding: 16px; background: #f8fafc; }
-  #grid img, #detailContent img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
-  #grid article > div:last-child { padding: 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
-  #grid .grid-cols-2, #grid [class*="grid-cols-2"] { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-  input, select, button { font: inherit; padding: 8px 12px; border-radius: 10px; border: 1px solid #cbd5e1; background: var(--card); color: var(--text); }
-  button[data-open], #detailContent button[data-open] { background: var(--accent); color: #ffffff; border-color: var(--accent); font-weight: 700; cursor: pointer; }
-  #modal.hidden { display: none; }
-  #modal { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, 0.55); padding: 16px; overflow-y: auto; }
-  #modal > div { max-width: 900px; margin: 24px auto; background: #fff; border-radius: 20px; overflow: hidden; }
-</style>
-<style id="ui-polish-v1">
-/* UI_POLISH_V1 */
-:root {
-  --card-radius: 14px;
-  --media-ratio: 4 / 3;
-}
-.grid, .cards, .products-grid, .catalog-grid, .store-grid, [data-grid] {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 16px;
-  align-items: stretch;
-}
-.card, .product-card, .item-card, article.product {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  height: 100%;
-  border-radius: var(--card-radius);
-  overflow: hidden;
-}
-.card img, .product-card img, .item-card img, .product-media img, .gallery img, main img {
-  width: 100%;
-  aspect-ratio: var(--media-ratio);
-  max-height: 280px;
-  object-fit: contain;
-  object-position: center;
-  background: #f6f7f9;
-  display: block;
-}
-.card-body, .product-body, .card-content, .card-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.card-title, .product-title, h2, h3 {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-@media (max-width: 768px) {
-  html, body {
-    max-width: 100vw;
-    overflow-x: hidden;
-  }
-  .grid, .cards, .products-grid, .catalog-grid, .store-grid, [data-grid] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .card img, .product-card img, .item-card img {
-    aspect-ratio: 1 / 1;
-    max-height: 180px;
-  }
-}
-@media (max-width: 420px) {
-  .grid, .cards, .products-grid, .catalog-grid, .store-grid, [data-grid] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-</style>
 </head>
 <body class="min-h-screen bg-gradient-to-b from-emerald-50/70 via-slate-50 to-white text-slate-900 antialiased">
 
-  <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-6 pb-12">
+  <div class="mx-auto max-w-7xl px-4 pt-6 pb-12 sm:px-6 lg:px-8">
 
-    <!-- Header -->
-    <header class="flex items-center justify-between gap-4 border-b border-emerald-100 pb-5 mb-6">
+    <header class="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-emerald-100 pb-5">
       <a href="/tienda" class="flex items-center gap-3">
         <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-lg font-black text-white shadow-sm shadow-emerald-600/20">
           C
         </div>
         <div>
           <span class="block text-lg font-bold tracking-wider text-emerald-800">CENTRAL</span>
-          <span class="block text-xs font-medium text-slate-500">Catálogo de Ofertas · Amazon & AliExpress</span>
+          <span id="subtitleStore" class="block text-xs font-medium text-slate-500">Catálogo de Ofertas · Amazon y AliExpress</span>
         </div>
       </a>
+
+      <div class="flex items-center gap-2">
+        <button
+          id="btnEs"
+          type="button"
+          class="rounded-xl border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition"
+        >
+          ES · COP
+        </button>
+        <button
+          id="btnEn"
+          type="button"
+          class="rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50"
+        >
+          EN · USD
+        </button>
+      </div>
     </header>
 
-    <!-- Catálogo -->
     <section aria-label="Catálogo" class="pb-16">
-      <!-- Barra de filtros -->
-      <div class="grid gap-3 rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-12 mb-5">
+      <div class="mb-5 grid gap-3 rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-12">
         <input
           id="search"
           type="search"
@@ -166,28 +98,24 @@
         </select>
       </div>
 
-      <!-- Contador -->
-      <div class="flex items-center justify-between mb-4">
+      <div class="mb-4 flex items-center justify-between">
         <p id="count" aria-live="polite" class="text-sm font-semibold text-slate-600">
           Cargando ofertas…
         </p>
       </div>
 
-      <!-- Grid de productos -->
-      <main id="grid" class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4 items-stretch">
+      <main id="grid" class="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 md:gap-5 lg:grid-cols-4">
         <div class="col-span-full rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/40 p-12 text-center text-sm text-slate-500">
           Consultando catálogo…
         </div>
       </main>
     </section>
 
-    <!-- Footer -->
-    <footer class="border-t border-emerald-100 py-8 text-xs leading-relaxed text-slate-500">
+    <footer id="footerText" class="border-t border-emerald-100 py-8 text-xs leading-relaxed text-slate-500">
       Central es un catálogo independiente. Los precios, descuentos, disponibilidad, condiciones y entrega pueden cambiar y dependen de Amazon o AliExpress. Consulta siempre la publicación original antes de comprar.
     </footer>
   </div>
 
-  <!-- Modal de detalle -->
   <div
     id="modal"
     role="dialog"
@@ -197,7 +125,7 @@
   >
     <div class="mx-auto my-6 max-w-4xl overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-2xl">
       <header class="flex items-center justify-between border-b border-emerald-100 bg-emerald-50/60 px-6 py-4">
-        <h2 class="text-base font-bold text-slate-900">Información del producto</h2>
+        <h2 id="modalHeading" class="text-base font-bold text-slate-900">Información del producto</h2>
         <button
           id="close"
           type="button"
@@ -216,21 +144,86 @@
 
       const $ = (id) => document.getElementById(id);
       const API = "/api/v1";
+      const TASA_COP_POR_USD = 4200; // Ajusta aquí tu referencia de cambio
       const BAD_IMG = /(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)/i;
 
-      let products = [];
-      let activeProduct = null;
-      let previousFocus = null;
-
-      // Decodifica entidades HTML (ej: &#34; -> ") y luego escapa para evitar XSS
-      const decodeHtml = (str) => {
-        const txt = document.createElement("textarea");
-        txt.innerHTML = String(str ?? "");
-        return txt.value;
+      const TEXTOS = {
+        es: {
+          subtitulo: "Catálogo de Ofertas · Amazon y AliExpress",
+          buscar: "Buscar productos, marcas o características…",
+          todasTiendas: "Todas las tiendas",
+          todasCategorias: "Todas las categorías",
+          cargando: "Cargando ofertas…",
+          disponibles: (n) => `${n} ofertas disponibles`,
+          sinResultados: "No encontramos ofertas con esos filtros.",
+          errorCarga: "No fue posible consultar los productos.",
+          sinImagen: "Imagen no disponible",
+          sinPrecio: "Precio no disponible",
+          producto: "Producto",
+          antes: "Antes",
+          verDetalles: "Ver detalles",
+          verEn: (tienda) => `Ver en ${tienda}`,
+          consultarEn: (tienda) => `Consultar en ${tienda}`,
+          modalTitulo: "Información del producto",
+          cerrar: "Cerrar ✕",
+          marca: "Marca",
+          tienda: "Tienda",
+          categoria: "Categoría",
+          calificacion: "Calificación",
+          avisoPrecio: "El precio final se comprueba en el comercio de origen.",
+          descripcion: "Descripción",
+          sinDescripcion: "La fuente no proporcionó una descripción adicional.",
+          caracteristicas: "Características",
+          enlaceInvalido: "Este producto no tiene un enlace válido.",
+          pie: "Central es un catálogo independiente. Los precios, descuentos, disponibilidad, condiciones y entrega pueden cambiar y dependen de Amazon o AliExpress. Consulta siempre la publicación original antes de comprar.",
+        },
+        en: {
+          subtitulo: "Deals Catalog · Amazon & AliExpress",
+          buscar: "Search products, brands, or specs…",
+          todasTiendas: "All stores",
+          todasCategorias: "All categories",
+          cargando: "Loading deals…",
+          disponibles: (n) => `${n} deals available`,
+          sinResultados: "No deals match those filters.",
+          errorCarga: "Could not load products.",
+          sinImagen: "Image unavailable",
+          sinPrecio: "Price unavailable",
+          producto: "Product",
+          antes: "Was",
+          verDetalles: "View details",
+          verEn: (tienda) => `View on ${tienda}`,
+          consultarEn: (tienda) => `Check on ${tienda}`,
+          modalTitulo: "Product details",
+          cerrar: "Close ✕",
+          marca: "Brand",
+          tienda: "Store",
+          categoria: "Category",
+          calificacion: "Rating",
+          avisoPrecio: "Final price is verified at the original store.",
+          descripcion: "Description",
+          sinDescripcion: "The source did not provide an additional description.",
+          caracteristicas: "Specs",
+          enlaceInvalido: "This product does not have a valid link.",
+          pie: "Central is an independent catalog. Prices, discounts, availability, terms, and shipping can change and depend on Amazon or AliExpress. Always verify the original listing before buying.",
+        },
       };
 
-      const esc = (v) =>
-        decodeHtml(v).replace(/[&<>"']/g, (c) => ({
+      let idioma = "es";
+      let productos = [];
+      let productoActivo = null;
+      let focoAnterior = null;
+
+      const t = () => TEXTOS[idioma];
+      const monedaActiva = () => (idioma === "en" ? "USD" : "COP");
+
+      const decodificarHtml = (valor) => {
+        const area = document.createElement("textarea");
+        area.innerHTML = String(valor ?? "");
+        return area.value;
+      };
+
+      const esc = (valor) =>
+        decodificarHtml(valor).replace(/[&<>"']/g, (c) => ({
           "&": "&amp;",
           "<": "&lt;",
           ">": "&gt;",
@@ -238,104 +231,131 @@
           "'": "&#39;",
         }[c]));
 
-      const validImg = (url) =>
+      const mejorarImagen = (url) => {
+        if (!url || typeof url !== "string") return "";
+        if (!/media-amazon\.com\/images\/I\//i.test(url)) return url;
+        return url.replace(/\._[A-Z0-9_,]+_\.(jpg|jpeg|png|webp)/i, "._AC_SL1000_.$1");
+      };
+
+      const imagenValida = (url) =>
         typeof url === "string" && /^https:\/\//i.test(url) && !BAD_IMG.test(url);
 
-      const getImages = (p) => {
-        const list = [p.image_url, ...(Array.isArray(p.image_gallery) ? p.image_gallery : [])];
-        return list.filter((url, i, arr) => validImg(url) && arr.indexOf(url) === i);
+      const obtenerImagenes = (p) => {
+        const lista = [p.image_url, ...(Array.isArray(p.image_gallery) ? p.image_gallery : [])]
+          .map(mejorarImagen);
+        return lista.filter((url, i, arr) => imagenValida(url) && arr.indexOf(url) === i);
       };
 
-      const getDiscount = (p) => {
-        const current = Number(p.current_price ?? p.sale_price);
-        const original = Number(p.original_price ?? p.previous_price);
-        if (!Number.isFinite(current) || !Number.isFinite(original) || current <= 0 || original <= current) {
-          return 0;
-        }
-        return Math.round(((original - current) / original) * 100);
-      };
-
-      const getStoreName = (p) =>
+      const obtenerTienda = (p) =>
         String(p.platform || "").toLowerCase() === "aliexpress" ? "AliExpress" : "Amazon";
 
-      const formatMoney = (val, currency) => {
-        if (val == null || val === "") return "Precio no disponible";
-        const n = Number(val);
-        if (!Number.isFinite(n)) return "Precio no disponible";
-        const curr = String(currency || "COP").toUpperCase();
-        try {
-          return new Intl.NumberFormat("es-CO", {
-            style: "currency",
-            currency: curr,
-            maximumFractionDigits: curr === "COP" ? 0 : 2,
-          }).format(n);
-        } catch {
-          return `${n} ${curr}`;
-        }
+      const convertirMonto = (monto, monedaOrigen) => {
+        const n = Number(monto);
+        if (!Number.isFinite(n) || n <= 0) return null;
+        const origen = String(monedaOrigen || "COP").toUpperCase();
+        const destino = monedaActiva();
+        if (origen === destino) return n;
+        if (origen === "USD" && destino === "COP") return n * TASA_COP_POR_USD;
+        if (origen === "COP" && destino === "USD") return n / TASA_COP_POR_USD;
+        return n;
       };
 
-      const findProduct = (id) =>
-        products.find((p) => String(p.product_id) === String(id));
+      const formatearPrecio = (monto, monedaOrigen) => {
+        const convertido = convertirMonto(monto, monedaOrigen);
+        if (convertido == null) return t().sinPrecio;
+        const destino = monedaActiva();
+        return new Intl.NumberFormat(idioma === "en" ? "en-US" : "es-CO", {
+          style: "currency",
+          currency: destino,
+          maximumFractionDigits: destino === "COP" ? 0 : 2,
+        }).format(convertido);
+      };
 
-      const safeUrl = (value) => {
+      const obtenerDescuento = (p) => {
+        const actual = Number(p.current_price ?? p.sale_price);
+        const anterior = Number(p.original_price ?? p.previous_price);
+        if (!Number.isFinite(actual) || !Number.isFinite(anterior) || actual <= 0 || anterior <= actual) {
+          return 0;
+        }
+        return Math.round(((anterior - actual) / anterior) * 100);
+      };
+
+      const buscarProducto = (id) =>
+        productos.find((p) => String(p.product_id) === String(id));
+
+      const urlSegura = (valor) => {
         try {
-          const u = new URL(value);
+          const u = new URL(valor);
           return u.protocol === "https:" ? u.href : null;
         } catch {
           return null;
         }
       };
 
-      // Renderiza una tarjeta de producto con diseño limpio blanco + verde claro
-      const renderCard = (p) => {
-        const img = getImages(p)[0];
+      const aplicarIdiomaUI = () => {
+        document.documentElement.lang = idioma;
+        $("subtitleStore").textContent = t().subtitulo;
+        $("search").placeholder = t().buscar;
+        $("source").options[0].textContent = t().todasTiendas;
+        $("category").options[0].textContent = t().todasCategorias;
+        $("footerText").textContent = t().pie;
+        $("modalHeading").textContent = t().modalTitulo;
+        $("close").textContent = t().cerrar;
+
+        const esActivo = idioma === "es";
+        $("btnEs").className = esActivo
+          ? "rounded-xl border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition"
+          : "rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50";
+        $("btnEn").className = !esActivo
+          ? "rounded-xl border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition"
+          : "rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50";
+      };
+
+      const renderTarjeta = (p) => {
+        const img = obtenerImagenes(p)[0];
         const id = esc(p.product_id);
-        const name = esc(p.title);
-        const store = getStoreName(p);
-        const pct = getDiscount(p);
-        const price = p.current_price ?? p.sale_price;
-        const old = p.original_price ?? p.previous_price;
+        const nombre = esc(p.title);
+        const tienda = obtenerTienda(p);
+        const pct = obtenerDescuento(p);
+        const precio = p.current_price ?? p.sale_price;
+        const anterior = p.original_price ?? p.previous_price;
+        const tieneAntes = anterior != null && anterior !== "" && Number(anterior) > Number(precio);
 
         return `
           <article class="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-sm transition hover:-translate-y-1 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-900/5">
-            <!-- Zona de imagen -->
             <div
               data-detail="${id}"
-              aria-label="Ver detalles de ${name}"
-              class="relative grid h-52 cursor-pointer place-items-center overflow-hidden border-b border-emerald-50 bg-gradient-to-b from-white to-emerald-50/70 p-4"
+              class="relative grid h-44 cursor-pointer place-items-center overflow-hidden border-b border-emerald-50 bg-gradient-to-b from-white to-emerald-50/70 p-4 sm:h-52"
             >
               ${img
-                ? `<img src="${esc(img)}" alt="${name}" loading="lazy" referrerpolicy="no-referrer" class="product-img max-h-full max-w-full object-contain transition duration-300 group-hover:scale-105" />`
-                : `<span class="text-xs font-semibold text-slate-400">Imagen no disponible</span>`
+                ? `<img src="${esc(img)}" alt="${nombre}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="product-img max-h-full max-w-full object-contain transition duration-300 group-hover:scale-105" />`
+                : `<span class="text-xs font-semibold text-slate-400">${esc(t().sinImagen)}</span>`
               }
-
               ${pct > 0
                 ? `<span class="absolute left-3 top-3 rounded-lg border border-emerald-200 bg-emerald-100 px-2 py-0.5 text-xs font-extrabold text-emerald-800">-${pct}%</span>`
                 : ""
               }
-
               <span class="absolute right-3 top-3 rounded-lg border border-emerald-100 bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-700 backdrop-blur-sm">
-                ${store}
+                ${tienda}
               </span>
             </div>
 
-            <!-- Contenido -->
             <div class="flex flex-1 flex-col gap-2 p-4">
               <p class="truncate text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-                ${esc(p.category || "Producto")}
+                ${esc(p.category || t().producto)}
               </p>
 
               <h3 class="line-clamp-3 min-h-[3.9rem] text-sm font-semibold leading-snug text-slate-900">
-                ${name}
+                ${nombre}
               </h3>
 
               <div class="mt-auto pt-2">
                 <p class="text-xl font-black tracking-tight text-emerald-700">
-                  ${esc(formatMoney(price, p.currency))}
+                  ${esc(formatearPrecio(precio, p.currency))}
                 </p>
-                ${old != null && old !== "" && Number(old) > Number(price)
-                  ? `<p class="text-xs text-slate-400">Antes: <s>${esc(formatMoney(old, p.currency))}</s></p>`
-                  : `<p class="text-xs text-transparent select-none">-</p>`
+                ${tieneAntes
+                  ? `<p class="text-xs text-slate-400">${esc(t().antes)}: <s>${esc(formatearPrecio(anterior, p.currency))}</s></p>`
+                  : `<p class="select-none text-xs text-transparent">-</p>`
                 }
               </div>
 
@@ -345,14 +365,14 @@
                   data-detail="${id}"
                   class="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
                 >
-                  Ver detalles
+                  ${esc(t().verDetalles)}
                 </button>
                 <button
                   type="button"
                   data-open="${id}"
                   class="rounded-xl bg-emerald-600 px-2.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
                 >
-                  Ver en ${store}
+                  ${esc(t().verEn(tienda))}
                 </button>
               </div>
             </div>
@@ -361,12 +381,13 @@
       };
 
       const render = () => {
+        aplicarIdiomaUI();
         const q = $("search").value.trim().toLowerCase();
-        const source = $("source").value;
-        const category = $("category").value.toLowerCase();
+        const fuente = $("source").value;
+        const categoria = $("category").value.toLowerCase();
 
-        const filtered = products.filter((p) => {
-          const matchesQuery =
+        const filtrados = productos.filter((p) => {
+          const coincideTexto =
             !q ||
             [
               p.title,
@@ -382,65 +403,57 @@
               .toLowerCase()
               .includes(q);
 
-          const matchesSource = !source || String(p.platform).toLowerCase() === source;
-          const matchesCat = !category || String(p.category || "").toLowerCase() === category;
-          return matchesQuery && matchesSource && matchesCat;
+          const coincideFuente = !fuente || String(p.platform).toLowerCase() === fuente;
+          const coincideCategoria = !categoria || String(p.category || "").toLowerCase() === categoria;
+          return coincideTexto && coincideFuente && coincideCategoria;
         });
 
-        $("count").textContent = `${filtered.length} ofertas disponibles`;
-        $("grid").innerHTML = filtered.length
-          ? filtered.map(renderCard).join("")
-          : `<div class="col-span-full rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/40 p-12 text-center text-sm text-slate-500">No encontramos ofertas con esos filtros.</div>`;
+        $("count").textContent = t().disponibles(filtrados.length);
+        $("grid").innerHTML = filtrados.length
+          ? filtrados.map(renderTarjeta).join("")
+          : `<div class="col-span-full rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/40 p-12 text-center text-sm text-slate-500">${esc(t().sinResultados)}</div>`;
       };
 
-      function showDetails(p) {
-        activeProduct = p;
-        previousFocus = document.activeElement;
+      const mostrarDetalle = (p) => {
+        productoActivo = p;
+        focoAnterior = document.activeElement;
 
-        const imgs = getImages(p);
+        const imgs = obtenerImagenes(p);
         const specs = Array.isArray(p.detected_specs) ? p.detected_specs : [];
         const id = esc(p.product_id);
-        const store = getStoreName(p);
-        const pct = getDiscount(p);
-        const price = p.current_price ?? p.sale_price;
-        const old = p.original_price ?? p.previous_price;
+        const tienda = obtenerTienda(p);
+        const pct = obtenerDescuento(p);
+        const precio = p.current_price ?? p.sale_price;
+        const anterior = p.original_price ?? p.previous_price;
+        const tieneAntes = anterior != null && anterior !== "" && Number(anterior) > Number(precio);
 
-        const rawSpecs = [
-          ["Marca", p.detected_brand],
-          ["Tienda", store],
-          ["Categoría", p.category],
-          ["Calificación", p.rating == null ? null : `${Number(p.rating).toFixed(1)} / 5`],
-        ].filter(
-          ([, v]) =>
-            v != null &&
-            String(v).trim() !== "" &&
-            !/^(no informado|n\/d)$/i.test(String(v).trim())
-        );
+        const datos = [
+          [t().marca, p.detected_brand],
+          [t().tienda, tienda],
+          [t().categoria, p.category],
+          [t().calificacion, p.rating == null ? null : `${Number(p.rating).toFixed(1)} / 5`],
+        ].filter(([, v]) => v != null && String(v).trim() !== "" && !/^(no informado|n\/d)$/i.test(String(v).trim()));
 
         $("detailContent").innerHTML = `
           <div class="grid gap-6 p-6 md:grid-cols-2">
             <div>
-              <div class="grid h-64 sm:h-72 place-items-center overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-b from-white to-emerald-50/60 p-4">
+              <div class="grid h-64 place-items-center overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-b from-white to-emerald-50/60 p-4 sm:h-72">
                 ${imgs[0]
-                  ? `<img id="mainImage" src="${esc(imgs[0])}" alt="${esc(p.title)}" referrerpolicy="no-referrer" class="product-img max-h-full max-w-full object-contain" />`
-                  : `<span class="text-sm font-semibold text-slate-400">Imagen no disponible</span>`
+                  ? `<img id="mainImage" src="${esc(imgs[0])}" alt="${esc(p.title)}" decoding="async" referrerpolicy="no-referrer" class="product-img max-h-full max-w-full object-contain" />`
+                  : `<span class="text-sm font-semibold text-slate-400">${esc(t().sinImagen)}</span>`
                 }
               </div>
               ${imgs.length > 1
                 ? `<div class="mt-3 flex gap-2 overflow-x-auto pb-1">
-                    ${imgs
-                      .map(
-                        (src, i) => `
-                        <button
-                          type="button"
-                          data-image="${i}"
-                          aria-label="Imagen ${i + 1}"
-                          class="thumb h-16 w-16 shrink-0 rounded-xl border-2 bg-emerald-50/40 p-1 ${i === 0 ? "border-emerald-600" : "border-emerald-100"}"
-                        >
-                          <img src="${esc(src)}" alt="" referrerpolicy="no-referrer" class="product-img h-full w-full object-contain" />
-                        </button>`
-                      )
-                      .join("")}
+                    ${imgs.map((src, i) => `
+                      <button
+                        type="button"
+                        data-image="${i}"
+                        class="thumb h-16 w-16 shrink-0 rounded-xl border-2 bg-emerald-50/40 p-1 ${i === 0 ? "border-emerald-600" : "border-emerald-100"}"
+                      >
+                        <img src="${esc(src)}" alt="" decoding="async" referrerpolicy="no-referrer" class="product-img h-full w-full object-contain" />
+                      </button>
+                    `).join("")}
                   </div>`
                 : ""
               }
@@ -448,7 +461,7 @@
 
             <div class="flex flex-col">
               <p class="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                ${store} · ${esc(p.category || "Producto")}
+                ${tienda} · ${esc(p.category || t().producto)}
               </p>
               <h3 id="detailTitle" class="mt-2 text-xl font-bold leading-snug text-slate-900">
                 ${esc(p.title)}
@@ -456,29 +469,20 @@
 
               <div class="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4">
                 <div class="flex items-center gap-2">
-                  <span class="text-3xl font-black text-emerald-700">${esc(formatMoney(price, p.currency))}</span>
-                  ${pct > 0
-                    ? `<span class="rounded-lg bg-emerald-200/80 px-2 py-0.5 text-xs font-extrabold text-emerald-900">-${pct}%</span>`
-                    : ""
-                  }
+                  <span class="text-3xl font-black text-emerald-700">${esc(formatearPrecio(precio, p.currency))}</span>
+                  ${pct > 0 ? `<span class="rounded-lg bg-emerald-200/80 px-2 py-0.5 text-xs font-extrabold text-emerald-900">-${pct}%</span>` : ""}
                 </div>
-                ${old != null && old !== "" && Number(old) > Number(price)
-                  ? `<p class="mt-1 text-xs text-slate-500">Antes: <s>${esc(formatMoney(old, p.currency))}</s></p>`
-                  : ""
-                }
+                ${tieneAntes ? `<p class="mt-1 text-xs text-slate-500">${esc(t().antes)}: <s>${esc(formatearPrecio(anterior, p.currency))}</s></p>` : ""}
               </div>
 
-              ${rawSpecs.length
+              ${datos.length
                 ? `<div class="mt-4 grid grid-cols-2 gap-2">
-                    ${rawSpecs
-                      .map(
-                        ([k, v]) => `
-                        <div class="rounded-xl border border-emerald-100 bg-slate-50/70 p-3">
-                          <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">${esc(k)}</span>
-                          <span class="text-xs font-medium text-slate-900">${esc(v)}</span>
-                        </div>`
-                      )
-                      .join("")}
+                    ${datos.map(([k, v]) => `
+                      <div class="rounded-xl border border-emerald-100 bg-slate-50/70 p-3">
+                        <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">${esc(k)}</span>
+                        <span class="text-xs font-medium text-slate-900">${esc(v)}</span>
+                      </div>
+                    `).join("")}
                   </div>`
                 : ""
               }
@@ -488,19 +492,17 @@
                 data-open="${id}"
                 class="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-700"
               >
-                Consultar en ${store}
+                ${esc(t().consultarEn(tienda))}
               </button>
-              <p class="mt-2 text-[11px] text-slate-500">
-                El precio final se comprueba en el comercio de origen.
-              </p>
+              <p class="mt-2 text-[11px] text-slate-500">${esc(t().avisoPrecio)}</p>
             </div>
           </div>
 
           <section class="border-t border-emerald-100 bg-slate-50/50 px-6 py-5 text-sm text-slate-600">
-            <h4 class="mb-2 font-bold text-slate-900">Descripción</h4>
-            <p class="whitespace-pre-line">${esc(p.description || "La fuente no proporcionó una descripción adicional.")}</p>
+            <h4 class="mb-2 font-bold text-slate-900">${esc(t().descripcion)}</h4>
+            <p class="whitespace-pre-line">${esc(p.description || t().sinDescripcion)}</p>
             ${specs.length
-              ? `<h4 class="mb-2 mt-4 font-bold text-slate-900">Características</h4>
+              ? `<h4 class="mb-2 mt-4 font-bold text-slate-900">${esc(t().caracteristicas)}</h4>
                 <ul class="space-y-1">
                   ${specs.map((s) => `<li>• ${esc(typeof s === "string" ? s : JSON.stringify(s))}</li>`).join("")}
                 </ul>`
@@ -514,46 +516,46 @@
         $("close").focus();
       };
 
-      const closeModal = () => {
+      const cerrarModal = () => {
         if ($("modal").classList.contains("hidden")) return;
         $("modal").classList.add("hidden");
         document.body.classList.remove("overflow-hidden");
-        if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+        if (focoAnterior && focoAnterior.isConnected) focoAnterior.focus();
       };
 
-      const openSource = async (id) => {
-        const p = findProduct(id);
+      const abrirOrigen = async (id) => {
+        const p = buscarProducto(id);
         if (!p) return;
-        const fallback = safeUrl(p.affiliate_url) || safeUrl(p.product_url);
-        if (!fallback) {
-          alert("Este producto no tiene un enlace válido.");
+        const respaldo = urlSegura(p.affiliate_url) || urlSegura(p.product_url);
+        if (!respaldo) {
+          alert(t().enlaceInvalido);
           return;
         }
-        const tab = window.open("about:blank", "_blank");
-        if (tab) tab.opener = null;
-        let url = fallback;
+        const pestana = window.open("about:blank", "_blank");
+        if (pestana) pestana.opener = null;
+        let destino = respaldo;
         try {
-          const response = await fetch(`${API}/affiliate/click`, {
+          const resp = await fetch(`${API}/affiliate/click`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ product_id: Number(id) }),
           });
-          if (response.ok) {
-            const data = await response.json();
-            url = safeUrl(data.url) || fallback;
+          if (resp.ok) {
+            const data = await resp.json();
+            destino = urlSegura(data.url) || respaldo;
           }
         } catch {}
-        if (tab) tab.location.href = url;
-        else window.location.href = url;
+        if (pestana) pestana.location.href = destino;
+        else window.location.href = destino;
       };
 
-      const load = async () => {
+      const cargarCatalogo = async () => {
         try {
-          const response = await fetch(`${API}/publications?limit=5000`, { cache: "no-store" });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const rows = await response.json();
+          const resp = await fetch(`${API}/publications?limit=5000`, { cache: "no-store" });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const filas = await resp.json();
 
-          products = (Array.isArray(rows) ? rows : []).filter(
+          productos = (Array.isArray(filas) ? filas : []).filter(
             (p) =>
               p &&
               p.product_id != null &&
@@ -561,111 +563,85 @@
               p.title
           );
 
-          const baseCats = ["tecnologia", "hogar", "moda", "belleza", "deportes", "juguetes", "accesorios", "otros"];
-          const cats = [
+          const base = ["tecnologia", "hogar", "moda", "belleza", "deportes", "juguetes", "accesorios", "otros"];
+          const categorias = [
             ...new Set([
-              ...baseCats,
-              ...products.map((p) => String(p.category || "").toLowerCase()).filter(Boolean),
+              ...base,
+              ...productos.map((p) => String(p.category || "").toLowerCase()).filter(Boolean),
             ]),
           ].sort();
 
           $("category").innerHTML =
-            `<option value="">Todas las categorías</option>` +
-            cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+            `<option value="">${esc(t().todasCategorias)}</option>` +
+            categorias.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
 
           render();
-        } catch (error) {
-          $("count").textContent = "No se pudo cargar el catálogo";
-          $("grid").innerHTML = `<div class="col-span-full rounded-2xl border border-dashed border-rose-200 bg-rose-50/50 p-12 text-center text-sm text-rose-700">No fue posible consultar los productos. ${esc(error.message)}</div>`;
+        } catch (err) {
+          $("count").textContent = t().errorCarga;
+          $("grid").innerHTML = `<div class="col-span-full rounded-2xl border border-dashed border-rose-200 bg-rose-50/50 p-12 text-center text-sm text-rose-700">${esc(t().errorCarga)} ${esc(err.message)}</div>`;
         }
       };
 
-      // Eventos
+      $("btnEs").addEventListener("click", () => {
+        idioma = "es";
+        render();
+        if (productoActivo && !$("modal").classList.contains("hidden")) mostrarDetalle(productoActivo);
+      });
+
+      $("btnEn").addEventListener("click", () => {
+        idioma = "en";
+        render();
+        if (productoActivo && !$("modal").classList.contains("hidden")) mostrarDetalle(productoActivo);
+      });
+
       $("search").addEventListener("input", render);
       $("source").addEventListener("change", render);
       $("category").addEventListener("change", render);
 
       $("grid").addEventListener("click", (e) => {
-        const detail = e.target.closest("[data-detail]");
-        const open = e.target.closest("[data-open]");
-        if (detail) {
-          const p = findProduct(detail.dataset.detail);
-          if (p) showDetails(p);
-        } else if (open) {
-          openSource(open.dataset.open);
+        const detalle = e.target.closest("[data-detail]");
+        const abrir = e.target.closest("[data-open]");
+        if (detalle) {
+          const p = buscarProducto(detalle.dataset.detail);
+          if (p) mostrarDetalle(p);
+        } else if (abrir) {
+          abrirOrigen(abrir.dataset.open);
         }
       });
 
-      $("grid").addEventListener(
-        "error",
-        (e) => {
-          const img = e.target.closest("img");
-          if (img) {
-            const span = document.createElement("span");
-            span.className = "text-xs font-semibold text-slate-400";
-            span.textContent = "Imagen no disponible";
-            img.replaceWith(span);
-          }
-        },
-        true
-      );
+      $("grid").addEventListener("error", (e) => {
+        const img = e.target.closest("img");
+        if (!img) return;
+        const span = document.createElement("span");
+        span.className = "text-xs font-semibold text-slate-400";
+        span.textContent = t().sinImagen;
+        img.replaceWith(span);
+      }, true);
 
       $("detailContent").addEventListener("click", (e) => {
-        const thumb = e.target.closest("[data-image]");
-        const open = e.target.closest("[data-open]");
-        if (thumb && activeProduct) {
+        const miniatura = e.target.closest("[data-image]");
+        const abrir = e.target.closest("[data-open]");
+        if (miniatura && productoActivo) {
           const main = $("mainImage");
-          if (main) main.src = getImages(activeProduct)[Number(thumb.dataset.image)];
+          if (main) main.src = obtenerImagenes(productoActivo)[Number(miniatura.dataset.image)];
           $("detailContent").querySelectorAll(".thumb").forEach((el) => {
-            el.classList.toggle("border-emerald-600", el === thumb);
-            el.classList.toggle("border-emerald-100", el !== thumb);
+            el.classList.toggle("border-emerald-600", el === miniatura);
+            el.classList.toggle("border-emerald-100", el !== miniatura);
           });
         }
-        if (open) openSource(open.dataset.open);
+        if (abrir) abrirOrigen(abrir.dataset.open);
       });
 
-      $("close").addEventListener("click", closeModal);
+      $("close").addEventListener("click", cerrarModal);
       $("modal").addEventListener("click", (e) => {
-        if (e.target === $("modal")) closeModal();
+        if (e.target === $("modal")) cerrarModal();
       });
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeModal();
+        if (e.key === "Escape") cerrarModal();
       });
 
-      load();
+      cargarCatalogo();
     })();
   </script>
-<script id="ui-polish-v1-js">
-/* UI_POLISH_V1 */
-(() => {
-  const upgradeAmazonThumb = (url) => {
-    if (!url || typeof url !== "string") return url;
-    if (!/media-amazon\.com\/images\/I\//i.test(url)) return url;
-    return url.replace(/\._[A-Z0-9_,]+_\.(jpg|jpeg|png|webp)/i, "._AC_SL1000_.$1");
-  };
-  const apply = () => {
-    document.querySelectorAll("img").forEach((img) => {
-      img.loading = img.loading || "lazy";
-      img.decoding = "async";
-      if (img.src) {
-        const better = upgradeAmazonThumb(img.src);
-        if (better !== img.src) img.src = better;
-      }
-      img.addEventListener("error", () => {
-        img.dataset.uiBroken = "1";
-        img.style.objectFit = "none";
-        img.style.opacity = "0.35";
-      }, { once: true });
-    });
-  };
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", apply, { once: true });
-  } else {
-    apply();
-  }
-  const obs = new MutationObserver(() => apply());
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-})();
-</script>
 </body>
 </html>
