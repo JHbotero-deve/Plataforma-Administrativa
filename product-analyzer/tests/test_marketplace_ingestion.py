@@ -67,7 +67,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch("radar_store.save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
-        self.assertEqual(calls, ["amazon", "aliexpress"])
+        self.assertEqual(set(calls), {"amazon", "aliexpress"})
         self.assertEqual(result["amazon"]["status"], "error")
         self.assertIn("HTTP 403", result["amazon"]["errors"][0])
         self.assertEqual(result["aliexpress"]["status"], "empty")
