@@ -19,10 +19,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 
 import requests
 
-from db import get_connection, upsert_product
-from init_db import init_database
-from pricing import publish_catalog_product
 from url_import import import_url
+from radar_store import get_products as get_radar_products, get_status as get_radar_status, save_products
 from product_sources import (
     ALLOWED_CATEGORIES,
     enrich_product,
@@ -157,36 +155,41 @@ def _queue_path() -> _Path:
     return _Path(base) / "entradas_telegram.jsonl"
 
 
-def _enqueue_url_first(
-    url: str,
-    category: str | None = None,
-    title: str | None = None,
-    price=None,
-    image_url=None,
-    currency=None,
-) -> dict:
+def _enqueue_url_first(url, category=None, title=None, price=None, image_url=None, currency=None):
     platform = "aliexpress" if "aliexpress." in url.lower() else "amazon"
     norm_url = _normalize_affiliate_url(url, platform)
     cat = (category or "otros").strip().lower()
     if cat not in ALLOWED_CATEGORIES:
         cat = "otros"
+    field_sources = {}
+    if title:
+        field_sources["title"] = "user"
+    if price is not None:
+        field_sources["price"] = "user"
+    if currency:
+        field_sources["currency"] = "user"
+    if image_url:
+        field_sources["image_url"] = "user"
     record = {
         "external_id": hashlib.sha1(norm_url.encode("utf-8")).hexdigest()[:16],
         "platform": platform,
         "category": cat,
-        "title": (title or norm_url)[:220],
-        "url": norm_url,
+        "title": (title or f"Producto pendiente {platform}")[:220],
+        "product_url": url,
+        "affiliate_url": norm_url,
         "price": price,
         "currency": str(currency or "").strip().upper() or None,
-        "image_url": image_url if (image_url and not BAD_IMAGE_RE.search(str(image_url))) else None,
-        "source": "telegram_url_first",
+        "image_url": image_url if image_url and not BAD_IMAGE_RE.search(str(image_url)) else None,
+        "source_metadata": {
+            "import_method": "url_first_manual",
+            "metadata_source": "user_queue",
+            "enrichment_status": "partial",
+            "field_sources": field_sources,
+            "manual_fields": list(field_sources),
+        },
     }
-    qpath = _queue_path()
-    qpath.parent.mkdir(parents=True, exist_ok=True)
-    with qpath.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    return record
-
+    saved = save_products([record])
+    return saved[0] if saved else record
 
 def _competitive_admin_lines(p) -> str:
     if not isinstance(p, dict):
@@ -213,15 +216,17 @@ def _competitive_admin_lines(p) -> str:
 
 def _format_product(p):
     p = dict(p) if not isinstance(p, dict) else p
-    title = html.escape(_clean_tg_text(p.get("title") or "Sin título")[:90])
-    price = p.get("current_price")
+    metadata = p.get("source_metadata") if isinstance(p.get("source_metadata"), dict) else {}
+    field_sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+    verified_sources = {"public_product_page", "user"}
+    title = html.escape(_clean_tg_text(p.get("title") or "Producto sin título")[:90])
+    price = p.get("price", p.get("current_price"))
+    if field_sources.get("price") not in verified_sources:
+        price = None
     currency_value = str(p.get("currency") or "").upper()
-    currency = html.escape(currency_value if currency_value not in {"", "UNK", "N/D"} else "N/D")
+    currency = html.escape(currency_value if field_sources.get("currency") in verified_sources and currency_value not in {"", "UNK", "N/D"} else "N/D")
     platform = html.escape(str(p.get("platform") or "N/D")[:40])
     category = html.escape(str(p.get("category") or "N/D")[:40])
-    metadata = p.get("source_metadata") or {}
-    field_sources = metadata.get("field_sources") or {}
-    verified_sources = {"public_product_page", "user"}
     rating_value = p.get("rating") if field_sources.get("rating") in verified_sources else None
     reviews_value = p.get("reviews_count") if field_sources.get("reviews_count") in verified_sources else None
     sales_value = p.get("sales_estimate") if field_sources.get("sales_estimate") in verified_sources else None
@@ -233,37 +238,50 @@ def _format_product(p):
         trend_known = int(p.get("price_history_points") or metadata.get("price_history_points") or 0) >= 2
     except (TypeError, ValueError):
         trend_known = False
+    discount = p.get("discount_pct")
+    if discount is None:
+        discount = None
+    previous_price = p.get("previous_price")
+    if not isinstance(discount, (int, float)) or not (
+        field_sources.get("price") in verified_sources
+        and field_sources.get("previous_price") in verified_sources
+        and field_sources.get("currency") in verified_sources
+    ):
+        discount = None
     url = _product_link(p.get("affiliate_url") or p.get("product_url")) or _store_link()
-    seller_name = str(p.get("seller_name") or "").strip()
-    seller_url = _product_link(p.get("seller_url"))
+    seller = p.get("seller") if isinstance(p.get("seller"), dict) else {}
+    seller_name = str(p.get("seller_name") or seller.get("name") or "").strip()
+    seller_url = _product_link(p.get("seller_url") or seller.get("url"))
     description = " ".join(str(p.get("description") or "").split())
-
-    missing = []
-    if _is_placeholder_title(p.get("title")):
-        missing.append("título real")
-    if price is None:
-        missing.append("precio")
-    if not _has_product_image(p):
+    missing = list(p.get("missing_fields") or [])
+    if price is None and "precio" not in missing:
+        missing.append("precio verificado")
+    if currency == "N/D" and "moneda" not in missing:
+        missing.append("moneda verificada")
+    if not _has_product_image(p) and "imágenes" not in missing:
         missing.append("imágenes")
-    if not seller_name:
+    if not seller_name and "vendedor" not in missing:
         missing.append("vendedor")
-
+    price_text = "N/D"
+    if price is not None:
+        try:
+            price_text = f"$ {float(price):,.0f} {currency}" if currency == "COP" else f"$ {float(price):,.2f} {currency}"
+        except (TypeError, ValueError):
+            price_text = "N/D"
+    opportunity = _score_text(p.get("opportunity_score")) if p.get("opportunity_score") is not None else "N/D"
+    price_score = _score_text(p.get("price_score")) if p.get("price_score") is not None else "N/D"
+    demand_score = _score_text(p.get("demand_score")) if demand_known and p.get("demand_score") is not None else "N/D"
+    trend_score = _score_text(p.get("trend_score")) if trend_known and p.get("trend_score") is not None else "N/D"
+    status = "Verificado" if p.get("status") == "verified" else "Pendiente de verificación"
     lines = [
         f"<b>{title}</b>",
-        f"Precio: {('$ ' + f'{float(price):,.0f}' if currency == 'COP' else '$ ' + f'{float(price):,.2f}') + ' ' + currency if price is not None else 'N/D'}".strip(),
-        *(
-            [
-                f"Descuento real: -{round((1.0 - float(price) / float(metadata['previous_price'])) * 100)}% (antes $ {float(metadata['previous_price']):,.0f} {currency})"
-            ]
-            if price is not None
-            and metadata.get("previous_price")
-            and float(metadata["previous_price"]) > float(price)
-            else []
-        ),
-        f"Oportunidad estimada: {_score_text(p.get('opportunity_score'))}/100" + (" (provisional: faltan métricas verificadas)" if not (demand_known and trend_known) else ""),
-        f"Modelo: precio {_score_text(p.get('price_score'))}, demanda {_score_text(p.get('demand_score')) if demand_known else 'N/D'}, tendencia {_score_text(p.get('trend_score')) if trend_known else 'N/D'}",
+        f"Precio: {price_text}",
+        *( [f"Descuento verificado: -{float(discount):.1f}% (antes $ {float(previous_price):,.2f} {currency})"] if discount is not None and previous_price else [] ),
+        f"Oportunidad: {opportunity}/100",
+        f"Modelo: precio {price_score}, demanda {demand_score}, tendencia {trend_score}",
         f"Rating: {rating} | Reseñas: {reviews} | Ventas: {sales}",
         f"Plataforma: {platform} | Categoría: {category}",
+        f"Estado: {status}",
     ]
     if seller_name:
         seller_text = html.escape(seller_name[:80])
@@ -272,10 +290,8 @@ def _format_product(p):
         lines.append(f"Vendedor: {seller_text}")
     if description:
         lines.append(html.escape(description[:300]))
-    if metadata.get("catalog_status") == "stale":
-        lines.append("<b>Estado:</b> precio pendiente de verificación en la tienda")
     if missing:
-        lines.append("<b>Datos faltantes:</b> " + html.escape(", ".join(missing)))
+        lines.append("<b>Datos faltantes:</b> " + html.escape(", ".join(dict.fromkeys(missing))))
     if url:
         lines.append(f'<a href="{html.escape(url, quote=True)}">Ver producto</a>')
     comp_extra = _competitive_admin_lines(p)
@@ -283,16 +299,14 @@ def _format_product(p):
         lines.append(comp_extra.strip("\n"))
     return "\n".join(lines)
 
-
 def _send_product(token, chat_id, product):
-    url = _store_link()
+    url = _product_link(product.get("affiliate_url") or product.get("product_url"))
     reply_markup = (
-        {"inline_keyboard": [[{"text": "🛒 Abrir Producto en Tienda", "url": url}]]}
+        {"inline_keyboard": [[{"text": "Abrir producto original", "url": url}]]}
         if url
         else None
     )
     return _send(token, chat_id, _format_product(product), reply_markup=reply_markup)
-
 
 def _send_imported(token, chat_id, product_id, payload, score, header):
     if isinstance(payload, dict) and payload.get("queued"):
@@ -340,74 +354,45 @@ def _send_imported(token, chat_id, product_id, payload, score, header):
 def _add_url(argument, title=None):
     parts = [part.strip() for part in (argument or "").split("|")]
     if not parts or not parts[0]:
-        return (
-            None,
-            "Uso: /agregar URL (opcional: categoría|URL|precio|título|imagen|moneda)",
-            None,
-        )
-
+        return None, "Uso: /agregar URL (opcional: categoría|URL|precio|título|imagen|moneda)", None
     if parts[0].lower() in ALLOWED_CATEGORIES:
         category = parts[0].lower()
         if len(parts) < 2 or not parts[1]:
             return None, "Incluye la URL después de la categoría.", None
-        url = parts[1]
-        details = parts[2:]
+        url, details = parts[1], parts[2:]
     else:
-        category = None
-        url = parts[0]
-        details = parts[1:]
-
+        category, url, details = None, parts[0], parts[1:]
     if not _is_http_url(url):
         return None, "URL inválida.", None
-
-    price = None
-    if details and details[0]:
-        price = float(details[0].replace(",", "."))
-        if not math.isfinite(price) or price <= 0:
+    try:
+        price = float(details[0].replace(",", ".")) if details and details[0] else None
+        if price is not None and (not math.isfinite(price) or price <= 0):
             return None, "El precio debe ser mayor que cero.", None
-
+    except ValueError:
+        return None, "El precio debe ser numérico.", None
     manual_title = title or (details[1] if len(details) > 1 and details[1] else None)
     manual_img = details[2] if len(details) > 2 and details[2] else None
     manual_curr = details[3] if len(details) > 3 and details[3] else None
-
     try:
-        product = import_url(
-            url,
-            category,
-            title=manual_title,
-            price=price,
-            image_url=manual_img,
-            currency=manual_curr,
-        )
+        product = import_url(url, category, title=manual_title, price=price, image_url=manual_img, currency=manual_curr)
         try:
             product = enrich_product(product)
-        except Exception:
-            pass
-        cat = category or product.get("category") or "otros"
-        product["product_url"] = _normalize_affiliate_url(
-            product.get("product_url") or url,
-            product.get("platform") or "amazon",
-        )
-        conn = get_connection()
-        try:
-            product_id = upsert_product(conn, product.get("platform") or "amazon", cat, product)
-            offer = publish_catalog_product(conn, product_id, product)
-            product["published_in_central"] = isinstance(offer, dict)
-            return product_id, product, None
-        finally:
-            conn.close()
+        except Exception as exc:
+            metadata = dict(product.get("source_metadata") or {})
+            metadata["enrichment_error"] = type(exc).__name__
+            product["source_metadata"] = metadata
+        product["product_url"] = product.get("product_url") or url
+        product["affiliate_url"] = _normalize_affiliate_url(product.get("affiliate_url") or product["product_url"], product.get("platform") or "amazon")
+        saved = save_products([product])
+        payload = saved[0] if saved else product
+        return payload.get("external_id") or "SAVED", payload, None
     except Exception as exc:
         print(f"[telegram-bot] _add_url fallback: {type(exc).__name__}")
-        rec = _enqueue_url_first(
-            url,
-            category=category,
-            title=manual_title,
-            price=price,
-            image_url=manual_img,
-            currency=manual_curr,
-        )
-        return "QUEUED", {**rec, "queued": True}, None
-
+        try:
+            record = _enqueue_url_first(url, category, manual_title, price, manual_img, manual_curr)
+            return "QUEUED", record, None
+        except Exception as storage_exc:
+            return None, f"No se pudo guardar en Radar ({type(storage_exc).__name__}).", None
 
 def _search_external_candidates(query: str, platform: str, limit: int = 2):
     q = " ".join((query or "").split()).strip()
@@ -476,153 +461,57 @@ def _row_to_dict(row):
     return {}
 
 def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
+    from marketplace_ingestion import search_and_import
     raw = " ".join((query or "").split())[:120]
     if not raw:
-        return _send(token, chat_id, "Uso: /buscar [categoria|]producto  |  /amazon producto  |  /aliexpress producto")
+        return _send(token, chat_id, "Uso: /buscar término o /descubrir categoría|término")
     if "|" in raw:
-        maybe_cat, rest = raw.split("|", 1)
-        cat, q = maybe_cat.strip().lower(), rest.strip()
-        if cat not in ALLOWED_CATEGORIES or not q:
-            cat, q = "otros", raw
+        maybe_category, term = raw.split("|", 1)
+        category = maybe_category.strip().lower()
+        q = term.strip()
+        if category not in ALLOWED_CATEGORIES or not q:
+            return _send(token, chat_id, "Formato inválido. Usa /descubrir categoría|término.")
     else:
         q = raw
-        terms = {
-            "tecnologia": ("celular", "portatil", "laptop", "tablet", "audifono", "auricular", "computador", "teclado"),
-            "ropa": ("camiseta", "pantalon", "chaqueta", "sudadera", "vestido", "ropa"),
-            "calzado": ("zapato", "tenis", "bota", "sandalia", "calzado"),
-            "accesorios": ("reloj", "bolso", "billetera", "gafas", "joya", "accesorio"),
-            "hogar": ("cocina", "mueble", "organizador", "lampara", "hogar", "sarten"),
-            "moda": ("moda", "gafas de sol"),
-            "deportes": ("deporte", "fitness", "bicicleta", "gimnasio", "yoga"),
-            "belleza": ("maquillaje", "cosmetico", "serum", "belleza", "skincare"),
-            "bienestar": ("masaje", "bienestar", "cuidado personal"),
-            "juguetes": ("juguete", "juego", "muneca", "lego"),
-            "oficina": ("oficina", "papeleria", "escritorio", "mouse", "impresora"),
-            "motos": ("moto", "casco", "motocicleta"),
-            "ferreteria": ("herramienta", "taladro", "ferreteria", "destornillador"),
-        }
-        normalized = q.casefold()
-        cat = next((name for name, words in terms.items() if any(word in normalized for word in words)), "otros")
-    result = None
-    error_detail = ""
+        category = "otros"
     try:
-        from marketplace_search import search_and_publish as mp_search_and_publish
-        result = mp_search_and_publish(q, limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")), category=cat)
+        result = search_and_import(
+            q,
+            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "8")),
+            category=category,
+            platforms=platforms,
+        )
     except Exception as exc:
-        error_detail = type(exc).__name__
-        print(f"[telegram-bot] marketplace search error: {error_detail}")
-    if not isinstance(result, dict):
-        result = {}
-    verified = int(result.get("verified") or result.get("published") or 0)
-    found = int(result.get("found") or 0)
-    pending = int(result.get("pending_verification") or 0)
-    store_url = html.escape(_store_link(), quote=True)
-    if verified:
-        msg = "\n".join([
-            "<b>Búsqueda pública completada</b>",
-            f"Consulta: {html.escape(q)}",
-            f"Categoría: <code>{html.escape(cat)}</code>",
-            f"Productos verificados y guardados: <b>{verified}</b>",
-            f"Pendientes de verificación: {pending}",
-            f'<a href="{store_url}">Abrir tienda</a>',
-        ])
-        return _send(token, chat_id, msg)
-    queued_count = 0
-    for plat in platforms:
-        for cand in _search_external_candidates(q, plat, limit=int(os.getenv("CENTRAL_BOT_EXTERNAL_CANDIDATES", "10"))):
-            if cand.get("is_search_fallback"):
-                continue
-            cand_url = _product_link(cand.get("url"))
-            if cand_url:
-                _enqueue_url_first(
-                    cand_url,
-                    category=cat,
-                    title=cand.get("title"),
-                    price=cand.get("price"),
-                    image_url=cand.get("image_url"),
-                    currency=cand.get("currency"),
-                )
-                queued_count += 1
+        return _send(token, chat_id, f"No se pudo buscar en Radar ({type(exc).__name__}).")
+    products = result.get("products") or []
     errors = result.get("errors") or []
-    detail = "; ".join(str(error)[:100] for error in errors[:2]) or error_detail
     lines = [
-        "<b>Sin verificación automática en vivo (sin bloquear el flujo)</b>",
-        f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(cat)}</code>",
-        f"Candidatos: {found} | Pendientes: {pending} | Encolados URL-first: <b>{queued_count}</b>",
+        "<b>Búsqueda pública de Central Radar</b>",
+        f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(category)}</code>",
+        f"Candidatos guardados en Radar: {len(products)}",
+        f"Verificados: {int(result.get('verified') or 0)} | Pendientes: {int(result.get('pending_verification') or 0)}",
     ]
-    if detail:
-        lines.append(f"Detalle: {html.escape(detail)}")
-    lines.append("Envía un enlace directo de Amazon/AliExpress o ejecuta tu lote en <code>scripts/urls.txt</code> para publicar al instante.")
-    lines.append(f'<a href="{store_url}">Abrir tienda</a>')
-    return _send(token, chat_id, "\n".join(lines))
+    if errors:
+        lines.append("Errores: " + html.escape("; ".join(str(error)[:120] for error in errors[:2])))
+    if not products and not errors:
+        lines.append("Los buscadores públicos no devolvieron fichas de producto para esta consulta.")
+    if not _send(token, chat_id, "\n".join(lines)):
+        return False
+    for product in products[:8]:
+        if not _send_product(token, chat_id, product):
+            return False
+    return True
+
 def _product_images(product):
     return []
 
 
 def _top_products(limit=25):
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url, p.image_url, p.image_gallery,
-                       p.description, p.source_metadata, seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.rating, p.reviews_count, p.sales_estimate,
-                       pl.name AS platform, c.name AS category,
-                       COALESCE(s.price_score, 0) AS price_score,
-                       COALESCE(s.demand_score, 0) AS demand_score,
-                       COALESCE(s.trend_score, 0) AS trend_score,
-                       (SELECT COUNT(*) FROM price_history ph WHERE ph.product_id = p.id) AS price_history_points,
-                       COALESCE(s.opportunity_score, 0) AS opportunity_score
-                FROM products p
-                JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN categories c ON c.id = p.category_id
-                LEFT JOIN sellers seller ON seller.id = p.seller_id
-                LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
-                  AND p.product_url IS NOT NULL
-                ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
-                LIMIT %s
-                """,
-                (limit,),
-            )
-            return cur.fetchall() or []
-    finally:
-        conn.close()
+    return get_radar_products(limit=limit)
 
 
-def _search_products(term, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50"))) :
-    conn = get_connection()
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT p.title, p.current_price, p.currency, p.product_url, p.affiliate_url, p.image_url, p.image_gallery,
-                       p.description, p.source_metadata, seller.name AS seller_name, p.source_metadata->>'seller_url' AS seller_url,
-                       p.rating, p.reviews_count, p.sales_estimate,
-                       pl.name AS platform, c.name AS category,
-                       COALESCE(s.price_score, 0) AS price_score,
-                       COALESCE(s.demand_score, 0) AS demand_score,
-                       COALESCE(s.trend_score, 0) AS trend_score,
-                       (SELECT COUNT(*) FROM price_history ph WHERE ph.product_id = p.id) AS price_history_points,
-                       COALESCE(s.opportunity_score, 0) AS opportunity_score
-                FROM products p
-                JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN categories c ON c.id = p.category_id
-                LEFT JOIN sellers seller ON seller.id = p.seller_id
-                LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE p.is_active = TRUE
-                  AND (p.title ILIKE %s OR COALESCE(c.name, '') ILIKE %s)
-                ORDER BY COALESCE(s.opportunity_score, 0) DESC, p.updated_at DESC
-                LIMIT %s
-                """,
-                (f"%{term}%", f"%{term}%", limit),
-            )
-            return cur.fetchall() or []
-    finally:
-        conn.close()
-
-
+def _search_products(term, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50"))):
+    return get_radar_products(query=term, limit=limit)
 
 def _clean_tg_text(val):
     s = str(val or '')
@@ -666,7 +555,7 @@ def _handle(token, chat_id, text):
             "/top — mejores productos activos en Neon\n"
             "/buscar término — busca el catálogo y descubre en Amazon/AliExpress si no hay coincidencias\n"
             "/descubrir categoría|término — búsqueda de ambas plataformas\n"
-            "/estado — conteo en Neon",
+            "/estado — conteo, última ejecución y errores de Radar",
         )
 
     if command in ("/agregar", "/producto", "/inyectar"):
@@ -682,56 +571,58 @@ def _handle(token, chat_id, text):
         if categories and categories[0] not in ALLOWED_CATEGORIES:
             return _send(token, chat_id, "Categoría no válida. Usa /help.")
         try:
-            result = run_marketplace_ingestion(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "100")), categories=categories)
-            lines = ["<b>Descubrimiento ejecutado</b>"]
+            result = run_marketplace_ingestion(
+                target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "5")),
+                categories=categories,
+            )
+            lines = ["<b>Descubrimiento de Radar ejecutado</b>"]
             for platform in ("amazon", "aliexpress"):
                 item = result.get(platform) or {}
                 status = str(item.get("status") or "N/D")
                 errors = item.get("errors") or []
                 lines.append(
-                    f"{'AliExpress' if platform == 'aliexpress' else 'Amazon'}: recibidos {int(item.get('received') or 0)}, "
-                    f"guardados {int(item.get('verified_and_saved') or 0)}, "
+                    f"{'AliExpress' if platform == 'aliexpress' else 'Amazon'}: "
+                    f"recibidos {int(item.get('received') or 0)}, "
+                    f"guardados en Radar {int(item.get('saved_to_radar') or 0)}, "
+                    f"verificados {int(item.get('verified_and_saved') or 0)}, "
                     f"pendientes {int(item.get('pending_public_verification') or 0)}, "
                     f"estado {html.escape(status)}"
                 )
                 if status == "empty":
-                    lines.append("  Sin resultados públicos para las consultas de este ciclo.")
-                elif status == "error":
-                    lines.append("  La consulta pública falló; revisa los errores siguientes.")
-                elif status == "configuration_error":
-                    lines.append("  El proveedor rechazó la configuración o el acceso.")
+                    lines.append("  Sin fichas públicas de producto en este ciclo.")
+                elif status in {"error", "configuration_error"}:
+                    lines.append("  La consulta pública falló; revisa el detalle.")
                 if errors:
-                    lines.append(f"  Errores: {len(errors)}")
                     lines.extend(f"  • {_safe_ingestion_error(error)}" for error in errors[:2])
-            lines.append("El descubrimiento automático continúa cada dos horas.")
+            lines.append("El cron independiente de Radar continúa cada dos horas.")
             return _send(token, chat_id, "\n".join(lines))
         except Exception as exc:
             print(f"[telegram-bot] refill error: {type(exc).__name__}")
-            return _send(token, chat_id, f"No se pudo ejecutar el descubrimiento ({type(exc).__name__}). Revisa los registros del servicio.")
+            return _send(token, chat_id, f"No se pudo ejecutar Radar ({type(exc).__name__}). Revisa el estado del almacenamiento.")
 
     if command == "/top":
-        rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "50")))
+        rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "10")))
         if not rows:
-            return _send(token, chat_id, "Aún no hay productos activos con imagen limpia en Neon.")
-        _send(token, chat_id, f"<b>Top Neon ({len(rows)})</b>")
-        for idx, r in enumerate(rows, 1):
-            item = _row_to_dict(r)
-            if item:
-                item["title"] = f"{idx}. {_clean_tg_text(item.get('title')) or 'Producto'}"
-                _send_product(token, chat_id, item)
+            return _send(token, chat_id, "Radar todavía no tiene candidatos guardados. Ejecuta /rellenar o /descubrir categoría|término.")
+        _send(token, chat_id, f"<b>Top Radar ({len(rows)})</b>")
+        for idx, row in enumerate(rows, 1):
+            item = dict(row)
+            item["title"] = f"{idx}. {_clean_tg_text(item.get('title')) or 'Producto'}"
+            if not _send_product(token, chat_id, item):
+                return False
         return True
 
     if command in ("/buscar", "/search"):
-        rows = _search_products(argument, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50")))
-        if not rows:
-            if not argument:
-                return _send(token, chat_id, "Uso: /buscar término")
-            return _search_and_publish(token, chat_id, argument)
-        for r in rows:
-            item = _row_to_dict(r)
-            if item:
-                _send_product(token, chat_id, item)
-        return True
+        if not argument:
+            return _send(token, chat_id, "Uso: /buscar término")
+        rows = _search_products(argument, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "10")))
+        if rows:
+            _send(token, chat_id, f"<b>Coincidencias en Radar: {len(rows)}</b>")
+            for row in rows[:10]:
+                if not _send_product(token, chat_id, row):
+                    return False
+            return True
+        return _search_and_publish(token, chat_id, argument)
 
     if command == "/amazon":
         q = argument if argument else "amazon"
@@ -747,31 +638,22 @@ def _handle(token, chat_id, text):
         return _search_and_publish(token, chat_id, argument)
 
     if command == "/estado":
-        conn = get_connection()
         try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT COUNT(*) AS total,
-                           COUNT(*) FILTER (WHERE is_active = TRUE) AS active,
-                           COUNT(*) FILTER (WHERE is_active = FALSE) AS inactive
-                    FROM products
-                    """
-                )
-                c = cur.fetchone() or {}
-            qpath = _queue_path()
-            queued = sum(
-                1
-                for l in qpath.read_text(encoding="utf-8", errors="replace").splitlines()
-                if l.strip() and not l.strip().startswith("#")
-            ) if qpath.exists() else 0
-            return _send(
-                token,
-                chat_id,
-                f"<b>Estado Neon</b>\nTotal: {c.get('total', 0)} | Activos: {c.get('active', 0)} | Inactivos: {c.get('inactive', 0)}\nCola local: {queued}",
-            )
-        finally:
-            conn.close()
+            status = get_radar_status()
+        except Exception as exc:
+            return _send(token, chat_id, f"No se pudo leer el almacenamiento de Radar ({type(exc).__name__}).")
+        last = status.get("last_run") or {}
+        lines = [
+            "<b>Estado Central Radar</b>",
+            f"Productos: {status.get('total', 0)} | Verificados: {status.get('verified', 0)} | Pendientes: {status.get('pending', 0)}",
+            f"Amazon: {status.get('amazon', 0)} | AliExpress: {status.get('aliexpress', 0)}",
+            f"Última ejecución: {html.escape(str(last.get('finished_at') or 'Sin ejecuciones'))}",
+            f"Resultado: {html.escape(str(last.get('status') or 'N/D'))}",
+        ]
+        errors = last.get("errors") or []
+        if errors:
+            lines.extend(f"• {_safe_ingestion_error(error)}" for error in errors[:2])
+        return _send(token, chat_id, "\n".join(lines))
 
     return _send(token, chat_id, "Usa /help.")
 
