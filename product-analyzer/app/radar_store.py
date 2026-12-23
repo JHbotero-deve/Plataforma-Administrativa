@@ -171,7 +171,7 @@ def _clean_product(product, existing=None):
     return item
 
 
-def _verified_discount(item):
+def _advertised_discount(item):
     meta = item.get("source_metadata") or {}
     sources = meta.get("field_sources") or {}
     try:
@@ -190,6 +190,29 @@ def _verified_discount(item):
     return round((previous - current) / previous * 100, 2)
 
 
+def _historical_discount(history, item):
+    currency = str(item.get("currency") or "").upper()
+    if len(history) < 2 or not currency:
+        return None
+    prices = []
+    for entry in history:
+        if entry.get("currency") != currency:
+            continue
+        try:
+            value = float(entry.get("price"))
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            prices.append(value)
+    if len(prices) < 2:
+        return None
+    baseline = max(prices[:-1])
+    current = prices[-1]
+    if baseline <= current:
+        return None
+    return round((baseline - current) / baseline * 100, 2)
+
+
 def _score(item, history):
     from analysis import compute_demand_score, compute_opportunity_score, compute_trend_score
     meta = item.get("source_metadata") or {}
@@ -202,7 +225,7 @@ def _score(item, history):
     demand = compute_demand_score(*demand_values) if any(value is not None for value in demand_values) else None
     trend_prices = [entry.get("price") for entry in history if entry.get("currency") == item.get("currency")]
     trend = compute_trend_score(trend_prices) if len(trend_prices) >= 2 else None
-    discount = _verified_discount(item)
+    discount = _historical_discount(history, item)
     price_score = round(min(100.0, max(0.0, discount * 2)), 2) if discount is not None else None
     opportunity = (
         compute_opportunity_score(price_score, demand, trend)
@@ -241,7 +264,8 @@ def _merge_product(product, existing=None):
             history.append({"price": price, "currency": currency, "recorded_at": now})
     item["price_history"] = history[-MAX_HISTORY:]
     item["price_history_points"] = len(item["price_history"])
-    item["discount_pct"] = _verified_discount(item)
+    item["advertised_discount_pct"] = _advertised_discount(item)
+    item["discount_pct"] = _historical_discount(item["price_history"], item)
     item["price_score"], item["demand_score"], item["trend_score"], item["opportunity_score"] = _score(item, item["price_history"])
     required = ("title", "price", "currency", "image_url", "category")
     item["missing_fields"] = [
