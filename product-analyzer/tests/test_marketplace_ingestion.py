@@ -68,6 +68,12 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with patch.object(marketplace_ingestion, "get_connection") as get_connection:
             self.assertIsNone(marketplace_ingestion._persist_verified(partial, "busquedas"))
         get_connection.assert_not_called()
+
+    def test_persistence_guard_rejects_missing_currency_instead_of_assuming_cop(self):
+        candidate = {**self.candidate, "currency": None}
+        with patch.object(marketplace_ingestion, "get_connection") as get_connection:
+            self.assertIsNone(marketplace_ingestion._persist_verified(candidate, "tecnologia"))
+        get_connection.assert_not_called()
     def test_unverified_public_page_is_returned_but_never_persisted(self):
         partial = {
             **self.candidate,

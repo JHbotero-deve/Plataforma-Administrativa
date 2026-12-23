@@ -85,7 +85,7 @@ class TelegramCommandTests(unittest.TestCase):
         send = MagicMock(return_value=True)
         outcome = {
             "amazon": {"received": 1, "verified_and_saved": 1, "pending_public_verification": 0, "status": "completed"},
-            "aliexpress": {"received": 1, "verified_and_saved": 0, "pending_public_verification": 1, "status": "pending_verification"},
+            "aliexpress": {"received": 0, "verified_and_saved": 0, "pending_public_verification": 0, "status": "error", "errors": ["tecnologia: HTTPError: HTTP 403"]},
         }
         with (
             patch("marketplace_ingestion.run_marketplace_ingestion", return_value=outcome) as discover,
@@ -94,7 +94,9 @@ class TelegramCommandTests(unittest.TestCase):
             self.assertTrue(telegram_alert._handle("token", "chat", "/rellenar"))
         discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "100")), categories=None)
         self.assertIn("Amazon: recibidos 1, guardados 1", send.call_args.args[2])
-        self.assertIn("AliExpress: recibidos 1, guardados 0, pendientes 1", send.call_args.args[2])
+        self.assertIn("AliExpress: recibidos 0, guardados 0, pendientes 0", send.call_args.args[2])
+        self.assertIn("Errores: 1", send.call_args.args[2])
+        self.assertIn("HTTPError: HTTP 403", send.call_args.args[2])
 
     def test_search_command_uses_only_local_catalog(self):
         send = MagicMock(return_value=True)
@@ -151,6 +153,16 @@ class TelegramCommandTests(unittest.TestCase):
 
         self.assertTrue(result)
         self.assertEqual(send.call_args.args[2], "Usa /help.")
+
+    def test_url_first_queue_does_not_guess_marketplace_currency(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            queue = Path(directory) / "queue.jsonl"
+            with patch.object(telegram_alert, "_queue_path", return_value=queue):
+                amazon = telegram_alert._enqueue_url_first("https://www.amazon.com/dp/B000000001")
+                aliexpress = telegram_alert._enqueue_url_first("https://www.aliexpress.com/item/1005001234567890.html")
+        self.assertIsNone(amazon["currency"])
+        self.assertIsNone(aliexpress["currency"])
 
     def test_add_accepts_a_plain_product_url(self):
         product = {
@@ -250,8 +262,34 @@ class TelegramCommandTests(unittest.TestCase):
             "sales_estimate": 450,
             "source_metadata": {"metadata_source": "legacy_marketplace_api"},
         })
+        self.assertIn("Rating: N/D | Reseñas: N/D | Ventas: N/D", message)
+        self.assertIn("demanda N/D, tendencia N/D", message)
+        self.assertIn("Oportunidad estimada", message)
+        self.assertIn("provisional", message)
+
+    def test_verified_marketplace_metrics_are_displayed_with_provenance(self):
+        message = telegram_alert._format_product({
+            "title": "Auriculares",
+            "current_price": 24.99,
+            "currency": "USD",
+            "rating": 4.8,
+            "reviews_count": 128,
+            "sales_estimate": 450,
+            "price_score": 70,
+            "demand_score": 90,
+            "trend_score": 60,
+            "source_metadata": {
+                "price_history_points": 3,
+                "field_sources": {
+                    "rating": "public_product_page",
+                    "reviews_count": "public_product_page",
+                    "sales_estimate": "user",
+                },
+            },
+        })
         self.assertIn("Rating: 4.8 | Reseñas: 128 | Ventas: 450", message)
-        self.assertIn("Ventas: 450", message)
+        self.assertIn("demanda 90.0, tendencia 60.0", message)
+        self.assertNotIn("provisional", message)
 
     def test_stale_product_is_marked_for_price_revalidation(self):
         message = telegram_alert._format_product({

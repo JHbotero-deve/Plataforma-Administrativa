@@ -67,6 +67,9 @@ def _is_candidate_persistable(product: dict) -> bool:
         return False
     if not math.isfinite(price) or price <= 0:
         return False
+    currency = str(product.get("currency") or "").strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"}:
+        return False
     if meta.get("enrichment_status") == "complete":
         return True
     return str(meta.get("import_method") or "").endswith("url_first") or str(meta.get("metadata_source") or "") == "user_queue"
@@ -75,7 +78,7 @@ def _is_candidate_persistable(product: dict) -> bool:
 def _persist_verified(product, category):
     if not _is_candidate_persistable(product):
         return None
-    currency = str(product.get("currency") or "COP").upper()[:10]
+    currency = str(product.get("currency")).strip().upper()
     price = float(product.get("price") if product.get("price") is not None else product.get("current_price"))
     conn = get_connection()
     try:

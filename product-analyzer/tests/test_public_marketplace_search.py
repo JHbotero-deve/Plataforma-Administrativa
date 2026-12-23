@@ -36,6 +36,7 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
     def test_search_pages_and_non_marketplace_links_are_rejected(self):
         response = MagicMock()
         response.content = self._feed("https://www.amazon.com/s?k=auriculares")
+        response.text = ""
         response.raise_for_status.return_value = None
         with patch.object(public_marketplace_search.requests, "get", return_value=response):
             self.assertEqual(public_marketplace_search.search_public_marketplace("amazon", "auriculares"), [])
@@ -43,9 +44,31 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
     def test_invalid_feed_is_reported(self):
         response = MagicMock()
         response.content = b"<rss>"
+        response.text = ""
         response.raise_for_status.return_value = None
         with patch.object(public_marketplace_search.requests, "get", return_value=response):
             with self.assertRaises(RuntimeError):
+                public_marketplace_search.search_public_marketplace("amazon", "auriculares")
+
+    def test_direct_search_http_failure_is_returned_to_ingestion(self):
+        import requests
+        response = MagicMock(ok=False)
+        response.raise_for_status.side_effect = requests.HTTPError("403 Client Error")
+        with (
+            patch.object(public_marketplace_search, "_fetch_rss_root", side_effect=requests.Timeout("RSS timeout")),
+            patch.object(public_marketplace_search.requests, "get", return_value=response),
+        ):
+            with self.assertRaises(requests.HTTPError):
+                public_marketplace_search.search_public_marketplace("amazon", "auriculares")
+
+    def test_direct_search_challenge_page_is_not_reported_as_empty_results(self):
+        import xml.etree.ElementTree as ET
+        response = MagicMock(ok=True, text="Robot Check: verify you are human")
+        with (
+            patch.object(public_marketplace_search, "_fetch_rss_root", return_value=ET.fromstring("<rss><channel /></rss>")),
+            patch.object(public_marketplace_search.requests, "get", return_value=response),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "solicitó verificación"):
                 public_marketplace_search.search_public_marketplace("amazon", "auriculares")
 
 
