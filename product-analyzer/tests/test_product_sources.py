@@ -108,6 +108,36 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["source_metadata"]["field_sources"]["currency"], "user")
         self.assertNotIn("network_enrichment_disabled", result["source_metadata"])
 
+    def test_search_inferred_category_does_not_complete_product_verification(self):
+        product = {
+            "platform": "amazon",
+            "external_id": "B012345678",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+            "title": "Auriculares Bluetooth",
+            "category": "accesorios",
+            "source_metadata": {"field_sources": {"category": "discovery"}},
+        }
+        page = {
+            "resolved_url": product["product_url"],
+            "title": "Auriculares Bluetooth",
+            "price": 19.99,
+            "previous_price": None,
+            "currency": "USD",
+            "image_url": "https://images.example/headphones.jpg",
+            "gallery_urls": ["https://images.example/headphones.jpg"],
+            "description": "Auriculares",
+            "rating": None,
+            "reviews_count": None,
+            "category": None,
+            "seller": None,
+            "seller_url": None,
+        }
+        with patch.object(product_sources, "_public_product_page", return_value=page):
+            result = product_sources.enrich_product(product, force=True)
+        self.assertEqual(result["source_metadata"]["field_sources"]["category"], "title_inference")
+        self.assertEqual(result["source_metadata"]["enrichment_status"], "partial")
+        self.assertFalse(result["source_metadata"]["catalog_refresh_verified"])
+
     def test_complete_user_supplied_product_does_not_refetch_page(self):
         product = {
             "platform": "aliexpress",
