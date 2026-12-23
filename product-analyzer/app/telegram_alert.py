@@ -106,6 +106,17 @@ def _is_http_url(value):
         return False
 
 
+def _safe_ingestion_error(value):
+    message = str(value or "").strip()
+    message = re.sub(
+        r"(?i)(token|api[_-]?key|secret|password|authorization)(\s*[=:]\s*)[^\s&,;]+",
+        r"\1\2[oculto]",
+        message,
+    )
+    message = re.sub(r"https?://[^\s]+", "[URL]", message)
+    return html.escape(message[:180] or "Error sin detalle")
+
+
 def _product_link(value):
     url = str(value or "").strip()
     return url if len(url) <= 1000 and _is_http_url(url) else None
@@ -159,7 +170,6 @@ def _enqueue_url_first(
     cat = (category or "otros").strip().lower()
     if cat not in ALLOWED_CATEGORIES:
         cat = "otros"
-    default_curr = "USD" if platform == "amazon" else "COP"
     record = {
         "external_id": hashlib.sha1(norm_url.encode("utf-8")).hexdigest()[:16],
         "platform": platform,
@@ -167,7 +177,7 @@ def _enqueue_url_first(
         "title": (title or norm_url)[:220],
         "url": norm_url,
         "price": price,
-        "currency": (str(currency or "").strip().upper() or default_curr),
+        "currency": str(currency or "").strip().upper() or None,
         "image_url": image_url if (image_url and not BAD_IMAGE_RE.search(str(image_url))) else None,
         "source": "telegram_url_first",
     }
@@ -212,27 +222,17 @@ def _format_product(p):
     metadata = p.get("source_metadata") or {}
     field_sources = metadata.get("field_sources") or {}
     verified_sources = {"public_product_page", "user"}
-    rating = html.escape(
-        str(
-            p.get("rating")
-            if p.get("rating") is not None
-            else "N/D"
-        )[:20]
-    )
-    reviews = html.escape(
-        str(
-            p.get("reviews_count")
-            if p.get("reviews_count") is not None
-            else "N/D"
-        )[:20]
-    )
-    sales = html.escape(
-        str(
-            p.get("sales_estimate")
-            if p.get("sales_estimate") is not None
-            else "N/D"
-        )[:20]
-    )
+    rating_value = p.get("rating") if field_sources.get("rating") in verified_sources else None
+    reviews_value = p.get("reviews_count") if field_sources.get("reviews_count") in verified_sources else None
+    sales_value = p.get("sales_estimate") if field_sources.get("sales_estimate") in verified_sources else None
+    rating = html.escape(str(rating_value if rating_value is not None else "N/D")[:20])
+    reviews = html.escape(str(reviews_value if reviews_value is not None else "N/D")[:20])
+    sales = html.escape(str(sales_value if sales_value is not None else "N/D")[:20])
+    demand_known = any(value is not None for value in (rating_value, reviews_value, sales_value))
+    try:
+        trend_known = int(metadata.get("price_history_points") or 0) >= 2
+    except (TypeError, ValueError):
+        trend_known = False
     url = _product_link(p.get("affiliate_url") or p.get("product_url")) or _store_link()
     seller_name = str(p.get("seller_name") or "").strip()
     seller_url = _product_link(p.get("seller_url"))
@@ -260,8 +260,8 @@ def _format_product(p):
             and float(metadata["previous_price"]) > float(price)
             else []
         ),
-        f"Oportunidad: {_score_text(p.get('opportunity_score'))}/100",
-        f"Modelo: precio {_score_text(p.get('price_score'))}, demanda {_score_text(p.get('demand_score'))}, tendencia {_score_text(p.get('trend_score'))}",
+        f"Oportunidad estimada: {_score_text(p.get('opportunity_score'))}/100" + (" (provisional: faltan métricas verificadas)" if not (demand_known and trend_known) else ""),
+        f"Modelo: precio {_score_text(p.get('price_score'))}, demanda {_score_text(p.get('demand_score')) if demand_known else 'N/D'}, tendencia {_score_text(p.get('trend_score')) if trend_known else 'N/D'}",
         f"Rating: {rating} | Reseñas: {reviews} | Ventas: {sales}",
         f"Plataforma: {platform} | Categoría: {category}",
     ]
@@ -684,17 +684,28 @@ def _handle(token, chat_id, text):
             lines = ["<b>Descubrimiento ejecutado</b>"]
             for platform in ("amazon", "aliexpress"):
                 item = result.get(platform) or {}
+                status = str(item.get("status") or "N/D")
+                errors = item.get("errors") or []
                 lines.append(
                     f"{'AliExpress' if platform == 'aliexpress' else 'Amazon'}: recibidos {int(item.get('received') or 0)}, "
                     f"guardados {int(item.get('verified_and_saved') or 0)}, "
                     f"pendientes {int(item.get('pending_public_verification') or 0)}, "
-                    f"estado {html.escape(str(item.get('status') or 'N/D'))}"
+                    f"estado {html.escape(status)}"
                 )
+                if status == "empty":
+                    lines.append("  Sin resultados públicos para las consultas de este ciclo.")
+                elif status == "error":
+                    lines.append("  La consulta pública falló; revisa los errores siguientes.")
+                elif status == "configuration_error":
+                    lines.append("  El proveedor rechazó la configuración o el acceso.")
+                if errors:
+                    lines.append(f"  Errores: {len(errors)}")
+                    lines.extend(f"  • {_safe_ingestion_error(error)}" for error in errors[:2])
             lines.append("El descubrimiento automático continúa cada dos horas.")
             return _send(token, chat_id, "\n".join(lines))
         except Exception as exc:
             print(f"[telegram-bot] refill error: {type(exc).__name__}")
-            return _send(token, chat_id, "No se pudo ejecutar el descubrimiento. Revisa la conexión con Neon y el acceso público a las tiendas.")
+            return _send(token, chat_id, f"No se pudo ejecutar el descubrimiento ({type(exc).__name__}). Revisa los registros del servicio.")
 
     if command == "/top":
         rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "50")))
