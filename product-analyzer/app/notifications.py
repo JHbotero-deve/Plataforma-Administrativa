@@ -116,11 +116,14 @@ def send_telegram_alert(product_info):
     url = _http_url(data.get("url") or data.get("product_url"))
     photo_url = _clean_photo_url(data.get("image_url") or data.get("image"))
 
-    lines = [
-        "<b>Oportunidad con descuento detectada</b>",
-        f"<b>Producto:</b> {title}",
-        f"<b>Precio oferta:</b> {price}",
-    ]
+    heading = "<b>Producto disponible en Central</b>"
+    if has_prev_discount:
+        heading = "<b>Oferta con precio anterior registrado</b>"
+    lines = [heading, f"<b>Producto:</b> {title}"]
+    section = html.escape(str(data.get("section_title") or "")[:100])
+    if section:
+        lines.append(f"<b>Sección:</b> {section}")
+    lines.append(f"<b>Precio:</b> {price}")
     if prev_line:
         lines.append(prev_line)
     lines.extend([

@@ -221,10 +221,13 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
     try:
         raw_price = product.get("current_price") if product.get("current_price") is not None else product.get("price")
         price = float(raw_price)
-        previous_price = float(product.get("previous_price"))
     except (TypeError, ValueError):
         _unpublish_catalog_product(conn, product_id, commit)
         return None
+    try:
+        previous_price = float(product.get("previous_price"))
+    except (TypeError, ValueError):
+        previous_price = None
 
     currency = str(product.get("currency") or "").upper()
     if not currency or currency in {"UNK", "N/D"} or not math.isfinite(price) or price <= 0:
@@ -238,13 +241,14 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
         platform=product.get("platform"),
     )
     if not offer:
-        est_comm = estimate_affiliate_commission(
-            price, category=product.get("category"), platform=product.get("platform")
-        )
-        offer = {"discount_pct": 0.0, "estimated_commission": est_comm}
+        _unpublish_catalog_product(conn, product_id, commit)
+        return None
+    is_verified_offer = True
 
     platform_label = str(product.get("platform") or "marketplace").replace("_", " ").title()
     price_display = _format_price(price, currency)
+    subtitle = f"-{offer['discount_pct']:.0f}% OFF · {platform_label}" if is_verified_offer else f"Precio vigente · {platform_label}"
+    footer = "Descuento verificado · compra directa en el comercio" if is_verified_offer else "Producto verificado · compra directa en el comercio"
     with conn.cursor() as cur:
         cur.execute("UPDATE products SET is_active = TRUE WHERE id = %s", (product_id,))
         cur.execute(
@@ -265,13 +269,13 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
             (
                 product_id,
                 title,
-                f"-{offer['discount_pct']:.0f}% OFF · {platform_label}",
+                subtitle,
                 price_display,
                 image,
                 product_url,
                 price,
                 opportunity_score or 0,
-                "Descuento verificado · compra directa en el comercio",
+                footer,
                 "#b6f23a",
             ),
         )

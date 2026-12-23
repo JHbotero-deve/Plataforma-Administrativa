@@ -9,6 +9,7 @@ from marketplace_ingestion import run_marketplace_ingestion
 from notifications import send_telegram_alert
 from pricing import publish_catalog_product
 from product_sources import enrich_pending_products
+from storefront_sections import ensure_storefront_section_storage, get_storefront_sections
 
 SCORE_THRESHOLD = float(os.getenv("SCORE_THRESHOLD", "50"))
 _BAD_IMAGE_SQL = r"(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)"
@@ -72,6 +73,7 @@ def expire_catalog(conn=None):
 def run_pipeline():
     print("== Iniciando catálogo oficial Amazon/AliExpress ==")
     init_database()
+    ensure_storefront_section_storage()
     discovery = {}
     try:
         discovery = run_marketplace_ingestion(target_per_platform=8)
@@ -175,75 +177,123 @@ def run_pipeline():
     finally:
         conn.close()
 
-    telegram_result = _broadcast_top_verified_offers(limit=5)
+    telegram_result = _broadcast_top_verified_offers(limit=os.getenv("CENTRAL_TELEGRAM_PER_SECTION", "1"))
     print("== Ciclo de catálogo completo ==")
     return {"discovery": discovery, "published": published, "telegram": telegram_result}
 
 
-def _broadcast_top_verified_offers(limit: int = 5):
-    """Publica en Telegram solo ofertas con precio anterior verificado y descuento real >=40%."""
+def _broadcast_top_verified_offers(limit: int = 1):
+    """Publica productos verificados por sección y reintenta los envíos fallidos."""
+    try:
+        per_section = max(1, min(10, int(limit)))
+    except (TypeError, ValueError):
+        per_section = 1
+    sections = get_storefront_sections()
     conn = get_connection()
     sent = 0
+    failed = 0
+    section_results = {}
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                SELECT p.id, p.title, p.current_price, p.previous_price, p.currency, p.image_url,
-                       COALESCE(p.affiliate_url, pc.product_url, p.product_url) AS final_url,
-                       pl.name AS platform,
-                       ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) AS discount_pct,
-                       COALESCE(s.opportunity_score, 0) AS opportunity_score
-                FROM published_cards pc
-                JOIN products p ON p.id = pc.product_id
-                JOIN platforms pl ON pl.id = p.platform_id
-                LEFT JOIN product_scores s ON s.product_id = p.id
-                WHERE pc.is_published = TRUE AND p.is_active = TRUE
-                  AND LOWER(pl.name) IN ('amazon', 'aliexpress')
-                  AND p.current_price > 0 AND p.previous_price > p.current_price
-                  AND p.image_url IS NOT NULL AND p.image_url !~* '{_BAD_IMAGE_SQL}'
-                  AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) >= 40
-                  AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) < 98
-                  AND p.source_metadata->>'telegram_notified_at' IS NULL
-                ORDER BY discount_pct DESC, pc.updated_at DESC
-                LIMIT %s
-                """,
-                (limit,),
-            )
-            deals = cur.fetchall()
-            for deal in deals:
-                clean_img = _clean_image(deal["image_url"])
-                if not clean_img:
+        for section in sections:
+            if section.get("is_active") is False:
+                continue
+            slug = str(section.get("slug") or "").strip()
+            title = str(section.get("title") or slug).strip()
+            categories = [str(value).strip().lower() for value in (section.get("category_names") or []) if str(value).strip()]
+            if not slug:
+                continue
+            params = [slug]
+            category_filter = ""
+            if categories:
+                category_filter = "AND LOWER(c.name) = ANY(%s)"
+                params.append(categories)
+            discount_filter = """
+              AND p.previous_price > p.current_price
+              AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) >= 40
+              AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) < 90
+            """
+            params.append(per_section)
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    SELECT p.id, COALESCE(pc.title, p.title) AS title,
+                           p.current_price, p.previous_price, p.currency,
+                           COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) AS image_url,
+                           COALESCE(NULLIF(p.affiliate_url, ''), NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) AS final_url,
+                           pl.name AS platform, c.name AS category,
+                           COALESCE(s.opportunity_score, pc.opportunity_score, 0) AS opportunity_score
+                    FROM published_cards pc
+                    JOIN products p ON p.id = pc.product_id
+                    JOIN platforms pl ON pl.id = p.platform_id
+                    LEFT JOIN categories c ON c.id = p.category_id
+                    LEFT JOIN product_scores s ON s.product_id = p.id
+                    WHERE pc.is_published = TRUE AND p.is_active = TRUE
+                      AND LOWER(pl.name) IN ('amazon', 'aliexpress')
+                      AND p.current_price > 0
+                      AND COALESCE(p.currency, '') NOT IN ('', 'UNK', 'N/D')
+                      AND COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) IS NOT NULL
+                      AND COALESCE(NULLIF(pc.image_url, ''), NULLIF(p.image_url, '')) !~* '{_BAD_IMAGE_SQL}'
+                      AND COALESCE(NULLIF(pc.product_url, ''), NULLIF(p.product_url, '')) IS NOT NULL
+                      AND COALESCE(NULLIF(pc.title, ''), NULLIF(p.title, '')) IS NOT NULL
+                      AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                      AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
+                      AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                      AND NOT (COALESCE(p.source_metadata->'telegram_sections_notified', '[]'::jsonb) ? %s)
+                      {category_filter}
+                      {discount_filter}
+                    ORDER BY COALESCE(s.opportunity_score, pc.opportunity_score, 0) DESC, pc.updated_at DESC
+                    LIMIT %s
+                    """,
+                    tuple(params),
+                )
+                products = cur.fetchall() or []
+            section_sent = 0
+            for product in products:
+                image = _clean_image(product.get("image_url"))
+                if not image:
                     continue
+                payload = {
+                    "title": product.get("title"),
+                    "price": product.get("current_price"),
+                    "previous_price": product.get("previous_price"),
+                    "currency": product.get("currency"),
+                    "image_url": image,
+                    "url": build_url(product.get("title") or "", product.get("final_url")),
+                    "score": round(float(product.get("opportunity_score") or 0), 1),
+                    "platform": product.get("platform"),
+                    "category": product.get("category"),
+                    "section_title": title,
+                }
                 try:
-                    send_telegram_alert(
-                        {
-                            "title": deal["title"],
-                            "price": deal["current_price"],
-                            "previous_price": deal["previous_price"],
-                            "discount_pct": round(float(deal["discount_pct"]), 1),
-                            "currency": deal["currency"],
-                            "image_url": clean_img,
-                            "url": build_url(deal["title"], deal["final_url"]),
-                            "score": round(float(deal["opportunity_score"]), 1),
-                            "platform": deal["platform"],
-                        }
-                    )
-                    cur.execute(
-                        """
-                        UPDATE products
-                        SET source_metadata = COALESCE(source_metadata, '{}'::jsonb) ||
-                            jsonb_build_object('telegram_notified_at', NOW()::text)
-                        WHERE id = %s
-                        """,
-                        (deal["id"],),
-                    )
+                    delivered = send_telegram_alert(payload)
+                    if not delivered:
+                        failed += 1
+                        print(f"[telegram-autopost] Telegram no confirmó producto {product['id']} en {slug}; queda pendiente.")
+                        continue
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            UPDATE products
+                            SET source_metadata = COALESCE(source_metadata, '{}'::jsonb) ||
+                                jsonb_build_object(
+                                    'telegram_sections_notified',
+                                    COALESCE(source_metadata->'telegram_sections_notified', '[]'::jsonb) || jsonb_build_array(%s),
+                                    'telegram_notified_at', NOW()::text
+                                )
+                            WHERE id = %s
+                            """,
+                            (slug, product["id"]),
+                        )
                     conn.commit()
                     sent += 1
-                    time.sleep(1.5)
+                    section_sent += 1
+                    time.sleep(1.2)
                 except Exception as exc:
                     conn.rollback()
-                    print(f"[telegram-autopost] producto {deal['id']}: {type(exc).__name__}")
-        print(f"[telegram-autopost] ofertas verificadas publicadas: {sent}")
-        return {"sent": sent}
+                    failed += 1
+                    print(f"[telegram-autopost] producto {product.get('id')} sección {slug}: {type(exc).__name__}")
+            section_results[slug] = {"title": title, "sent": section_sent, "candidates": len(products)}
+        print(f"[telegram-autopost] publicaciones enviadas: {sent}; fallidas/reintentables: {failed}; secciones: {len(section_results)}")
+        return {"sent": sent, "failed": failed, "sections": section_results}
     finally:
         conn.close()

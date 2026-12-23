@@ -160,6 +160,23 @@ class CustomerOfferTests(unittest.TestCase):
         })
         self.assertEqual(result["publication_type"], "offer")
 
+    def test_keeps_product_without_reference_price_out_of_public_storefront(self):
+        connection = MagicMock()
+        result = publish_catalog_product(connection, 17, {
+            "title": "Mouse inalámbrico",
+            "current_price": 24.99,
+            "currency": "USD",
+            "image_url": "https://images.example/mouse.jpg",
+            "product_url": "https://www.amazon.com/dp/B012345679",
+            "platform": "amazon",
+            "source_metadata": {"missing_fields": ["previous_price"]},
+        }, 65)
+        calls = connection.cursor.return_value.__enter__.return_value.execute.call_args_list
+        self.assertIsNone(result)
+        self.assertFalse(any("INSERT INTO published_cards" in call.args[0] for call in calls))
+        self.assertTrue(any("UPDATE published_cards SET is_published = FALSE" in call.args[0] for call in calls))
+        connection.commit.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

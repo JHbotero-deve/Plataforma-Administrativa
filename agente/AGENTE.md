@@ -211,3 +211,31 @@ El agente se considera funcional solo cuando se demuestre que:
 ---
 
 **Regla principal:** Central Radar descubre oportunidades directamente en Amazon y AliExpress, las evalúa para beneficio del usuario y las entrega por Telegram. Neon no participa en la búsqueda, selección, deduplicación ni operación autónoma del agente.
+
+## 16. Decisión de arranque obligatoria: URL-first y contexto protegido
+
+Esta decisión recoge el contexto de trabajo y la restricción operativa definida por el propietario del proyecto después de aproximadamente cuatro meses de desarrollo. No debe reinterpretarse ni sustituirse por una arquitectura basada en APIs que todavía no están habilitadas.
+
+### 16.1. Empezar por URL, no esperar una API
+
+- La primera versión funcional debe trabajar mediante **URLs reales de productos** de Amazon y AliExpress.
+- El usuario puede proporcionar una URL de producto; el sistema debe normalizarla, identificar el marketplace y recuperar únicamente los datos públicos que estén accesibles y permitidos.
+- La ausencia de acceso a una API oficial no bloquea el desarrollo ni la operación inicial del flujo URL-first.
+- Para Amazon, el proyecto parte de la restricción indicada por el propietario: todavía no hay acceso a la API de afiliados y ese acceso depende de cumplir los requisitos comerciales/ventas del programa. No diseñar ni presentar el sistema como si ya tuviera Amazon Creators API o PA-API.
+- Para AliExpress, no asumir que existe acceso API: usar las URLs y los datos públicos permitidos mientras no se comprueben una aplicación aprobada, permisos vigentes y credenciales funcionales.
+- Una API solo podrá incorporarse cuando el acceso esté realmente aprobado, configurado y probado. Será una fuente adicional, no una condición para que funcione la importación por URL.
+- No detener, reemplazar ni posponer el flujo URL-first esperando ventas, credenciales o aprobación de APIs.
+- No eludir controles de acceso, CAPTCHA, autenticación, bloqueos ni límites de las plataformas. Si un dato no es accesible, marcarlo como pendiente/no disponible y permitir reintentos permitidos.
+
+### 16.2. Proteger el contexto y el trabajo acumulado
+
+- Este documento conserva las decisiones funcionales y técnicas acordadas durante el desarrollo. Antes de cualquier cambio, el agente debe leerlo completo y contrastarlo con el README y la documentación relacionada.
+- **Está prohibido cambiar, borrar, debilitar o reinterpretar estas decisiones para acomodar una implementación nueva, una sugerencia automática o una preferencia del agente.**
+- No reemplazar la arquitectura URL-first por una integración API-first, no volver a proponer como requisito una API que el proyecto todavía no tiene y no eliminar el trabajo ya realizado sin autorización expresa del propietario.
+- Si una instrucción nueva parece contradecir este documento, detener el cambio y solicitar confirmación explícita. No asumir que una petición técnica puntual autoriza cambiar las reglas generales del proyecto.
+- Las modificaciones futuras a este documento deben ser aditivas y mínimas cuando sea posible. Si una decisión debe cambiarse, conservar el contexto anterior y registrar qué cambió, por qué, quién lo autorizó y desde cuándo aplica.
+- No afirmar que una integración, búsqueda, extracción, envío a Telegram o ejecución automática funciona sin pruebas y evidencia reales.
+- La continuidad del trabajo exige revisar commits, PR, pruebas y documentación existentes antes de rehacer módulos o descartar implementaciones previas.
+
+**Decisión vigente:** comenzar y mantener el flujo URL-first para Amazon y AliExpress; habilitar APIs únicamente cuando el acceso real esté aprobado y probado. Esta regla permanece vigente hasta que el propietario del proyecto autorice expresamente su modificación.
+
