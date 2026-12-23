@@ -102,6 +102,17 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
         self.assertEqual(results, [candidate])
         direct.assert_called_once_with("amazon", "auriculares", 2, set())
 
+    def test_duckduckgo_challenge_with_empty_direct_results_returns_empty(self):
+        import xml.etree.ElementTree as ET
+        with (
+            patch.object(public_marketplace_search, "_fetch_rss_root", return_value=ET.fromstring("<rss><channel /></rss>")),
+            patch.object(public_marketplace_search, "_duckduckgo_search", side_effect=RuntimeError("El buscador público solicitó verificación; se omite sin intentar eludirla.")),
+            patch.object(public_marketplace_search, "_direct_search_fallback", return_value=[]) as direct,
+        ):
+            results = public_marketplace_search.search_public_marketplace("amazon", "auriculares")
+        self.assertEqual(results, [])
+        direct.assert_called_once_with("amazon", "auriculares", 2, set())
+
     def test_marketplace_challenge_is_still_reported_without_bypass(self):
         import xml.etree.ElementTree as ET
         with (
