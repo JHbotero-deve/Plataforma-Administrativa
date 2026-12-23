@@ -73,7 +73,8 @@ class RadarStoreTests(unittest.TestCase):
         saved = radar_store.save_products([self.product])
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0]["status"], "verified")
-        self.assertEqual(saved[0]["discount_pct"], 50.0)
+        self.assertEqual(saved[0]["advertised_discount_pct"], 50.0)
+        self.assertIsNone(saved[0]["discount_pct"])
         self.assertIsNone(saved[0]["opportunity_score"])
         self.assertNotIn(radar_store.LOCK_PATH, self.blob.items)
         self.assertEqual(radar_store.get_products(query="auriculares")[0]["external_id"], "B000000001")
@@ -102,6 +103,8 @@ class RadarStoreTests(unittest.TestCase):
         self.assertEqual(first["price_history_points"], 1)
         self.assertEqual(second["price_history_points"], 2)
         self.assertEqual(second["price_history"][-1]["price"], 45)
+        self.assertEqual(second["discount_pct"], 10.0)
+        self.assertEqual(second["advertised_discount_pct"], 55.0)
 
     def test_stable_price_requires_two_hours_between_history_points(self):
         with patch.object(radar_store, "_iso", return_value="2026-12-23T10:00:00+00:00"):
