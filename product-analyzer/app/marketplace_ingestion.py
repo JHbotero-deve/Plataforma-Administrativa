@@ -34,10 +34,10 @@ PRODUCT_URL_RE = {
 }
 
 
-def _limit(value, default=3):
+def _limit(value, default=50):
     try:
-        cap = max(1, min(8, int(os.getenv("CENTRAL_INGESTION_MAX_LIMIT", "3"))))
-        return max(1, min(cap, int(value)))
+        cap = max(50, min(100, int(os.getenv("CENTRAL_INGESTION_MAX_LIMIT", "100"))))
+        return max(50, min(cap, int(value)))
     except (TypeError, ValueError):
         return default
 
@@ -123,7 +123,7 @@ def search_and_import(query, limit=4, category="otros", platforms=("amazon", "al
     requested = tuple(platform for platform in platforms if platform in PRODUCT_URL_RE)
     if not requested:
         return {"products": [], "errors": ["No hay marketplaces válidos para buscar."]}
-    per_platform = max(1, math.ceil(target / len(requested)))
+    per_platform = target
     search_results = {}
 
     def discover(platform):
@@ -201,7 +201,7 @@ def search_and_import(query, limit=4, category="otros", platforms=("amazon", "al
     }
 
 
-def run_marketplace_ingestion(target_per_platform=3, categories=None):
+def run_marketplace_ingestion(target_per_platform=50, categories=None):
     target = _limit(target_per_platform)
     if categories:
         requested = {str(value).strip().lower() for value in categories}

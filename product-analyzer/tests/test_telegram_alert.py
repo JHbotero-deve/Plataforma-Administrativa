@@ -78,7 +78,7 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/rellenar"))
-        discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "5")), categories=None)
+        discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "50")), categories=None)
         message = send.call_args.args[2]
         self.assertIn("Amazon: recibidos 1, guardados en Radar 1", message)
         self.assertIn("AliExpress: recibidos 0, guardados en Radar 0", message)
@@ -384,7 +384,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
         search.assert_called_once_with(
             "auriculares",
-            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "8")),
+            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")),
             category="accesorios",
             platforms=("amazon", "aliexpress"),
         )

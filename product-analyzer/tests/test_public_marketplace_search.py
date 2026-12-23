@@ -17,7 +17,11 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
         response = MagicMock()
         response.content = self._feed("https://www.amazon.com/dp/B000000001")
         response.raise_for_status.return_value = None
-        with patch.object(public_marketplace_search.requests, "get", return_value=response) as request:
+        with (
+            patch.object(public_marketplace_search.requests, "get", return_value=response) as request,
+            patch.object(public_marketplace_search, "_duckduckgo_search", return_value=[]),
+            patch.object(public_marketplace_search, "_direct_search_fallback", return_value=[]),
+        ):
             results = public_marketplace_search.search_public_marketplace("amazon", "auriculares", 2)
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["external_id"], "B000000001")
@@ -28,7 +32,11 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
         response = MagicMock()
         response.content = self._feed("https://www.aliexpress.com/item/1005001234567890.html", "Audífonos - AliExpress")
         response.raise_for_status.return_value = None
-        with patch.object(public_marketplace_search.requests, "get", return_value=response):
+        with (
+            patch.object(public_marketplace_search.requests, "get", return_value=response),
+            patch.object(public_marketplace_search, "_duckduckgo_search", return_value=[]),
+            patch.object(public_marketplace_search, "_direct_search_fallback", return_value=[]),
+        ):
             results = public_marketplace_search.search_public_marketplace("aliexpress", "audifonos", 2)
         self.assertEqual(results[0]["external_id"], "1005001234567890")
         self.assertEqual(results[0]["platform"], "aliexpress")
@@ -129,7 +137,11 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
         match = MagicMock()
         match.content = self._feed("https://www.amazon.com/dp/B000000002")
         match.raise_for_status.return_value = None
-        with patch.object(public_marketplace_search.requests, "get", side_effect=[empty, match]) as request:
+        with (
+            patch.object(public_marketplace_search.requests, "get", side_effect=[empty, match]) as request,
+            patch.object(public_marketplace_search, "_duckduckgo_search", return_value=[]),
+            patch.object(public_marketplace_search, "_direct_search_fallback", return_value=[]),
+        ):
             results = public_marketplace_search.search_public_marketplace("amazon", "audifonos", 2)
         self.assertEqual([item["external_id"] for item in results], ["B000000002"])
         self.assertEqual(request.call_count, 2)

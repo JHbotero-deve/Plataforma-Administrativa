@@ -10,6 +10,11 @@ import marketplace_ingestion
 
 
 class MarketplaceIngestionTests(unittest.TestCase):
+    def test_discovery_limit_never_drops_below_50_per_store(self):
+        self.assertEqual(marketplace_ingestion._limit(3), 50)
+        self.assertEqual(marketplace_ingestion._limit(50), 50)
+        self.assertEqual(marketplace_ingestion._limit(150), 100)
+
     def setUp(self):
         self.candidate = {
             "platform": "amazon",
@@ -46,6 +51,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
         self.assertEqual(search.call_count, 2)
         self.assertTrue(all(call.args[2] == "tecnologia" for call in search.call_args_list))
+        self.assertTrue(all(call.args[3] == 50 for call in search.call_args_list))
         self.assertEqual(result["amazon"]["received"], 1)
         self.assertEqual(result["amazon"]["saved_to_radar"], 1)
         self.assertEqual(result["amazon"]["verified_and_saved"], 1)
@@ -99,6 +105,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=8, category="tecnologia")
         self.assertEqual(search.call_count, 2)
+        self.assertTrue(all(call.args[3] == 50 for call in search.call_args_list))
         self.assertEqual(result["found"], 1)
         self.assertEqual(result["verified"], 1)
         self.assertEqual(result["products"][0]["status"], "verified")

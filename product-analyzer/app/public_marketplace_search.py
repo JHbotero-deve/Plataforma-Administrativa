@@ -357,27 +357,27 @@ def search_public_marketplace(
         if session is not None:
             session.close()
 
+    remaining = max_items - len(results)
+    if remaining > 0:
+        try:
+            fallback_results = _duckduckgo_search(normalized_platform, clean_query, remaining, seen_ids)
+            results.extend(fallback_results)
+        except (requests.RequestException, RuntimeError) as exc:
+            logger.warning("Fallo en búsqueda pública alternativa (%s, q=%r): %s", normalized_platform, clean_query, exc)
+            last_error = exc
+
+    remaining = max_items - len(results)
+    if remaining > 0:
+        try:
+            fallback_results = _direct_search_fallback(normalized_platform, clean_query, remaining, seen_ids)
+            results.extend(fallback_results)
+        except (requests.RequestException, RuntimeError) as exc:
+            last_error = exc
+        else:
+            last_error = None
+
     if results:
         return results
-
-    try:
-        fallback_results = _duckduckgo_search(normalized_platform, clean_query, max_items, seen_ids)
-    except (requests.RequestException, RuntimeError) as exc:
-        logger.warning("Fallo en búsqueda pública alternativa (%s, q=%r): %s", normalized_platform, clean_query, exc)
-        last_error = exc
-        fallback_results = []
-    if fallback_results:
-        return fallback_results
-
-    try:
-        fallback_results = _direct_search_fallback(normalized_platform, clean_query, max_items, seen_ids)
-    except (requests.RequestException, RuntimeError) as exc:
-        last_error = exc
-        fallback_results = []
-    else:
-        last_error = None
-    if fallback_results:
-        return fallback_results
     if last_error is not None:
         raise last_error
     return []
