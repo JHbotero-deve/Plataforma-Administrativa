@@ -10,7 +10,7 @@ import main
 
 
 class WorkerPipelineTests(unittest.TestCase):
-    def test_pipeline_discovers_official_marketplaces_and_publishes_verified_offers(self):
+    def test_pipeline_publishes_catalog_offers_without_running_radar_discovery(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
         catalog_row = {
@@ -26,14 +26,9 @@ class WorkerPipelineTests(unittest.TestCase):
             [{"id": 7}],
         ]
         cursor.fetchone.return_value = {"category": "accesorios", "currency": "USD"}
-        discovery = {
-            "amazon": {"received": 3, "verified_and_saved": 2, "status": "ok"},
-            "aliexpress": {"received": 4, "verified_and_saved": 3, "status": "ok"},
-        }
         with (
             patch.object(main, "init_database") as initialize,
             patch.object(main, "ensure_storefront_section_storage") as ensure_sections,
-            patch.object(main, "run_marketplace_ingestion", return_value=discovery) as discover,
             patch.object(main, "get_connection", return_value=connection),
             patch.object(main, "expire_catalog") as expire,
             patch.object(main, "enrich_pending_products", return_value=5) as enrich,
@@ -45,7 +40,7 @@ class WorkerPipelineTests(unittest.TestCase):
             result = main.run_pipeline()
         initialize.assert_called_once_with()
         ensure_sections.assert_called_once_with()
-        discover.assert_called_once_with(target_per_platform=8)
+        self.assertEqual(result["discovery"]["status"], "separate_radar_cron")
         expire.assert_called_once_with(connection)
         enrich.assert_called_once_with(connection, limit=80, max_workers=4)
         publish.assert_called_once_with(connection, 9, catalog_row, 75, commit=False)
@@ -59,14 +54,13 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertIn("LEFT JOIN categories c ON c.id = p.category_id", sql)
         self.assertIn("LOWER(pl.name) IN ('amazon', 'aliexpress')", sql)
 
-    def test_pipeline_continues_when_a_provider_discovery_fails(self):
+    def test_pipeline_catalog_job_does_not_depend_on_radar_search(self):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
         cursor.fetchall.side_effect = [[], [], []]
         with (
             patch.object(main, "init_database") as initialize,
             patch.object(main, "ensure_storefront_section_storage"),
-            patch.object(main, "run_marketplace_ingestion", side_effect=RuntimeError("API unavailable")),
             patch.object(main, "get_connection", return_value=connection),
             patch.object(main, "expire_catalog"),
             patch.object(main, "enrich_pending_products", return_value=0),
@@ -75,8 +69,9 @@ class WorkerPipelineTests(unittest.TestCase):
             patch.object(main, "_broadcast_top_verified_offers"),
             patch("builtins.print"),
         ):
-            main.run_pipeline()
+            result = main.run_pipeline()
         initialize.assert_called_once_with()
+        self.assertEqual(result["discovery"]["status"], "separate_radar_cron")
         connection.close.assert_called_once()
 
     def test_telegram_broadcast_is_per_section_and_only_marks_confirmed_deliveries(self):
