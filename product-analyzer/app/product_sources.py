@@ -353,6 +353,7 @@ def _public_product_page(url, platform):
     if not price and platform == "amazon":
         asin_match = ASIN_RE.search(urlsplit(current).path)
         if asin_match:
+            mob_resp = None
             try:
                 mob_resp = requests.get(
                     f"https://www.amazon.com/gp/aw/d/{asin_match.group(1).upper()}",
@@ -380,8 +381,13 @@ def _public_product_page(url, platform):
                             code = m_mob.group(1).upper()
                             currency = "COP" if code == "COP" else "USD"
                             break
+            except RuntimeError:
+                raise
             except Exception:
                 pass
+            finally:
+                if mob_resp is not None:
+                    mob_resp.close()
 
     if not price:
         for pat in (
