@@ -24,6 +24,10 @@
     {
       "path": "/api/v1/pipeline/cron",
       "schedule": "0 */2 * * *"
+    },
+    {
+      "path": "/api/v1/radar/cron",
+      "schedule": "0 */2 * * *"
     }
   ]
 }
