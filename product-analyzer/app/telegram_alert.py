@@ -499,7 +499,7 @@ def _handle(token, chat_id, text):
             "<b>Central Radar — búsqueda pública automática sin claves de marketplace</b>\n"
             "/agregar URL — importación manual opcional\n"
             "/rellenar [categoría] — ejecuta descubrimiento de Amazon y AliExpress\n"
-            "/top — mejores productos activos en Radar\n"
+            "/top — mejores candidatos guardados en Radar\n"
             "/buscar término — busca Radar y descubre en Amazon/AliExpress si no hay coincidencias\n"
             "/descubrir categoría|término — búsqueda de ambas plataformas\n"
             "/estado — conteo, última ejecución y errores de Radar",
