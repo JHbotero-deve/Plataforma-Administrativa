@@ -146,6 +146,11 @@
       "schedule": "0 */2 * * *",
       "path": "/api/v1/pipeline/cron",
       "requestMethod": "GET"
+    },
+    "radar-discovery": {
+      "schedule": "0 */2 * * *",
+      "path": "/api/v1/radar/cron",
+      "requestMethod": "GET"
     }
   }
 }
