@@ -421,7 +421,7 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     try:
         result = search_and_import(
             q,
-            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "8")),
+            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")),
             category=category,
             platforms=platforms,
         )
@@ -520,7 +520,7 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, "Categoría no disponible para /rellenar. Usa una de estas: " + ", ".join(sorted(discovery_categories)) + ".")
         try:
             result = run_marketplace_ingestion(
-                target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "5")),
+                target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "50")),
                 categories=categories,
             )
             lines = ["<b>Descubrimiento de Radar ejecutado</b>"]
