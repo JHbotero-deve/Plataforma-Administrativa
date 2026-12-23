@@ -44,6 +44,7 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["image_url"], "https://images.example/tenis.jpg")
         self.assertEqual(result["rating"], 4.7)
         self.assertEqual(result["reviews_count"], 120)
+        self.assertEqual(result["_field_sources"]["category"], "title_inference")
         response.close.assert_called_once()
 
     def test_public_page_does_not_infer_usd_when_currency_is_absent(self):
