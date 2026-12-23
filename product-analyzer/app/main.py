@@ -197,7 +197,7 @@ def _broadcast_top_verified_offers(limit: int = 1):
                 params.append(categories)
             discount_filter = """
               AND p.previous_price > p.current_price
-              AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) >= 40
+              AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) > 40
               AND ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) < 90
             """
             params.append(per_section)

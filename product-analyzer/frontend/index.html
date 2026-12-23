@@ -1767,7 +1767,7 @@
           const id = String(row.id);
           const draft = drafts[id] || readLocalDraft(id) || row;
           serverDraftRevisions.set(id, Number(draft.revision) || 0);
-          const discountLabel = Number(row.discount_pct || 0) >= 40 ? "Descuento " + Number(row.discount_pct).toFixed(1) + "%" : "Pendiente ≥ 40%";
+          const discountLabel = Number(row.discount_pct || 0) > 40 ? "Descuento " + Number(row.discount_pct).toFixed(1) + "%" : "Pendiente > 40%";
           return '<article class="pub-row" data-publication-card="' + esc(id) + '">' +
             '<div class="pub-row-order"><span class="pub-meta">' + String(index + 1).padStart(2, "0") + '</span></div>' +
             '<div class="pub-row-main"><div class="pub-meta">' + esc(row.platform || "Origen") + '</div><h3>' + esc(row.title) + '</h3><div class="pub-row-state">' + (row.is_published ? "Publicado" : "Borrador") + '</div></div>' +

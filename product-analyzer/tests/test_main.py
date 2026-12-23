@@ -97,6 +97,8 @@ class WorkerPipelineTests(unittest.TestCase):
         self.assertEqual(result["failed"], 1)
         self.assertEqual(result["sections"]["tecnologia"]["sent"], 1)
         self.assertEqual(result["sections"]["ferreteria"]["sent"], 0)
+        sql = " ".join(call.args[0] for call in cursor.execute.call_args_list)
+        self.assertIn("ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) > 40", sql)
         self.assertEqual(send.call_args_list[0].args[0]["section_title"], "Tecnología")
         updates = [call for call in cursor.execute.call_args_list if "UPDATE products" in call.args[0]]
         self.assertEqual(len(updates), 1)

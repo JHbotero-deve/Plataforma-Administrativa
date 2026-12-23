@@ -12,6 +12,7 @@ from admin_auth import require_admin
 from db import get_connection
 from notifications import send_telegram_publication
 from pricing import build_customer_offer
+from storefront_sections import PUBLIC_CARD_QUALITY_FILTER
 
 router = APIRouter(tags=["publications"])
 
@@ -79,7 +80,7 @@ def list_publications(
             cat_str = category if isinstance(category, str) else ""
             clean_category = cat_str.strip().lower()
             category_clause = " AND LOWER(TRIM(COALESCE(c.name, ''))) = %s" if clean_category else ""
-            published_clause = "" if include_unpublished else " AND pc.is_published = TRUE"
+            published_clause = "" if include_unpublished else f" AND pc.is_published = TRUE {PUBLIC_CARD_QUALITY_FILTER}"
             where = published_clause + category_clause
             private_fields = (
                 "pc.cost_price, pc.profit_amount, pc.profit_margin_pct"
@@ -90,7 +91,7 @@ def list_publications(
             order_by = (
                 "pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
                 if include_unpublished
-                else "COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, pc.profit_amount, pc.opportunity_score, 0) DESC, pc.sort_order ASC, pc.published_at DESC, pc.id DESC"
+                else "pc.sort_order ASC, pc.published_at DESC, COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, pc.profit_amount, pc.opportunity_score, 0) DESC, pc.id DESC"
             )
             cur.execute(
                 f"""

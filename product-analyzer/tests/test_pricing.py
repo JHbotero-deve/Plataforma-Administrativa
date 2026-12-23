@@ -12,6 +12,9 @@ class CustomerOfferTests(unittest.TestCase):
         self.assertEqual(offer["discount_pct"], 50.0)
         self.assertEqual(offer["savings_amount"], 50.0)
 
+    def test_rejects_discount_of_exactly_forty_percent(self):
+        self.assertIsNone(build_customer_offer(60, 100))
+
     def test_rejects_offer_without_positive_margin(self):
         self.assertIsNone(build_customer_offer(70, 100))
 
