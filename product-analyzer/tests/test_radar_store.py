@@ -69,6 +69,12 @@ class RadarStoreTests(unittest.TestCase):
             },
         }
 
+    def test_vercel_blob_sync_sdk_is_installed_for_backend_runtime(self):
+        from vercel.blob import sync as blob
+        self.assertTrue(callable(blob.put_blob))
+        self.assertTrue(callable(blob.get_blob))
+        self.assertTrue(callable(blob.delete_blob))
+
     def test_store_persists_verified_product_and_discount_without_neon(self):
         saved = radar_store.save_products([self.product])
         self.assertEqual(len(saved), 1)
