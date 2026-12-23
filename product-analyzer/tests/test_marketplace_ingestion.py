@@ -34,8 +34,11 @@ class MarketplaceIngestionTests(unittest.TestCase):
 
     def test_discovery_stores_partial_and_verified_products_outside_neon(self):
         stored = [{**self.candidate, "status": "verified", "missing_fields": []}]
+        def search_candidates(platform, query, category, limit):
+            return [self.candidate] if platform == "amazon" else []
+
         with (
-            patch.object(marketplace_ingestion, "_search_candidates", side_effect=[[self.candidate], []]) as search,
+            patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates) as search,
             patch.object(marketplace_ingestion, "enrich_product", return_value=self.candidate),
             patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
             patch("radar_store.save_run_state"),
@@ -84,8 +87,11 @@ class MarketplaceIngestionTests(unittest.TestCase):
     def test_search_import_uses_both_platforms_and_persists_candidates(self):
         verified = {**self.candidate, "source_metadata": self.candidate["source_metadata"]}
         stored = [{**verified, "status": "verified"}]
+        def search_candidates(platform, query, category, limit):
+            return [self.candidate] if platform == "amazon" else []
+
         with (
-            patch.object(marketplace_ingestion, "_search_candidates", side_effect=[[self.candidate], []]) as search,
+            patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates) as search,
             patch.object(marketplace_ingestion, "enrich_product", return_value=verified),
             patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
         ):
