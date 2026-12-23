@@ -5,7 +5,6 @@ import time
 from analysis import score_product
 from db import get_connection
 from init_db import init_database
-from marketplace_ingestion import run_marketplace_ingestion
 from notifications import send_telegram_alert
 from pricing import publish_catalog_product
 from product_sources import enrich_pending_products
@@ -74,18 +73,7 @@ def run_pipeline():
     print("== Iniciando catálogo oficial Amazon/AliExpress ==")
     init_database()
     ensure_storefront_section_storage()
-    discovery = {}
-    try:
-        discovery = run_marketplace_ingestion(target_per_platform=8)
-        for platform, result in discovery.items():
-            print(
-                f"[discovery:{platform}] recibidos={result.get('received', 0)} "
-                f"verificados={result.get('verified_and_saved', 0)} "
-                f"estado={result.get('status', 'ok')}"
-            )
-    except Exception as exc:
-        discovery = {"status": "error", "error": type(exc).__name__}
-        print(f"[discovery] ciclo de búsqueda omitido: {type(exc).__name__}: {str(exc)[:180]}")
+    discovery = {"status": "separate_radar_cron"}
 
     conn = get_connection()
     published = 0
