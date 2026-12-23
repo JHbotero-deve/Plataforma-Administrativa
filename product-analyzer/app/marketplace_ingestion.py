@@ -142,7 +142,7 @@ def search_and_import(query, limit=10, category="otros", platforms=("amazon", "a
         "platforms": results,
         "errors": errors,
         "status": "completed" if any(item["saved"] for item in results.values()) else ("error" if errors else "empty"),
-    }) if products or errors else []
+    })
     saved_by_key = {(item.get("platform"), item.get("external_id")): item for item in saved_records}
     for item in products:
         stored = saved_by_key.get((item.get("platform"), item.get("external_id")))
