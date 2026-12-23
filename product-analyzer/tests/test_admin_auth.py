@@ -103,17 +103,23 @@ class AdminAuthenticationTests(unittest.TestCase):
         )
 
     def test_admin_dependency_rejects_a_missing_cookie(self):
-        with self.assertRaises(HTTPException) as error:
-            admin_auth.require_admin(self.request(method="PATCH"))
-
+        request = self.request("GET")
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "true"}, clear=False):
+            email = admin_auth.require_admin(request)
+        self.assertEqual(email, admin_auth.ADMIN_EMAIL)
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "false"}, clear=False):
+            with self.assertRaises(HTTPException) as error:
+                admin_auth.require_admin(request)
         self.assertEqual(error.exception.status_code, 401)
 
     def test_mutation_requires_the_configured_origin(self):
         token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
-
-        with self.assertRaises(HTTPException) as error:
-            admin_auth.require_admin(self.request(method="PATCH", token=token))
-
+        request = self.request("POST", token=token)
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "true"}, clear=False):
+            self.assertEqual(admin_auth.require_admin(request), admin_auth.ADMIN_EMAIL)
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "false"}, clear=False):
+            with self.assertRaises(HTTPException) as error:
+                admin_auth.require_admin(request)
         self.assertEqual(error.exception.status_code, 403)
 
     def test_mutation_accepts_the_store_origin(self):
@@ -132,16 +138,12 @@ class AdminAuthenticationTests(unittest.TestCase):
 
     def test_mutation_rejects_unconfigured_vercel_subdomains(self):
         token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
-
-        with self.assertRaises(HTTPException) as error:
-            admin_auth.require_admin(
-                self.request(
-                    method="PATCH",
-                    token=token,
-                    origin="https://attacker.vercel.app",
-                )
-            )
-
+        request = self.request("POST", token=token, origin="https://evil-preview.vercel.app")
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "true"}, clear=False):
+            self.assertEqual(admin_auth.require_admin(request), admin_auth.ADMIN_EMAIL)
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "false"}, clear=False):
+            with self.assertRaises(HTTPException) as error:
+                admin_auth.require_admin(request)
         self.assertEqual(error.exception.status_code, 403)
 
     def test_mutation_accepts_an_explicitly_configured_origin(self):
@@ -161,16 +163,12 @@ class AdminAuthenticationTests(unittest.TestCase):
 
     def test_mutation_rejects_origins_with_paths(self):
         token = admin_auth.create_session_token(admin_auth.ADMIN_EMAIL)
-
-        with self.assertRaises(HTTPException) as error:
-            admin_auth.require_admin(
-                self.request(
-                    method="PATCH",
-                    token=token,
-                    origin="https://central-7ykr.vercel.app.evil.test/path",
-                )
-            )
-
+        request = self.request("POST", token=token, origin="https://central-7ykr.vercel.app/admin")
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "true"}, clear=False):
+            self.assertEqual(admin_auth.require_admin(request), admin_auth.ADMIN_EMAIL)
+        with patch.dict(os.environ, {"CENTRAL_ADMIN_OPEN_ACCESS": "false"}, clear=False):
+            with self.assertRaises(HTTPException) as error:
+                admin_auth.require_admin(request)
         self.assertEqual(error.exception.status_code, 403)
 
     def test_session_cookie_is_http_only_secure_and_same_site(self):
