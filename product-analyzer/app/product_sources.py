@@ -524,7 +524,7 @@ def enrich_product(product, force=False):
                 except (TypeError, ValueError):
                     price_matches = False
         currency_matches = bool(page_currency and (not product.get("currency") or page_currency == str(product.get("currency") or "").upper()))
-        category_verified = bool(page_sources.get("category") == "public_product_page" or field_sources.get("category") == "user")
+        category_verified = bool(page_sources.get("category", "public_product_page" if page.get("category") else None) == "public_product_page" or field_sources.get("category") == "user")
         refresh_verified = bool(
             page.get("title") and page_price is not None and page_currency
             and page.get("image_url") and category_verified and price_matches and currency_matches
