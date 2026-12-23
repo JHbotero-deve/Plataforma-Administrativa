@@ -374,6 +374,8 @@ def search_public_marketplace(
     except (requests.RequestException, RuntimeError) as exc:
         last_error = exc
         fallback_results = []
+    else:
+        last_error = None
     if fallback_results:
         return fallback_results
     if last_error is not None:
