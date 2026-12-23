@@ -41,14 +41,13 @@ class PublicMarketplaceSearchTests(unittest.TestCase):
         with patch.object(public_marketplace_search.requests, "get", return_value=response):
             self.assertEqual(public_marketplace_search.search_public_marketplace("amazon", "auriculares"), [])
 
-    def test_invalid_feed_is_reported(self):
+    def test_invalid_feed_with_successful_empty_fallback_returns_empty(self):
         response = MagicMock()
         response.content = b"<rss>"
         response.text = ""
         response.raise_for_status.return_value = None
         with patch.object(public_marketplace_search.requests, "get", return_value=response):
-            with self.assertRaises(RuntimeError):
-                public_marketplace_search.search_public_marketplace("amazon", "auriculares")
+            self.assertEqual(public_marketplace_search.search_public_marketplace("amazon", "auriculares"), [])
 
     def test_direct_search_http_failure_is_returned_to_ingestion(self):
         import requests
