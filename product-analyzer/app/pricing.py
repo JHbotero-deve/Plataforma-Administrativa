@@ -1,4 +1,4 @@
-"""Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
+"""Customer offer rules; validates real marketplace discounts (>40%) and estimates affiliate commission."""
 
 import math
 import re
@@ -69,7 +69,7 @@ def build_customer_offer(
     category=None,
     platform=None,
 ):
-    """Valida que el producto tenga en la tienda un descuento real >= 40% sin alterar su precio real."""
+    """Valida que el producto tenga en la tienda un descuento real > 40% sin alterar su precio real."""
     try:
         sale_price = float(current_price)
         reference = float(reference_price)
@@ -190,7 +190,7 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None, 
 
 
 def publish_catalog_product(conn, product_id, product, opportunity_score=None, commit=True):
-    """Publica únicamente ofertas externas con descuento real verificado de al menos 40%."""
+    """Publica únicamente ofertas externas con descuento real verificado superior al 40%."""
     with conn.cursor() as cur:
         cur.execute("SELECT storefront_excluded FROM products WHERE id = %s", (product_id,))
         exclusion = cur.fetchone()
