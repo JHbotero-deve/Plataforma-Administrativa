@@ -107,7 +107,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
     def test_search_reports_provider_error_without_fake_search_fallback(self):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=RuntimeError("HTTP 403")),
-            patch.object(marketplace_ingestion, "save_products") as save,
+            patch.object(marketplace_ingestion, "save_products", return_value=[]) as save,
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=8, category="tecnologia")
         self.assertEqual(result["status"], "error")
