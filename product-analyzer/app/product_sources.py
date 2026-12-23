@@ -434,6 +434,7 @@ def _public_product_page(url, platform):
         "seller": seller,
         "seller_url": urljoin(current, seller_url) if seller_url else None,
         "resolved_url": current,
+        "_field_sources": {"category": "public_product_page" if category else "title_inference"},
     }
 
 
@@ -523,7 +524,7 @@ def enrich_product(product, force=False):
                 except (TypeError, ValueError):
                     price_matches = False
         currency_matches = bool(page_currency and (not product.get("currency") or page_currency == str(product.get("currency") or "").upper()))
-        category_verified = bool(page.get("category") or field_sources.get("category") == "user")
+        category_verified = bool(page_sources.get("category") == "public_product_page" or field_sources.get("category") == "user")
         refresh_verified = bool(
             page.get("title") and page_price is not None and page_currency
             and page.get("image_url") and category_verified and price_matches and currency_matches
