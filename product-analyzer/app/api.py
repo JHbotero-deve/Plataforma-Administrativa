@@ -570,6 +570,41 @@ def pipeline_summary():
         conn.close()
 
 
+@core_router.get("/opportunities/top", dependencies=[Depends(require_admin)])
+def top_opportunities(limit: int = Query(12, ge=1, le=50)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.id, p.title, pl.name AS platform,
+                       p.current_price, p.currency,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score,
+                       p.image_url, p.product_url, p.affiliate_url
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND p.product_url IS NOT NULL
+                  AND p.product_url <> ''
+                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'image_url', 'category'])
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
+                  AND LOWER(COALESCE(p.image_url, '')) NOT LIKE '%enlace-de-la-imagen.jpg%'
+                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                ORDER BY opportunity_score DESC, p.updated_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
 @core_router.get("/products", dependencies=[Depends(require_admin)])
 def list_products(
     category: Optional[str] = Query(None),
