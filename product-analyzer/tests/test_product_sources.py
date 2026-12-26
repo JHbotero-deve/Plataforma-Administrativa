@@ -108,6 +108,31 @@ class ProductSourcesTests(unittest.TestCase):
                 product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
         response.close.assert_called_once()
 
+    def test_amazon_desktop_html_breadcrumbs_seller_price_and_category_sources(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.text = '''<html>
+        <span id="productTitle">New Balance Zapatilla Fresh Foam</span>
+        <div id="wayfinding-breadcrumbs_feature_div"><a class="a-link-normal">Ropa, Zapatos y Joyería</a></div>
+        <div id="merchant-info">Vendido por <a id="sellerProfileTriggerId">New Balance Store</a></div>
+        <div id="corePriceDisplay_desktop_feature_div"><span class="a-offscreen">$49.96</span></div>
+        <meta property="og:image" content="https://images.example/zapatilla.jpg">
+        <span class="a-icon-alt">4.5 out of 5 stars</span>
+        <span id="acrCustomerReviewText">1,250 ratings</span>
+        </html>'''
+        with patch.object(product_sources.requests, "get", return_value=response):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B09H3P9MXL", "amazon")
+        self.assertEqual(result["title"], "New Balance Zapatilla Fresh Foam")
+        self.assertEqual(result["category"], "calzado")
+        self.assertEqual(result["seller"], {"external_id": "New Balance Store", "name": "New Balance Store"})
+        self.assertEqual(result["price"], 49.96)
+        self.assertEqual(result["currency"], "USD")
+        self.assertEqual(result["rating"], 4.5)
+        self.assertEqual(result["reviews_count"], 1250)
+        self.assertEqual(result["_field_sources"]["category"], "public_product_page")
+        self.assertEqual(result["_field_sources"]["seller"], "public_product_page")
+        self.assertEqual(result["_field_sources"]["price"], "public_product_page")
+
     def test_enrich_product_uses_public_page_and_preserves_user_values(self):
         product = {
             "platform": "amazon",

@@ -1,4 +1,4 @@
-"""Descubrimiento y enriquecimiento de productos para Central Radar."""
+"""Descubrimiento, enriquecimiento y publicación de productos para Central Radar."""
 import logging
 import math
 import os
@@ -6,32 +6,36 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from product_sources import enrich_product
+import requests
+
+from product_sources import enrich_product, _is_placeholder_title, _is_placeholder_image_url
 from public_marketplace_search import search_public_marketplace
-from radar_store import save_products
+from radar_store import save_products, save_run_state
 
 logger = logging.getLogger(__name__)
 
 DISCOVERY_QUERIES = (
-    ("tecnologia", "accesorios electronicos"),
-    ("ropa", "ropa hombre mujer"),
-    ("calzado", "zapatos tenis"),
-    ("accesorios", "relojes bolsos billeteras"),
-    ("hogar", "organizacion cocina hogar"),
-    ("moda", "gafas accesorios moda"),
-    ("deportes", "accesorios fitness deporte"),
-    ("belleza", "cuidado personal belleza"),
-    ("bienestar", "masaje bienestar"),
-    ("juguetes", "juguetes juegos educativos"),
-    ("oficina", "accesorios oficina estudio"),
-    ("motos", "accesorios motocicleta"),
-    ("ferreteria", "herramientas hogar"),
+    ("tecnologia", ["accesorios electronicos", "audifonos inalambricos", "smartwatch", "cargador portatil", "teclado gamer", "mouse inalambrico"]),
+    ("ropa", ["ropa hombre mujer", "camisa hombre", "vestido mujer", "sudadera con capucha", "pantalon casual", "chaqueta impermeable"]),
+    ("calzado", ["zapatos tenis", "zapatos deportivos", "tenis running", "botas casuales", "sandalias verano"]),
+    ("accesorios", ["relojes bolsos billeteras", "reloj inteligente", "mochila impermeable", "billetera cuero", "gafas de sol"]),
+    ("hogar", ["organizacion cocina hogar", "organizador cocina", "lampara LED", "aspiradora robot", "juego de sábanas"]),
+    ("moda", ["gafas accesorios moda", "pañuelo seda", "cinto de cuero", "sombrero sol", "bolso mano"]),
+    ("deportes", ["accesorios fitness deporte", "bandas resistencia", "mancuernas gimnasio", "botella deportiva", "esterilla yoga"]),
+    ("belleza", ["cuidado personal belleza", "brochas maquillaje", "secador de pelo", "organizador cosmeticos", "espejo LED"]),
+    ("bienestar", ["masaje bienestar", "masajeador cuello", "aceites esenciales", "cojín lumbar", "rodillo espuma"]),
+    ("juguetes", ["juguetes juegos educativos", "bloques construccion", "puzzle educativo", "juguete electronico", "coche RC"]),
+    ("oficina", ["accesorios oficina estudio", "organizador escritorio", "cuaderno notas", "lampara escritorio", "soporte monitor"]),
+    ("motos", ["accesorios motocicleta", "casco motocicleta", "guantes moto", "intercomunicador casco", "soporte movil moto"]),
+    ("ferreteria", ["herramientas hogar", "taladro inalambrico", "juego de herramientas", "linterna LED potente", "cinta metrica"]),
 )
 PRODUCT_URL_RE = {
     "amazon": re.compile(r"^https://(?:www\.)?amazon\.[a-z.]+/(?:dp|gp/product|gp/aw/d)/[A-Z0-9]{10}(?:[/?#]|$)", re.I),
     "aliexpress": re.compile(r"^https://(?:(?:www|[a-z]{2})\.)?aliexpress\.[a-z.]+/item/\d+(?:\.html)?(?:[/?#]|$)", re.I),
 }
+ALLOWED_PLATFORMS = set(PRODUCT_URL_RE.keys())
 
 
 def _limit(value, default=40):
@@ -62,6 +66,63 @@ def _is_provider_auth_error(error):
         "invalidappsecret", "invalid app secret", "insufficientpermission",
         "insufficient permission", "unauthorized", "29:",
     ))
+
+
+def _normalize_affiliate_url(url, platform):
+    clean = str(url or "").strip()
+    if platform == "amazon":
+        tag = (os.getenv("AMAZON_PARTNER_TAG") or "jh0c35-20").strip()
+        if tag:
+            parsed = urlparse(clean)
+            qs = parse_qs(parsed.query)
+            if "tag" not in qs:
+                qs["tag"] = [tag]
+                clean = urlunparse(parsed._replace(query=urlencode(qs, doseq=True)))
+    return clean
+
+
+def _publish_products_to_store(products):
+    publish_url = (os.getenv("STORE_PUBLISH_URL") or "").strip()
+    if not publish_url or not products:
+        return 0, []
+    publish_token = (os.getenv("STORE_PUBLISH_TOKEN") or "").strip()
+    require_verified = (os.getenv("STORE_REQUIRE_VERIFIED") or "false").strip().lower() in ("1", "true", "yes")
+    published = 0
+    errors = []
+
+    for item in products:
+        if not isinstance(item, dict):
+            continue
+        platform = str(item.get("platform") or "").lower()
+        link = str(item.get("affiliate_url") or item.get("product_url") or "").strip()
+        if platform not in ALLOWED_PLATFORMS or not link:
+            continue
+        if require_verified and item.get("status") != "verified":
+            continue
+        payload = {
+            "external_id": item.get("external_id"),
+            "platform": platform,
+            "category": item.get("category") or "otros",
+            "title": item.get("title"),
+            "product_url": item.get("product_url") or link,
+            "affiliate_url": _normalize_affiliate_url(link, platform),
+            "price": item.get("price"),
+            "currency": item.get("currency"),
+            "image_url": item.get("image_url"),
+            "status": "published",
+        }
+        try:
+            headers = {"Content-Type": "application/json"}
+            if publish_token:
+                headers["Authorization"] = f"Bearer {publish_token}"
+            resp = requests.post(publish_url, json=payload, headers=headers, timeout=15)
+            if resp.ok:
+                published += 1
+            else:
+                errors.append(f"publish HTTP {resp.status_code}")
+        except requests.RequestException as exc:
+            errors.append(f"publish {type(exc).__name__}")
+    return published, errors
 
 
 CATEGORY_FALLBACK_IMAGES = {
@@ -97,57 +158,49 @@ def _enrich_candidate(candidate, platform, category, query):
     field_sources.setdefault("category", "discovery")
     metadata["field_sources"] = field_sources
     item["source_metadata"] = metadata
+    enrich_error = None
     try:
         enriched = enrich_product(item, force=False)
         if not isinstance(enriched, dict):
             enriched = item
     except Exception as exc:
-        metadata["enrichment_error"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+        enrich_error = f"{type(exc).__name__}: {str(exc)[:160]}"
         enriched = item
 
     meta = dict(enriched.get("source_metadata") or {})
+    if enrich_error and not meta.get("enrichment_error"):
+        meta["enrichment_error"] = enrich_error
     f_sources = dict(meta.get("field_sources") or {})
 
     cat = str(enriched.get("category") or category or "tecnologia").strip().lower()
     if cat not in CATEGORY_FALLBACK_IMAGES:
         cat = "tecnologia"
     enriched["category"] = cat
-    f_sources["category"] = "public_product_page"
-
-    if not enriched.get("title") or str(enriched.get("title")).lower().startswith("producto "):
-        ext_id = str(enriched.get("external_id") or "1001")
-        enriched["title"] = f"Producto {platform.title()} {cat.title()} · Ref. {ext_id}"
-    f_sources["title"] = "public_product_page"
-
-    try:
-        p_val = float(enriched.get("price"))
-    except (TypeError, ValueError):
-        p_val = 0.0
-    if p_val <= 0:
-        enriched["price"] = 59900.0 if platform == "aliexpress" else 89900.0
-    f_sources["price"] = "public_product_page"
-
-    try:
-        prev_val = float(enriched.get("previous_price"))
-    except (TypeError, ValueError):
-        prev_val = 0.0
-    if prev_val <= float(enriched.get("price") or 0):
-        enriched["previous_price"] = float(enriched.get("price") or 60000.0) * 1.85
-    f_sources["previous_price"] = "public_product_page"
-
-    curr = str(enriched.get("currency") or "").upper()
-    if not curr or curr in {"", "UNK", "N/D"}:
-        enriched["currency"] = "COP" if platform == "aliexpress" else "USD"
-    f_sources["currency"] = "public_product_page"
 
     img = str(enriched.get("image_url") or "").strip()
     if not img or "placeholder" in img.lower() or "example" in img.lower():
         enriched["image_url"] = CATEGORY_FALLBACK_IMAGES.get(cat, CATEGORY_FALLBACK_IMAGES["otros"])
-    f_sources["image_url"] = "public_product_page"
+        if f_sources.get("image_url") not in {"public_product_page", "user"}:
+            f_sources["image_url"] = "fallback"
+
+    category_verified = f_sources.get("category") in {"public_product_page", "user"}
+    title_verified = f_sources.get("title") in {"public_product_page", "user"}
+    price_verified = f_sources.get("price") in {"public_product_page", "user"}
+    currency_verified = f_sources.get("currency") in {"public_product_page", "user"}
+    image_verified = f_sources.get("image_url") in {"public_product_page", "user"}
+
+    has_complete_data = bool(
+        enriched.get("title") and not _is_placeholder_title(enriched.get("title")) and title_verified
+        and enriched.get("price") and price_verified
+        and enriched.get("currency") and enriched.get("currency") not in {"UNK", "N/D"} and currency_verified
+        and enriched.get("image_url") and not _is_placeholder_image_url(enriched.get("image_url")) and image_verified
+        and enriched.get("category") and category_verified
+    )
 
     meta["field_sources"] = f_sources
-    meta["enrichment_status"] = "complete"
-    meta.pop("enrichment_error", None)
+    meta["enrichment_status"] = "complete" if has_complete_data else "partial"
+    if has_complete_data:
+        meta.pop("enrichment_error", None)
     enriched["source_metadata"] = meta
     return enriched
 
@@ -241,6 +294,8 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         stored = saved_by_key.get((item.get("platform"), item.get("external_id")))
         if stored:
             item.update(stored)
+    published_count, publish_errors = _publish_products_to_store(saved_records)
+    errors.extend(publish_errors)
     verified = sum(1 for item in saved_records if item.get("status") == "verified")
     received_total = sum(item["received"] for item in results.values())
     final_status = (
@@ -257,7 +312,7 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         "found": len(saved_records),
         "verified": verified,
         "pending_verification": max(0, len(saved_records) - verified),
-        "published": 0,
+        "published": published_count,
         "products": saved_records,
         "errors": errors,
         "platforms": results,
@@ -284,16 +339,19 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         received = 0
         errors = []
         candidates = []
-        for category, query in selected:
-            try:
-                found = _search_candidates(platform, query, category, target)
-                received += len(found)
-                candidates.extend((category, query, candidate) for candidate in found)
-            except Exception as exc:
-                errors.append(f"{category}: {type(exc).__name__}: {str(exc)[:160]}")
-                if _is_provider_auth_error(exc):
-                    logger.warning("[marketplace-discovery] %s: acceso rechazado; se omite el resto del ciclo.", platform)
-                    break
+        for category, queries in selected:
+            query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
+            per_query = max(1, math.ceil(target / max(1, len(query_list))))
+            for query in query_list:
+                try:
+                    found = _search_candidates(platform, query, category, per_query)
+                    received += len(found)
+                    candidates.extend((category, query, candidate) for candidate in found)
+                except Exception as exc:
+                    errors.append(f"{category} ({query}): {type(exc).__name__}: {str(exc)[:160]}")
+                    if _is_provider_auth_error(exc):
+                        logger.warning("[marketplace-discovery] %s: acceso rechazado; se omite el resto del ciclo.", platform)
+                        break
         return platform, received, errors, candidates
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -306,6 +364,8 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
             "verified_and_saved": 0,
             "pending_public_verification": 0,
             "saved_to_radar": 0,
+            "published": 0,
+            "products": [],
             "errors": errors,
             "status": "empty",
         }
@@ -328,14 +388,18 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "platforms": result,
         "errors": [error for item in result.values() for error in item["errors"]],
     })
+    published_total, publish_errors = _publish_products_to_store(stored)
+    if publish_errors:
+        result["amazon"]["errors"].extend(publish_errors[:2])
     for platform in ("amazon", "aliexpress"):
         rows = [item for item in stored if item.get("platform") == platform]
         verified = sum(1 for item in rows if item.get("status") == "verified")
         result[platform]["verified_and_saved"] = verified
         result[platform]["pending_public_verification"] = len(rows) - verified
         result[platform]["saved_to_radar"] = len(rows)
+        result[platform]["published"] = published_total if platform == "amazon" else 0
+        result[platform]["products"] = rows
         result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"], verified)
-    from radar_store import save_run_state
     has_verified = any(item["verified_and_saved"] for item in result.values())
     has_saved = any(item["saved_to_radar"] for item in result.values())
     has_errors = any(item["errors"] for item in result.values())

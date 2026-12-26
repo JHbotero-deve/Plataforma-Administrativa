@@ -414,6 +414,63 @@ def _public_product_page(url, platform):
         m_curr = re.search(r'"currencyCode"\s*:\s*"([A-Z]{3})"', html_body)
         currency = m_curr.group(1) if m_curr else None
 
+    breadcrumbs = []
+    if platform == "amazon":
+        for bc_match in re.finditer(
+            r'id=["\']wayfinding-breadcrumbs_feature_div["\'][\s\S]*?class=["\']a-link-normal[^"\']*["\'][^>]*>\s*([^<\n]+)<',
+            html_body,
+            re.I,
+        ):
+            bc_text = bc_match.group(1).strip()
+            if bc_text:
+                breadcrumbs.append(bc_text)
+        if not breadcrumbs:
+            for bc_match in re.finditer(r'class=["\']a-link-normal a-color-tertiary["\'][^>]*>\s*([^<\n]+)<', html_body, re.I):
+                bc_text = bc_match.group(1).strip()
+                if bc_text:
+                    breadcrumbs.append(bc_text)
+
+    if not seller and platform == "amazon":
+        m_seller = re.search(r'id=["\']sellerProfileTriggerId["\'][^>]*>\s*([^<]+)<', html_body, re.I)
+        if not m_seller:
+            m_seller = re.search(
+                r'id=["\']merchant-info["\'][\s\S]{0,500}?(?:Vendido por|Ships from and sold by|Sold by)\s*<b>?\s*<a[^>]*>\s*([^<]+)<',
+                html_body,
+                re.I,
+            )
+        if not m_seller:
+            m_seller = re.search(
+                r'id=["\']merchant-info["\'][\s\S]{0,500}?(?:Vendido por|Ships from and sold by|Sold by)\s*<b>?\s*([^<.]+)<',
+                html_body,
+                re.I,
+            )
+        if not m_seller:
+            m_seller = re.search(r'"sellerName"\s*:\s*"([^"]+)"', html_body, re.I)
+        if m_seller:
+            s_name = re.sub(r"\s+", " ", m_seller.group(1)).strip()
+            if s_name and not s_name.lower().startswith("amazon"):
+                seller = {"external_id": s_name[:255], "name": s_name}
+            elif s_name:
+                seller = {"external_id": "Amazon", "name": "Amazon"}
+
+    if not rating and platform == "amazon":
+        m_rat = re.search(r'class=["\']a-icon-alt["\'][^>]*>\s*([0-9.,]+)\s*(?:de|out of)\s*5', html_body, re.I)
+        if not m_rat:
+            m_rat = re.search(r'id=["\']acrPopover["\'][^>]*title=["\']([0-9.,]+)', html_body, re.I)
+        if m_rat:
+            rating = _number(m_rat.group(1))
+    if not reviews_count and platform == "amazon":
+        m_rev = re.search(r'id=["\']acrCustomerReviewText["\'][^>]*>\s*([0-9,.]+)\s*', html_body, re.I)
+        if m_rev:
+            reviews_count = _number(m_rev.group(1))
+
+    if price and not currency:
+        m_curr = re.search(r'"currencyCode"\s*:\s*"([A-Z]{3})"', html_body)
+        if m_curr:
+            currency = m_curr.group(1)
+        elif re.search(r'(?:US)?\$\s*' + re.escape(str(price)), html_body):
+            currency = "USD"
+
     if not gallery:
         for pat in (
             r'"hiRes"\s*:\s*"(https://m\.media-amazon\.com/images/I/[^"]+\.jpg)"',
@@ -426,9 +483,34 @@ def _public_product_page(url, platform):
             if gallery:
                 break
 
-    resolved_category = _category(category, title or description)
+    cat_text = " ".join([category or "", " ".join(breadcrumbs), title or "", description or ""])
+    resolved_category = _category(cat_text, title or description)
     gallery = list(dict.fromkeys(item for item in gallery if isinstance(item, str) and not _is_placeholder_image_url(item)))[:10]
     image_url = gallery[0] if gallery else None
+
+    category_from_page = bool(category or breadcrumbs)
+    page_sources = {}
+    if title and not _is_placeholder_title(title):
+        page_sources["title"] = "public_product_page"
+    if _number(price):
+        page_sources["price"] = "public_product_page"
+    if _number(previous_price):
+        page_sources["previous_price"] = "public_product_page"
+    if currency:
+        page_sources["currency"] = "public_product_page"
+    if image_url:
+        page_sources["image_url"] = "public_product_page"
+    if description:
+        page_sources["description"] = "public_product_page"
+    if _number(rating):
+        page_sources["rating"] = "public_product_page"
+    if reviews_count is not None:
+        page_sources["reviews_count"] = "public_product_page"
+    if resolved_category:
+        page_sources["category"] = "public_product_page" if category_from_page else "title_inference"
+    if seller:
+        page_sources["seller"] = "public_product_page"
+
     return {
         "title": str(title)[:500] or None,
         "image_url": image_url,
@@ -443,7 +525,7 @@ def _public_product_page(url, platform):
         "seller": seller,
         "seller_url": urljoin(current, seller_url) if seller_url else None,
         "resolved_url": current,
-        "_field_sources": {"category": "public_product_page" if category else "title_inference"},
+        "_field_sources": page_sources,
     }
 
 

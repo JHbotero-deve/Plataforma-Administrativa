@@ -29,7 +29,7 @@ from product_sources import (
     _category as _infer_category,
 )
 
-POLL_INTERVAL = int(os.getenv("TELEGRAM_POLL_INTERVAL", "3"))
+POLL_INTERVAL = int(os.getenv("TELEGRAM_POLL_INTERVAL", "10"))
 API_BASE = "https://api.telegram.org"
 ALLOWED_PLATFORMS = {"amazon", "aliexpress"}
 BAD_IMAGE_RE = re.compile(
@@ -151,6 +151,72 @@ def _normalize_affiliate_url(url: str, platform: str) -> str:
     return clean
 
 
+def _publish_to_store(products):
+    """Publica productos de Amazon/AliExpress en la tienda (endpoint opcional o radar_store)."""
+    if not products:
+        return {"published": 0, "errors": []}
+    publish_url = _env("STORE_PUBLISH_URL", "").strip()
+    publish_token = _env("STORE_PUBLISH_TOKEN", "").strip()
+    require_verified = _env("STORE_REQUIRE_VERIFIED", "false").lower() in ("1", "true", "yes")
+    published = 0
+    errors = []
+    to_save = []
+
+    for p in products:
+        if not isinstance(p, dict):
+            continue
+        platform = str(p.get("platform") or "").strip().lower()
+        link = _product_link(p.get("affiliate_url") or p.get("product_url"))
+        if not link or platform not in ALLOWED_PLATFORMS:
+            continue
+        if require_verified and p.get("status") != "verified":
+            continue
+        if not _has_product_image(p):
+            continue
+
+        norm_link = _normalize_affiliate_url(link, platform)
+        item = dict(p)
+        item["platform"] = platform
+        item["product_url"] = item.get("product_url") or link
+        item["affiliate_url"] = norm_link
+        item["status"] = "published"
+        item["published_to_store"] = True
+
+        payload = {
+            "external_id": item.get("external_id"),
+            "platform": platform,
+            "category": item.get("category") or "otros",
+            "title": _clean_tg_text(item.get("title") or ""),
+            "product_url": item["product_url"],
+            "affiliate_url": norm_link,
+            "price": item.get("price"),
+            "currency": item.get("currency"),
+            "image_url": item.get("image_url"),
+            "status": "published",
+        }
+
+        if publish_url:
+            try:
+                headers = {"Content-Type": "application/json"}
+                if publish_token:
+                    headers["Authorization"] = f"Bearer {publish_token}"
+                resp = requests.post(publish_url, json=payload, headers=headers, timeout=15)
+                if resp.ok:
+                    published += 1
+                    to_save.append(item)
+                else:
+                    errors.append(f"HTTP {resp.status_code}")
+            except requests.RequestException as exc:
+                errors.append(type(exc).__name__)
+        else:
+            published += 1
+            to_save.append(item)
+
+    if to_save:
+        save_products(to_save)
+    return {"published": published, "errors": errors}
+
+
 def _enqueue_url_first(url, category=None, title=None, price=None, image_url=None, currency=None):
     platform = detect_platform(url)
     norm_url = _normalize_affiliate_url(url, platform)
@@ -186,6 +252,7 @@ def _enqueue_url_first(url, category=None, title=None, price=None, image_url=Non
     }
     saved = save_products([record])
     return saved[0] if saved else record
+
 
 def _competitive_admin_lines(p) -> str:
     if not isinstance(p, dict):
@@ -277,7 +344,11 @@ def _format_product(p):
     price_score = _score_text(p.get("price_score")) if p.get("price_score") is not None else "N/D"
     demand_score = _score_text(p.get("demand_score")) if demand_known and p.get("demand_score") is not None else "N/D"
     trend_score = _score_text(p.get("trend_score")) if trend_known and p.get("trend_score") is not None else "N/D"
-    status = "Verificado" if p.get("status") == "verified" else "Pendiente de verificación"
+    status_map = {
+        "verified": "Verificado",
+        "published": "Publicado en tienda",
+    }
+    status = status_map.get(p.get("status"), "Pendiente de verificación")
     lines = [
         f"<b>{title}</b>",
         f"Precio: {price_text}",
@@ -305,6 +376,7 @@ def _format_product(p):
         lines.append(comp_extra.strip("\n"))
     return "\n".join(lines)
 
+
 def _send_product(token, chat_id, product):
     url = _product_link(product.get("affiliate_url") or product.get("product_url"))
     reply_markup = (
@@ -313,6 +385,7 @@ def _send_product(token, chat_id, product):
         else None
     )
     return _send(token, chat_id, _format_product(product), reply_markup=reply_markup)
+
 
 def _send_imported(token, chat_id, product_id, payload, score, header):
     if isinstance(payload, dict) and payload.get("queued"):
@@ -395,6 +468,7 @@ def _add_url(argument, title=None):
         product["affiliate_url"] = _normalize_affiliate_url(product.get("affiliate_url") or product["product_url"], product.get("platform") or "amazon")
         saved = save_products([product])
         payload = saved[0] if saved else product
+        _publish_to_store([payload])
         return payload.get("external_id") or "SAVED", payload, None
     except Exception as exc:
         print(f"[telegram-bot] _add_url fallback: {type(exc).__name__}")
@@ -404,8 +478,10 @@ def _add_url(argument, title=None):
         except Exception as storage_exc:
             return None, f"No se pudo guardar en Radar ({type(storage_exc).__name__}).", None
 
+
 def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexpress")):
     from marketplace_ingestion import search_and_import
+
     raw = " ".join((query or "").split())[:120]
     if not raw:
         return _send(token, chat_id, "Uso: /buscar término o /descubrir categoría|término")
@@ -418,6 +494,20 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     else:
         q = raw
         category = _infer_category(None, q) or "otros"
+
+    asin_match = re.match(r"^[A-Z0-9]{10}$", q, re.I)
+    ali_match = re.match(r"^\d{10,18}$", q)
+    if _is_http_url(q) or asin_match or ali_match:
+        target_url = q
+        if asin_match:
+            target_url = f"https://www.amazon.com/dp/{q.upper()}"
+        elif ali_match:
+            target_url = f"https://www.aliexpress.com/item/{q}.html"
+        result_id, payload, score = _add_url(target_url)
+        if result_id:
+            _send(token, chat_id, "<b>Producto registrado y publicado en tienda</b>")
+            return _send_product(token, chat_id, payload)
+
     try:
         result = search_and_import(
             q,
@@ -426,28 +516,34 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
             platforms=platforms,
         )
     except Exception as exc:
-        return _send(token, chat_id, f"No se pudo buscar en Radar ({type(exc).__name__}).")
+        return _send(token, chat_id, f"No se pudo buscar en Amazon/AliExpress ({type(exc).__name__}).")
+
     products = result.get("products") or []
     errors = result.get("errors") or []
+    pub_info = _publish_to_store(products)
+
     lines = [
-        "<b>Búsqueda pública de Central Radar</b>",
+        "<b>Búsqueda directa Amazon / AliExpress</b>",
         f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(category)}</code>",
-        f"Candidatos guardados en Radar: {len(products)}",
+        f"Encontrados: {len(products)} | Publicados en tienda: {pub_info['published']}",
         f"Verificados: {int(result.get('verified') or 0)} | Pendientes: {int(result.get('pending_verification') or 0)}",
     ]
     if errors:
         lines.append("Errores: " + html.escape("; ".join(str(error)[:120] for error in errors[:2])))
+    if pub_info["errors"]:
+        lines.append("Errores al publicar: " + html.escape(", ".join(pub_info["errors"][:3])))
     if not products and not errors:
         if result.get("status") == "rejected":
             lines.append("Se recibieron enlaces, pero ninguno correspondía a una ficha de producto válida.")
         else:
-            lines.append("Los buscadores públicos no devolvieron fichas de producto para esta consulta.")
+            lines.append("Amazon y AliExpress no devolvieron fichas de producto para esta consulta.")
     if not _send(token, chat_id, "\n".join(lines)):
         return False
     for product in products[:8]:
         if not _send_product(token, chat_id, product):
             return False
     return True
+
 
 def _product_images(product):
     return []
@@ -460,11 +556,13 @@ def _top_products(limit=25):
 def _search_products(term, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "50"))):
     return get_radar_products(query=term, limit=limit)
 
+
 def _clean_tg_text(val):
-    s = str(val or '')
-    s = re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), s)
+    s = str(val or "")
+    s = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), s)
     s = html.unescape(s)
-    return ' '.join(s.split())
+    return " ".join(s.split())
+
 
 def _handle(token, chat_id, text):
     match = re.match(r"^\s*/\s*([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$", text or "")
@@ -490,18 +588,18 @@ def _handle(token, chat_id, text):
         result, payload, score = _add_url(candidate, title=title)
         if result is None:
             return _send(token, chat_id, "<b>No pude encolar el enlace</b>\n" + html.escape(str(payload)))
-        return _send_imported(token, chat_id, result, payload, score, "<b>URL recibida (URL-first)</b>")
+        return _send_imported(token, chat_id, result, payload, score, "<b>URL recibida y publicada</b>")
 
     if command in ("/start", "/help"):
         return _send(
             token,
             chat_id,
-            "<b>Central Radar — búsqueda pública automática sin claves de marketplace</b>\n"
-            "/agregar URL — importación manual opcional\n"
-            "/rellenar [categoría] — ejecuta descubrimiento de Amazon y AliExpress\n"
-            "/top — mejores candidatos guardados en Radar\n"
-            "/buscar término — busca Radar y descubre en Amazon/AliExpress si no hay coincidencias\n"
-            "/descubrir categoría|término — búsqueda de ambas plataformas\n"
+            "<b>Central Radar — búsqueda directa en Amazon y AliExpress</b>\n"
+            "/agregar URL — importa y publica en la tienda\n"
+            "/rellenar [categoría] — descubre y publica en Amazon y AliExpress\n"
+            "/top — descubre y publica los mejores en Amazon y AliExpress\n"
+            "/buscar término — busca directo en Amazon y AliExpress y publica\n"
+            "/descubrir categoría|término — búsqueda en ambas plataformas y publica\n"
             "/estado — conteo, última ejecución y errores de Radar",
         )
 
@@ -509,11 +607,12 @@ def _handle(token, chat_id, text):
         result, payload, score = _add_url(argument)
         if result is None:
             return _send(token, chat_id, "<b>Error</b>\n" + html.escape(str(payload)))
-        header = "<b>URL registrada</b>" if isinstance(payload, dict) and payload.get("queued") else "<b>Producto agregado</b>"
+        header = "<b>URL registrada</b>" if isinstance(payload, dict) and payload.get("queued") else "<b>Producto agregado y publicado</b>"
         return _send_imported(token, chat_id, result, payload, score, header)
 
     if command == "/rellenar":
         from marketplace_ingestion import DISCOVERY_QUERIES, run_marketplace_ingestion
+
         categories = [argument.strip().lower()] if argument else None
         discovery_categories = {category for category, _ in DISCOVERY_QUERIES}
         if categories and categories[0] not in discovery_categories:
@@ -523,7 +622,13 @@ def _handle(token, chat_id, text):
                 target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "5")),
                 categories=categories,
             )
-            lines = ["<b>Descubrimiento de Radar ejecutado</b>"]
+            discovered = []
+            for platform in ("amazon", "aliexpress"):
+                item = result.get(platform) or {}
+                discovered.extend(item.get("products") or [])
+            pub_info = _publish_to_store(discovered)
+
+            lines = ["<b>Descubrimiento y publicación ejecutados</b>"]
             for platform in ("amazon", "aliexpress"):
                 item = result.get(platform) or {}
                 status = str(item.get("status") or "N/D")
@@ -544,6 +649,9 @@ def _handle(token, chat_id, text):
                     lines.append("  La consulta pública falló; revisa el detalle.")
                 if errors:
                     lines.extend(f"  • {_safe_ingestion_error(error)}" for error in errors[:2])
+            lines.append(f"Publicados en tienda: {pub_info['published']}")
+            if pub_info["errors"]:
+                lines.append("Errores al publicar: " + html.escape(", ".join(pub_info["errors"][:3])))
             lines.append("El cron independiente de Radar continúa cada dos horas.")
             return _send(token, chat_id, "\n".join(lines))
         except Exception as exc:
@@ -551,34 +659,13 @@ def _handle(token, chat_id, text):
             return _send(token, chat_id, f"No se pudo ejecutar Radar ({type(exc).__name__}). Revisa el estado del almacenamiento.")
 
     if command == "/top":
-        try:
-            rows = _top_products(limit=int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "10")))
-        except Exception as exc:
-            return _send(token, chat_id, f"No se pudo leer el catálogo de Radar ({type(exc).__name__}).")
-        if not rows:
-            return _send(token, chat_id, "Radar todavía no tiene candidatos guardados. Ejecuta /rellenar o /descubrir categoría|término.")
-        _send(token, chat_id, f"<b>Top Radar ({len(rows)})</b>")
-        for idx, row in enumerate(rows, 1):
-            item = dict(row)
-            item["title"] = f"{idx}. {_clean_tg_text(item.get('title')) or 'Producto'}"
-            if not _send_product(token, chat_id, item):
-                return False
-        return True
+        limit = int(os.getenv("CENTRAL_BOT_TOP_LIMIT", "10"))
+        return _search_and_publish(token, chat_id, "best sellers", platforms=("amazon", "aliexpress"))
 
     if command in ("/buscar", "/search"):
         if not argument:
             return _send(token, chat_id, "Uso: /buscar término")
-        try:
-            rows = _search_products(argument, limit=int(os.getenv("CENTRAL_BOT_SEARCH_LIMIT", "10")))
-        except Exception as exc:
-            return _send(token, chat_id, f"No se pudo consultar el catálogo de Radar ({type(exc).__name__}).")
-        if rows:
-            _send(token, chat_id, f"<b>Coincidencias en Radar: {len(rows)}</b>")
-            for row in rows[:10]:
-                if not _send_product(token, chat_id, row):
-                    return False
-            return True
-        return _search_and_publish(token, chat_id, argument)
+        return _search_and_publish(token, chat_id, argument, platforms=("amazon", "aliexpress"))
 
     if command == "/amazon":
         q = argument if argument else "amazon"
@@ -591,7 +678,7 @@ def _handle(token, chat_id, text):
     if command in ("/descubrir", "/discover"):
         if not argument:
             return _send(token, chat_id, "Uso: /descubrir categoría|término (ej. /descubrir tecnologia|audifonos)")
-        return _search_and_publish(token, chat_id, argument)
+        return _search_and_publish(token, chat_id, argument, platforms=("amazon", "aliexpress"))
 
     if command == "/estado":
         try:

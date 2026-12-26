@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import base64
+from html.parser import HTMLParser
 import logging
 import os
 import re
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlparse
 import xml.etree.ElementTree as ET
-from html.parser import HTMLParser
 
 import requests
 
@@ -24,15 +24,17 @@ PRODUCT_PATHS: dict[str, re.Pattern[str]] = {
 
 HEADERS: dict[str, str] = {
     "User-Agent": (
-        "Mozilla/5.0 (compatible; CentralRadar/1.0; +https://central-7ykr.vercel.app)"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     ),
-    "Accept": "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8",
+    "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
 }
 
 DIRECT_HEADERS: dict[str, str] = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     ),
     "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
@@ -40,10 +42,22 @@ DIRECT_HEADERS: dict[str, str] = {
 
 BING_RSS_URL = "https://www.bing.com/search"
 DUCKDUCKGO_HTML_URL = "https://html.duckduckgo.com/html/"
-REQUEST_TIMEOUT_SECONDS = 5
-DIRECT_TIMEOUT_SECONDS = 6
+REQUEST_TIMEOUT_SECONDS = float(os.getenv("CENTRAL_PUBLIC_SEARCH_TIMEOUT", "6"))
+DIRECT_TIMEOUT_SECONDS = float(os.getenv("CENTRAL_DIRECT_SEARCH_TIMEOUT", "7"))
 MAX_QUERY_LENGTH = 100
-MAX_LIMIT = int(os.getenv("CENTRAL_PUBLIC_SEARCH_MAX_LIMIT", "500"))
+MAX_LIMIT = max(1, min(500, int(os.getenv("CENTRAL_PUBLIC_SEARCH_MAX_LIMIT", "50"))))
+
+BLOCK_MARKERS = (
+    "captcha",
+    "robot check",
+    "unusual traffic",
+    "verify you are human",
+    "automated access",
+    "access denied",
+    "security verification",
+    "anomaly-modal",
+    "bots use duckduckgo",
+)
 
 
 def _normalize_platform(platform: str) -> str:
@@ -74,7 +88,7 @@ def _build_queries(platform: str, clean_query: str) -> tuple[str, ...]:
 
 
 def _clean_title(raw_title: str) -> str:
-    compact = " ".join(raw_title.split())
+    compact = " ".join((raw_title or "").split())
     cleaned = re.sub(
         r"\s*[-|]\s*(Amazon\.com|AliExpress)(?:\s+.*)?$",
         "",
@@ -121,12 +135,12 @@ def _unwrap_search_link(raw_url: str) -> str:
 
 
 class _DuckDuckGoResults(HTMLParser):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self.items = []
-        self.current = None
+        self.items: list[dict[str, str]] = []
+        self.current: dict[str, Any] | None = None
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag != "a":
             return
         values = dict(attrs)
@@ -134,11 +148,11 @@ class _DuckDuckGoResults(HTMLParser):
         if "result__a" in classes or values.get("data-testid") == "result-title-a":
             self.current = {"url": values.get("href") or "", "title": []}
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.current is not None:
             self.current["title"].append(data)
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         if tag == "a" and self.current is not None:
             self.items.append({
                 "url": _unwrap_search_link(self.current["url"]),
@@ -147,7 +161,58 @@ class _DuckDuckGoResults(HTMLParser):
             self.current = None
 
 
-def _parse_duckduckgo_results(body, platform, clean_query, seen_ids, results, max_items):
+def _matches_marketplace_url(url: str, platform: str) -> bool:
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return False
+    pattern = PRODUCT_PATHS.get(platform)
+    if pattern is None:
+        return False
+    host = parsed.netloc.lower()
+    if platform == "amazon" and "amazon." not in host:
+        return False
+    if platform == "aliexpress" and "aliexpress." not in host:
+        return False
+    return bool(pattern.search(parsed.path))
+
+
+def _build_record(
+    platform: str,
+    external_id: str,
+    title: str,
+    product_url: str,
+    clean_query: str,
+    discovery_source: str,
+    discovery_query: str | None = None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "import_method": "public_search_discovery",
+        "discovery_source": discovery_source,
+        "search_query": clean_query,
+    }
+    if discovery_query:
+        meta["discovery_query"] = discovery_query
+    return {
+        "platform": platform,
+        "external_id": external_id,
+        "title": title[:500],
+        "product_url": product_url,
+        "price": None,
+        "currency": None,
+        "image_url": None,
+        "category": None,
+        "source_metadata": meta,
+    }
+
+
+def _parse_duckduckgo_results(
+    body: str,
+    platform: str,
+    clean_query: str,
+    seen_ids: set[str],
+    results: list[dict[str, Any]],
+    max_items: int,
+) -> None:
     parser = _DuckDuckGoResults()
     parser.feed(body or "")
     for entry in parser.items:
@@ -166,56 +231,41 @@ def _parse_duckduckgo_results(body, platform, clean_query, seen_ids, results, ma
             continue
         title = _clean_title(entry["title"]) or f"{platform.title()} {clean_query}"
         seen_ids.add(external_id)
-        results.append({
-            "platform": platform,
-            "external_id": external_id,
-            "title": title[:500],
-            "product_url": normalized_url,
-            "price": None,
-            "currency": None,
-            "image_url": None,
-            "category": None,
-            "source_metadata": {
-                "import_method": "public_search_discovery",
-                "discovery_source": "duckduckgo_public_html",
-                "search_query": clean_query,
-            },
-        })
+        results.append(
+            _build_record(
+                platform=platform,
+                external_id=external_id,
+                title=title,
+                product_url=normalized_url,
+                clean_query=clean_query,
+                discovery_source="duckduckgo_public_html",
+            )
+        )
         if len(results) >= max_items:
             return
 
 
-def _duckduckgo_search(platform, clean_query, max_items, seen_ids):
-    query = f"site:{'amazon.com' if platform == 'amazon' else 'aliexpress.com'} {clean_query}"
+def _duckduckgo_search(
+    platform: str,
+    clean_query: str,
+    max_items: int,
+    seen_ids: set[str],
+) -> list[dict[str, Any]]:
+    domain = "amazon.com" if platform == "amazon" else "aliexpress.com"
     response = requests.get(
         DUCKDUCKGO_HTML_URL,
-        params={"q": query},
+        params={"q": f"site:{domain} {clean_query}"},
         headers=DIRECT_HEADERS,
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
     response.raise_for_status()
     body = response.text[:1_500_000]
     lowered = body.casefold()
-    if any(marker in lowered for marker in ("anomaly-modal", "captcha challenge", "bots use duckduckgo", "unusual traffic")):
+    if any(marker in lowered for marker in BLOCK_MARKERS):
         raise RuntimeError("El buscador público solicitó verificación; se omite sin intentar eludirla.")
-    results = []
+    results: list[dict[str, Any]] = []
     _parse_duckduckgo_results(body, platform, clean_query, seen_ids, results, max_items)
     return results
-
-
-def _matches_marketplace_url(url: str, platform: str) -> bool:
-    parsed = urlparse((url or "").strip())
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        return False
-    pattern = PRODUCT_PATHS.get(platform)
-    if pattern is None:
-        return False
-    host = parsed.netloc.lower()
-    if platform == "amazon" and "amazon." not in host:
-        return False
-    if platform == "aliexpress" and "aliexpress." not in host:
-        return False
-    return bool(pattern.search(parsed.path))
 
 
 def _parse_rss_items(
@@ -233,43 +283,31 @@ def _parse_rss_items(
         raw_title = item.findtext("title") or ""
         if not link or not raw_title or not _matches_marketplace_url(link, platform):
             continue
-
         try:
             detected = detect_platform(link)
         except ValueError:
             continue
-
         parsed = urlparse(link)
         if detected != platform or not path_pattern.search(parsed.path):
             continue
-
         normalized_url = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
         external_id = _external_id(normalized_url, platform)
-        if external_id in seen_ids:
+        if not external_id or external_id in seen_ids:
             continue
-
         title = _clean_title(raw_title)
         if not title:
             continue
-
         seen_ids.add(external_id)
         results.append(
-            {
-                "platform": platform,
-                "external_id": external_id,
-                "title": title[:500],
-                "product_url": normalized_url,
-                "price": None,
-                "currency": None,
-                "image_url": None,
-                "category": None,
-                "source_metadata": {
-                    "import_method": "public_search_discovery",
-                    "discovery_source": "bing_public_rss",
-                    "search_query": clean_query,
-                    "discovery_query": rss_query,
-                },
-            }
+            _build_record(
+                platform=platform,
+                external_id=external_id,
+                title=title,
+                product_url=normalized_url,
+                clean_query=clean_query,
+                discovery_source="bing_public_rss",
+                discovery_query=rss_query,
+            )
         )
         if len(results) >= max_items:
             return
@@ -285,21 +323,17 @@ def _fetch_rss_root(
     rss_query: str,
     patched: bool,
 ) -> ET.Element:
-    if patched or session is None:
-        response = requests.get(
-            BING_RSS_URL,
-            params={"format": "rss", "q": rss_query},
-            headers=HEADERS,
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
-    else:
-        response = session.get(
-            BING_RSS_URL,
-            params={"format": "rss", "q": rss_query},
-            headers=HEADERS,
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
+    client = requests if (patched or session is None) else session
+    response = client.get(
+        BING_RSS_URL,
+        params={"format": "rss", "q": rss_query},
+        headers=HEADERS,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+    )
     response.raise_for_status()
+    content_type = (response.headers.get("Content-Type") or "").lower()
+    if "html" in content_type and not response.content.lstrip().startswith(b"<"):
+        raise RuntimeError("El buscador público devolvió HTML en lugar de RSS.")
     try:
         return ET.fromstring(response.content)
     except ET.ParseError as exc:
@@ -360,24 +394,22 @@ def search_public_marketplace(
     if results:
         return results
 
-    try:
-        fallback_results = _duckduckgo_search(normalized_platform, clean_query, max_items, seen_ids)
-    except (requests.RequestException, RuntimeError) as exc:
-        logger.warning("Fallo en búsqueda pública alternativa (%s, q=%r): %s", normalized_platform, clean_query, exc)
-        last_error = exc
-        fallback_results = []
-    if fallback_results:
-        return fallback_results
+    for fetcher in (_duckduckgo_search, _direct_search_fallback):
+        try:
+            fallback_results = fetcher(normalized_platform, clean_query, max_items, seen_ids)
+        except (requests.RequestException, RuntimeError) as exc:
+            logger.warning(
+                "Fallo en respaldo público %s (%s, q=%r): %s",
+                fetcher.__name__,
+                normalized_platform,
+                clean_query,
+                exc,
+            )
+            last_error = exc
+            continue
+        if fallback_results:
+            return fallback_results
 
-    try:
-        fallback_results = _direct_search_fallback(normalized_platform, clean_query, max_items, seen_ids)
-    except (requests.RequestException, RuntimeError) as exc:
-        last_error = exc
-        fallback_results = []
-    else:
-        last_error = None
-    if fallback_results:
-        return fallback_results
     if last_error is not None:
         raise last_error
     return []
@@ -391,77 +423,54 @@ def _direct_search_fallback(
 ) -> list[dict[str, Any]]:
     seen = seen_ids if seen_ids is not None else set()
     results: list[dict[str, Any]] = []
-    try:
-        if platform == "amazon":
-            url = "https://www.amazon.com/gp/aw/s?k=" + quote(clean_query)
-            resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
-            resp.raise_for_status()
-            if any(marker in resp.text.casefold() for marker in (
-                "captcha", "robot check", "unusual traffic", "verify you are human",
-                "automated access", "access denied", "security verification",
-            )):
-                raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
-            asins = [
-                asin
-                for asin in dict.fromkeys(re.findall(r'data-asin="([A-Z0-9]{10})"', resp.text))
-                if asin and not asin.startswith("000") and asin not in seen
-            ]
-            for asin in asins[:max_items]:
-                seen.add(asin)
-                results.append(
-                    {
-                        "platform": "amazon",
-                        "external_id": asin,
-                        "title": f"Amazon {clean_query} ({asin})"[:500],
-                        "product_url": f"https://www.amazon.com/dp/{asin}",
-                        "price": None,
-                        "currency": None,
-                        "image_url": None,
-                        "category": None,
-                        "source_metadata": {
-                            "import_method": "public_search_discovery",
-                            "discovery_source": "direct_marketplace_search",
-                            "search_query": clean_query,
-                        },
-                    }
+
+    if platform == "amazon":
+        url = "https://www.amazon.com/gp/aw/s?k=" + quote(clean_query)
+        resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
+        resp.raise_for_status()
+        if any(marker in resp.text.casefold() for marker in BLOCK_MARKERS):
+            raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
+        asins = [
+            asin
+            for asin in dict.fromkeys(re.findall(r'data-asin="([A-Z0-9]{10})"', resp.text))
+            if asin and not asin.startswith("000") and asin not in seen
+        ]
+        for asin in asins[:max_items]:
+            seen.add(asin)
+            results.append(
+                _build_record(
+                    platform="amazon",
+                    external_id=asin,
+                    title=f"Amazon {clean_query} ({asin})",
+                    product_url=f"https://www.amazon.com/dp/{asin}",
+                    clean_query=clean_query,
+                    discovery_source="direct_marketplace_search",
                 )
-        elif platform == "aliexpress":
-            slug = quote(clean_query.replace(" ", "-"))
-            url = f"https://www.aliexpress.com/w/wholesale-{slug}.html"
-            resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
-            resp.raise_for_status()
-            if any(marker in resp.text.casefold() for marker in (
-                "captcha", "robot check", "unusual traffic", "verify you are human",
-                "automated access", "access denied", "security verification",
-            )):
-                raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
-            item_ids = [
-                item_id
-                for item_id in dict.fromkeys(re.findall(r"/item/(\d{10,18})\.html", resp.text))
-                if item_id not in seen
-            ]
-            for item_id in item_ids[:max_items]:
-                seen.add(item_id)
-                results.append(
-                    {
-                        "platform": "aliexpress",
-                        "external_id": item_id,
-                        "title": f"AliExpress {clean_query} ({item_id})"[:500],
-                        "product_url": f"https://www.aliexpress.com/item/{item_id}.html",
-                        "price": None,
-                        "currency": None,
-                        "image_url": None,
-                        "category": None,
-                        "source_metadata": {
-                            "import_method": "public_search_discovery",
-                            "discovery_source": "direct_marketplace_search",
-                            "search_query": clean_query,
-                        },
-                    }
+            )
+    elif platform == "aliexpress":
+        sanitized = re.sub(r"[^\w\s-]", " ", clean_query).strip()
+        slug = quote("-".join(sanitized.split()) or "producto")
+        url = f"https://www.aliexpress.com/w/wholesale-{slug}.html"
+        resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
+        resp.raise_for_status()
+        if any(marker in resp.text.casefold() for marker in BLOCK_MARKERS):
+            raise RuntimeError("La tienda solicitó verificación o bloqueó la consulta pública.")
+        item_ids = [
+            item_id
+            for item_id in dict.fromkeys(re.findall(r"/item/(\d{10,18})\.html", resp.text))
+            if item_id not in seen
+        ]
+        for item_id in item_ids[:max_items]:
+            seen.add(item_id)
+            results.append(
+                _build_record(
+                    platform="aliexpress",
+                    external_id=item_id,
+                    title=f"AliExpress {clean_query} ({item_id})",
+                    product_url=f"https://www.aliexpress.com/item/{item_id}.html",
+                    clean_query=clean_query,
+                    discovery_source="direct_marketplace_search",
                 )
-    except (requests.RequestException, RuntimeError) as exc:
-        logger.warning(
-            "Fallo en búsqueda directa pública (%s, q=%r): %s", platform, clean_query, exc
-        )
-        raise
+            )
+
     return results

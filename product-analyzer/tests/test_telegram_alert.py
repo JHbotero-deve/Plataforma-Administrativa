@@ -113,7 +113,7 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_search_and_publish", return_value=True) as discover,
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar teclado"))
-        discover.assert_called_once_with("token", "chat", "teclado")
+        discover.assert_called_once_with("token", "chat", "teclado", platforms=("amazon", "aliexpress"))
 
     def test_search_without_term_returns_usage(self):
         send = MagicMock(return_value=True)
@@ -128,7 +128,7 @@ class TelegramCommandTests(unittest.TestCase):
     def test_discover_command_uses_explicit_category_and_query(self):
         with patch.object(telegram_alert, "_search_and_publish", return_value=True) as discover:
             self.assertTrue(telegram_alert._handle("token", "chat", "/descubrir calzado|tenis"))
-        discover.assert_called_once_with("token", "chat", "calzado|tenis")
+        discover.assert_called_once_with("token", "chat", "calzado|tenis", platforms=("amazon", "aliexpress"))
 
     def test_search_matches_radar_catalog(self):
         products = [{"title": "Zapato", "category": "calzado"}]
@@ -169,7 +169,7 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/top"))
-        self.assertIn("No se pudo leer el catálogo de Radar", send.call_args.args[2])
+        self.assertIn("No se pudo buscar en Amazon/AliExpress", send.call_args.args[2])
 
     def test_search_reports_private_storage_read_errors(self):
         send = MagicMock(return_value=True)
@@ -178,7 +178,7 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar teclado"))
-        self.assertIn("No se pudo consultar el catálogo de Radar", send.call_args.args[2])
+        self.assertIn("No se pudo buscar en Amazon/AliExpress", send.call_args.args[2])
 
     def test_url_first_queue_does_not_guess_marketplace_currency(self):
         with patch.object(telegram_alert, "save_products", return_value=[]):
@@ -375,9 +375,8 @@ class SupportedMarketplaceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             url_import.detect_platform("https://www.mercadolibre.com.co/item")
 
-    def test_search_uses_public_marketplace_search_after_radar_miss(self):
+    def test_search_uses_live_public_marketplace_search(self):
         with (
-            patch.object(telegram_alert, "_search_products", return_value=[]),
             patch("marketplace_ingestion.search_and_import", return_value={"products": [], "verified": 0, "pending_verification": 0, "errors": []}) as search,
             patch.object(telegram_alert, "_send", return_value=True),
         ):
@@ -397,7 +396,19 @@ class SupportedMarketplaceTests(unittest.TestCase):
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/producto https://www.amazon.com/dp/B000000073"))
         add_url.assert_called_once_with("https://www.amazon.com/dp/B000000073")
-        self.assertEqual(send_imported.call_args.args[-1], "<b>Producto agregado</b>")
+        self.assertEqual(send_imported.call_args.args[-1], "<b>Producto agregado y publicado</b>")
+
+    def test_search_direct_asin_or_item_id_calls_add_url(self):
+        imported = ("SAVED", {"title": "Zapatilla New Balance", "price": 49.96, "currency": "USD"}, None)
+        with (
+            patch.object(telegram_alert, "_search_products", return_value=[]),
+            patch.object(telegram_alert, "_add_url", return_value=imported) as add_url,
+            patch.object(telegram_alert, "_send", return_value=True),
+            patch.object(telegram_alert, "_send_product", return_value=True) as send_product,
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/buscar B09H3P9MXL"))
+        add_url.assert_called_once_with("https://www.amazon.com/dp/B09H3P9MXL")
+        send_product.assert_called_once_with("token", "chat", imported[1])
 
 
 if __name__ == "__main__":
