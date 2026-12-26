@@ -393,7 +393,7 @@ def _direct_search_fallback(
     results: list[dict[str, Any]] = []
     try:
         if platform == "amazon":
-            url = f"https://www.amazon.com/gp/aw/s?k={quote(clean_query)}"
+            url = "https://www.amazon.com/gp/aw/s?k=" + quote(clean_query)
             resp = requests.get(url, headers=DIRECT_HEADERS, timeout=DIRECT_TIMEOUT_SECONDS)
             resp.raise_for_status()
             if any(marker in resp.text.casefold() for marker in (
