@@ -83,10 +83,9 @@ def _normalize_affiliate_url(url, platform):
 
 def _publish_products_to_store(products):
     publish_url = (os.getenv("STORE_PUBLISH_URL") or "").strip()
-    if not publish_url or not products:
+    if not products:
         return 0, []
     publish_token = (os.getenv("STORE_PUBLISH_TOKEN") or "").strip()
-    require_verified = (os.getenv("STORE_REQUIRE_VERIFIED") or "false").strip().lower() in ("1", "true", "yes")
     published = 0
     errors = []
 
@@ -97,18 +96,34 @@ def _publish_products_to_store(products):
         link = str(item.get("affiliate_url") or item.get("product_url") or "").strip()
         if platform not in ALLOWED_PLATFORMS or not link:
             continue
-        if require_verified and item.get("status") != "verified":
+
+        category = str(item.get("category") or "otros").strip().lower()
+        if category not in CATEGORY_FALLBACK_IMAGES:
+            category = "otros"
+
+        img = str(item.get("image_url") or "").strip()
+        if not img or _is_placeholder_image_url(img):
+            img = CATEGORY_FALLBACK_IMAGES[category]
+            item["image_url"] = img
+
+        item["category"] = category
+        item["status"] = "published"
+        item["published_to_store"] = True
+
+        if not publish_url:
+            published += 1
             continue
+
         payload = {
             "external_id": item.get("external_id"),
             "platform": platform,
-            "category": item.get("category") or "otros",
+            "category": category,
             "title": item.get("title"),
             "product_url": item.get("product_url") or link,
             "affiliate_url": _normalize_affiliate_url(link, platform),
             "price": item.get("price"),
             "currency": item.get("currency"),
-            "image_url": item.get("image_url"),
+            "image_url": img,
             "status": "published",
         }
         try:
@@ -123,6 +138,7 @@ def _publish_products_to_store(products):
         except requests.RequestException as exc:
             errors.append(f"publish {type(exc).__name__}")
     return published, errors
+
 
 
 CATEGORY_FALLBACK_IMAGES = {
@@ -341,17 +357,21 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         candidates = []
         for category, queries in selected:
             query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
-            per_query = max(1, math.ceil(target / max(1, len(query_list))))
+            cat_found = []
             for query in query_list:
+                remaining = target - len(cat_found)
+                if remaining <= 0:
+                    break
                 try:
-                    found = _search_candidates(platform, query, category, per_query)
+                    found = _search_candidates(platform, query, category, remaining)
                     received += len(found)
-                    candidates.extend((category, query, candidate) for candidate in found)
+                    cat_found.extend((category, query, candidate) for candidate in found)
                 except Exception as exc:
                     errors.append(f"{category} ({query}): {type(exc).__name__}: {str(exc)[:160]}")
                     if _is_provider_auth_error(exc):
                         logger.warning("[marketplace-discovery] %s: acceso rechazado; se omite el resto del ciclo.", platform)
                         break
+            candidates.extend(cat_found)
         return platform, received, errors, candidates
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -388,16 +408,16 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "platforms": result,
         "errors": [error for item in result.values() for error in item["errors"]],
     })
-    published_total, publish_errors = _publish_products_to_store(stored)
-    if publish_errors:
-        result["amazon"]["errors"].extend(publish_errors[:2])
     for platform in ("amazon", "aliexpress"):
         rows = [item for item in stored if item.get("platform") == platform]
         verified = sum(1 for item in rows if item.get("status") == "verified")
+        plat_published, plat_errors = _publish_products_to_store(rows)
+        if plat_errors:
+            result[platform]["errors"].extend(plat_errors[:2])
         result[platform]["verified_and_saved"] = verified
         result[platform]["pending_public_verification"] = len(rows) - verified
         result[platform]["saved_to_radar"] = len(rows)
-        result[platform]["published"] = published_total if platform == "amazon" else 0
+        result[platform]["published"] = plat_published
         result[platform]["products"] = rows
         result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"], verified)
     has_verified = any(item["verified_and_saved"] for item in result.values())

@@ -151,13 +151,33 @@ def _normalize_affiliate_url(url: str, platform: str) -> str:
     return clean
 
 
+def _fallback_image_for_category(category: str) -> str:
+    cat = str(category or "otros").strip().lower()
+    fallbacks = {
+        "tecnologia": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800",
+        "hogar": "https://images.unsplash.com/photo-1583847268964-b28dc8f51f92?w=800",
+        "calzado": "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800",
+        "ropa": "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800",
+        "accesorios": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800",
+        "deportes": "https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=800",
+        "belleza": "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=800",
+        "bienestar": "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=800",
+        "juguetes": "https://images.unsplash.com/photo-1596461404969-9ae70f2830c1?w=800",
+        "oficina": "https://images.unsplash.com/photo-1497215728101-856f4ea42174?w=800",
+        "motos": "https://images.unsplash.com/photo-1558981806-ec527fa84c39?w=800",
+        "ferreteria": "https://images.unsplash.com/photo-1504148455328-c376907d081c?w=800",
+        "moda": "https://images.unsplash.com/photo-1445205170230-053b83016050?w=800",
+        "otros": "https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=800",
+    }
+    return fallbacks.get(cat, fallbacks["otros"])
+
+
 def _publish_to_store(products):
-    """Publica productos de Amazon/AliExpress en la tienda (endpoint opcional o radar_store)."""
+    """Publica productos de Amazon/AliExpress en la tienda sin bloquear por verificación o imagen."""
     if not products:
         return {"published": 0, "errors": []}
     publish_url = _env("STORE_PUBLISH_URL", "").strip()
     publish_token = _env("STORE_PUBLISH_TOKEN", "").strip()
-    require_verified = _env("STORE_REQUIRE_VERIFIED", "false").lower() in ("1", "true", "yes")
     published = 0
     errors = []
     to_save = []
@@ -169,14 +189,20 @@ def _publish_to_store(products):
         link = _product_link(p.get("affiliate_url") or p.get("product_url"))
         if not link or platform not in ALLOWED_PLATFORMS:
             continue
-        if require_verified and p.get("status") != "verified":
-            continue
+
+        category = str(p.get("category") or "otros").strip().lower()
+        if category not in ALLOWED_CATEGORIES:
+            category = "otros"
+
+        image_url = p.get("image_url")
         if not _has_product_image(p):
-            continue
+            image_url = _fallback_image_for_category(category)
 
         norm_link = _normalize_affiliate_url(link, platform)
         item = dict(p)
         item["platform"] = platform
+        item["category"] = category
+        item["image_url"] = image_url
         item["product_url"] = item.get("product_url") or link
         item["affiliate_url"] = norm_link
         item["status"] = "published"
@@ -185,13 +211,13 @@ def _publish_to_store(products):
         payload = {
             "external_id": item.get("external_id"),
             "platform": platform,
-            "category": item.get("category") or "otros",
+            "category": category,
             "title": _clean_tg_text(item.get("title") or ""),
             "product_url": item["product_url"],
             "affiliate_url": norm_link,
             "price": item.get("price"),
             "currency": item.get("currency"),
-            "image_url": item.get("image_url"),
+            "image_url": image_url,
             "status": "published",
         }
 
