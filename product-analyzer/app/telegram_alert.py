@@ -593,7 +593,8 @@ def _handle(token, chat_id, text):
         result, payload, score = _add_url(candidate, title=title)
         if result is None:
             return _send(token, chat_id, "<b>No pude encolar el enlace</b>\n" + html.escape(str(payload)))
-        return _send_imported(token, chat_id, result, payload, score, "<b>URL recibida y publicada</b>")
+        header = "<b>URL registrada en Radar</b>" if isinstance(payload, dict) and payload.get("queued") else "<b>Producto verificado y publicado</b>"
+        return _send_imported(token, chat_id, result, payload, score, header)
 
     if command in ("/start", "/help"):
         return _send(
