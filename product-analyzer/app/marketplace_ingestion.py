@@ -410,7 +410,7 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         candidates = []
         for category, queries in selected:
             query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
-            query_cap = max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "3"))))
+            query_cap = 1 if not categories else max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "3"))))
             query_list = query_list[:query_cap]
             cat_found = []
             for query in query_list:
