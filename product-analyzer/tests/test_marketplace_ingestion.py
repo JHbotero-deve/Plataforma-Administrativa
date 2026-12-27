@@ -36,16 +36,16 @@ class MarketplaceIngestionTests(unittest.TestCase):
     def test_discovery_stores_partial_and_verified_products_outside_neon(self):
         stored = [{**self.candidate, "status": "verified", "missing_fields": []}]
         def search_candidates(platform, query, category, limit):
-            return [self.candidate] if platform == "amazon" else []
+            return [self.candidate] if platform == "amazon" and query == "accesorios electronicos" else []
 
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates) as search,
             patch.object(marketplace_ingestion, "enrich_product", return_value=self.candidate),
             patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
-            patch("radar_store.save_run_state"),
+            patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
-        self.assertEqual(search.call_count, 2)
+        self.assertEqual(search.call_count, 6)
         self.assertTrue(all(call.args[2] == "tecnologia" for call in search.call_args_list))
         self.assertEqual(result["amazon"]["received"], 1)
         self.assertEqual(result["amazon"]["saved_to_radar"], 1)
@@ -66,7 +66,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=fail_amazon),
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
-            patch("radar_store.save_run_state") as save_state,
+            patch.object(marketplace_ingestion, "save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
         self.assertEqual(set(calls), {"amazon", "aliexpress"})
