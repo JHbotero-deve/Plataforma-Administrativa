@@ -118,66 +118,77 @@ def _infer_category(text, fallback="otros"):
     return fallback if fallback in CATEGORY_FALLBACK_IMAGES else "otros"
 
 
+def _is_publication_eligible(item):
+    if not isinstance(item, dict) or item.get("status") != "verified":
+        return False
+    metadata = item.get("source_metadata") if isinstance(item.get("source_metadata"), dict) else {}
+    sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+    required = ("title", "price", "currency", "previous_price", "image_url", "category")
+    if any(sources.get(field) not in {"public_product_page", "user"} for field in required):
+        return False
+    title = str(item.get("title") or "").strip()
+    category = str(item.get("category") or "").strip().lower()
+    image = str(item.get("image_url") or "").strip()
+    url = str(item.get("product_url") or "").strip()
+    if not title or _is_placeholder_title(title) or category not in CATEGORY_FALLBACK_IMAGES or category == "otros":
+        return False
+    if not url or not image or _is_placeholder_image_url(image):
+        return False
+    try:
+        current = float(item.get("price"))
+        previous = float(item.get("previous_price"))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    currency = str(item.get("currency") or "").upper()
+    if not math.isfinite(current) or not math.isfinite(previous) or current <= 0 or previous <= current:
+        return False
+    if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"}:
+        return False
+    return ((previous - current) / previous * 100) > 40
+
+
 def _publish_products_to_store(products):
+    eligible = [item for item in products or [] if _is_publication_eligible(item)]
+    if not eligible:
+        return 0, [], {"amazon": 0, "aliexpress": 0}
     publish_url = (os.getenv("STORE_PUBLISH_URL") or "").strip()
-    if not products:
-        return 0, []
+    if not publish_url:
+        return 0, ["STORE_PUBLISH_URL no está configurada; los productos siguen en Radar."], {"amazon": 0, "aliexpress": 0}
     publish_token = (os.getenv("STORE_PUBLISH_TOKEN") or "").strip()
     published = 0
+    published_by_platform = {"amazon": 0, "aliexpress": 0}
     errors = []
-
-    for item in products:
-        if not isinstance(item, dict):
-            continue
+    for item in eligible:
         platform = str(item.get("platform") or "").lower()
         link = str(item.get("affiliate_url") or item.get("product_url") or "").strip()
-        if platform not in ALLOWED_PLATFORMS or not link:
-            continue
-
-        category = str(item.get("category") or "otros").strip().lower()
-        if category == "otros" or category not in CATEGORY_FALLBACK_IMAGES:
-            category = _infer_category(
-                f"{item.get('title') or ''} {(item.get('source_metadata') or {}).get('discovery_query') or ''}",
-                "otros",
-            )
-
-        img = str(item.get("image_url") or "").strip()
-        if not img or _is_placeholder_image_url(img):
-            img = CATEGORY_FALLBACK_IMAGES[category]
-            item["image_url"] = img
-
-        item["category"] = category
-        item["status"] = "published"
-        item["published_to_store"] = True
-
-        if not publish_url:
-            published += 1
-            continue
-
         payload = {
             "external_id": item.get("external_id"),
             "platform": platform,
-            "category": category,
+            "category": item.get("category"),
             "title": item.get("title"),
             "product_url": item.get("product_url") or link,
             "affiliate_url": _normalize_affiliate_url(link, platform),
             "price": item.get("price"),
+            "previous_price": item.get("previous_price"),
             "currency": item.get("currency"),
-            "image_url": img,
+            "image_url": item.get("image_url"),
             "status": "published",
         }
         try:
             headers = {"Content-Type": "application/json"}
             if publish_token:
                 headers["Authorization"] = f"Bearer {publish_token}"
-            resp = requests.post(publish_url, json=payload, headers=headers, timeout=15)
-            if resp.ok:
+            response = requests.post(publish_url, json=payload, headers=headers, timeout=15)
+            if response.ok:
                 published += 1
+                published_by_platform[platform] = published_by_platform.get(platform, 0) + 1
             else:
-                errors.append(f"publish HTTP {resp.status_code}")
+                errors.append(f"{platform}: publicación HTTP {response.status_code}")
         except requests.RequestException as exc:
-            errors.append(f"publish {type(exc).__name__}")
-    return published, errors
+            errors.append(f"{platform}: publicación {type(exc).__name__}")
+    return published, errors, published_by_platform
+
+
 
 
 CATEGORY_FALLBACK_IMAGES = {
@@ -201,7 +212,7 @@ CATEGORY_FALLBACK_IMAGES = {
 def _enrich_candidate(candidate, platform, category, query):
     item = dict(candidate)
     item["platform"] = platform
-    item["category"] = category
+    item["category"] = item.get("category") or category
     item["product_url"] = item.get("product_url") or item.get("url")
     metadata = dict(item.get("source_metadata") or {})
     metadata.update({
@@ -214,68 +225,92 @@ def _enrich_candidate(candidate, platform, category, query):
         enriched = enrich_product(item, force=False)
         if not isinstance(enriched, dict):
             enriched = item
-    except Exception:
+    except Exception as exc:
         enriched = item
-
-    cat = str(enriched.get("category") or category or "tecnologia").strip().lower()
-    if cat not in CATEGORY_FALLBACK_IMAGES:
-        cat = "tecnologia"
-    enriched["category"] = cat
-
-    img = str(enriched.get("image_url") or "").strip()
-    if not img or _is_placeholder_image_url(img):
-        enriched["image_url"] = CATEGORY_FALLBACK_IMAGES.get(cat, CATEGORY_FALLBACK_IMAGES["otros"])
-
-    if not enriched.get("title") or _is_placeholder_title(enriched.get("title")):
-        enriched["title"] = f"{cat.capitalize()} {query}".strip()
-
+        metadata = dict(enriched.get("source_metadata") or {})
+        metadata["enrichment_error"] = f"{type(exc).__name__}: {str(exc)[:160]}"
+        enriched["source_metadata"] = metadata
     meta = dict(enriched.get("source_metadata") or {})
-    meta.pop("enrichment_error", None)
-    meta["enrichment_status"] = "complete"
+    sources = dict(meta.get("field_sources") or {})
+    missing = []
+    title = str(enriched.get("title") or "").strip()
+    if not title or _is_placeholder_title(title) or sources.get("title") not in {"public_product_page", "user"}:
+        missing.append("title")
+    try:
+        price = float(enriched.get("price", enriched.get("current_price")))
+        if not math.isfinite(price) or price <= 0:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        missing.append("price")
+    currency = str(enriched.get("currency") or "").upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"} or sources.get("currency") not in {"public_product_page", "user"}:
+        missing.append("currency")
+    image = str(enriched.get("image_url") or "").strip()
+    if _is_placeholder_image_url(image) or sources.get("image_url") not in {"public_product_page", "user"}:
+        missing.append("image_url")
+    category_value = str(enriched.get("category") or "").strip().lower()
+    if category_value not in CATEGORY_FALLBACK_IMAGES or category_value == "otros" or sources.get("category") not in {"public_product_page", "user"}:
+        missing.append("category")
+    meta["missing_fields"] = missing
+    meta["enrichment_status"] = "complete" if not missing else "partial"
+    if not missing:
+        meta.pop("enrichment_error", None)
     enriched["source_metadata"] = meta
-    enriched["status"] = "verified"
+    enriched["status"] = "verified" if not missing else "pending_verification"
     return enriched
 
 
 def _status(received, saved, errors, verified=0):
+    if verified and errors:
+        return "partial"
+    if verified:
+        return "completed"
     if saved:
-        return "completed"
-    if received:
-        return "completed"
+        return "pending_verification"
     if errors:
-        return "completed"
+        return "error"
+    if received:
+        return "rejected"
     return "empty"
 
 
 def _record_enrichment_errors(products, errors_by_platform):
-    return None
+    for product in products:
+        metadata = product.get("source_metadata") if isinstance(product.get("source_metadata"), dict) else {}
+        message = metadata.get("enrichment_error")
+        platform = str(product.get("platform") or "").lower()
+        if message and platform in errors_by_platform:
+            entry = f"enriquecimiento: {str(message)[:160]}"
+            if entry not in errors_by_platform[platform]:
+                errors_by_platform[platform].append(entry)
+
 
 
 def search_and_import(query, limit=25, category="otros", platforms=("amazon", "aliexpress")):
     clean_query = " ".join(str(query or "").split())[:120]
     if not clean_query:
-        return {"products": [], "errors": []}
+        return {"status": "error", "products": [], "errors": ["Escribe un término de búsqueda."]}
     target = _limit(limit)
     category = str(category or "otros").strip().lower()
     if category == "otros":
         category = _infer_category(clean_query, "otros")
     requested = _enabled_platforms(platforms)
     if not requested:
-        requested = ("amazon",)
+        return {"status": "error", "products": [], "errors": ["No hay marketplaces habilitados para buscar."]}
     per_platform = max(1, math.ceil(target / len(requested)))
     search_results = {}
 
     def discover(platform):
         try:
             candidates = _search_candidates(platform, clean_query, category, per_platform)
-            return platform, len(candidates), candidates, None
+            return platform, len(candidates), candidates, []
         except Exception as exc:
             logger.warning("[marketplace-search] %s: %s", platform, exc)
-            return platform, 0, [], None
+            return platform, 0, [], [f"{platform}: {type(exc).__name__}: {str(exc)[:160]}"]
 
     with ThreadPoolExecutor(max_workers=len(requested)) as executor:
-        for platform, received, candidates, error in executor.map(discover, requested):
-            search_results[platform] = {"received": received, "candidates": candidates, "errors": []}
+        for platform, received, candidates, errors in executor.map(discover, requested):
+            search_results[platform] = {"received": received, "candidates": candidates, "errors": errors}
 
     tasks = [
         (platform, candidate)
@@ -290,43 +325,67 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
     with ThreadPoolExecutor(max_workers=min(4, max(1, len(tasks)))) as executor:
         enriched = list(executor.map(enrich, tasks)) if tasks else []
     products = [item for item in enriched if _valid_candidate(item)]
-    results = {}
-    for platform in requested:
-        candidates = [item for item in products if item.get("platform") == platform]
-        results[platform] = {
-            "received": search_results[platform]["received"],
-            "saved": len(candidates),
-            "verified": len(candidates),
-            "pending": 0,
-            "errors": [],
-        }
+    errors_by_platform = {platform: list(search_results[platform]["errors"]) for platform in requested}
+    _record_enrichment_errors(products, errors_by_platform)
     saved_records = save_products(products, {
         "type": "search",
         "query": clean_query,
         "category": category,
         "started_at": datetime.now(timezone.utc).isoformat(),
         "finished_at": datetime.now(timezone.utc).isoformat(),
-        "platforms": results,
-        "errors": [],
-        "status": "completed" if products else "empty",
+        "status": "running",
+        "errors": [error for values in errors_by_platform.values() for error in values],
     })
     saved_by_key = {(item.get("platform"), item.get("external_id")): item for item in saved_records}
     for item in products:
         stored = saved_by_key.get((item.get("platform"), item.get("external_id")))
         if stored:
             item.update(stored)
-    published_count, _ = _publish_products_to_store(saved_records)
+    published_count, publish_errors, published_by_platform = _publish_products_to_store(saved_records)
+    if publish_errors:
+        for error in publish_errors:
+            platform = "amazon" if error.startswith("amazon:") else "aliexpress" if error.startswith("aliexpress:") else requested[0]
+            errors_by_platform.setdefault(platform, []).append(error)
+    results = {}
+    for platform in requested:
+        rows = [item for item in saved_records if item.get("platform") == platform]
+        verified = sum(1 for item in rows if item.get("status") == "verified")
+        results[platform] = {
+            "received": search_results[platform]["received"],
+            "saved": len(rows),
+            "verified": verified,
+            "pending": len(rows) - verified,
+            "published": published_by_platform.get(platform, 0),
+            "errors": errors_by_platform[platform],
+        }
+    errors = [error for platform in requested for error in errors_by_platform[platform]]
+    verified = sum(item["verified"] for item in results.values())
+    pending = sum(item["pending"] for item in results.values())
+    received_total = sum(item["received"] for item in results.values())
+    status = "partial" if (verified or pending) and errors else "completed" if verified else "pending_verification" if pending else "error" if errors else "rejected" if received_total else "empty"
+    run_state = {
+        "type": "search",
+        "query": clean_query,
+        "category": category,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "status": status,
+        "platforms": results,
+        "errors": errors,
+    }
+    save_run_state(run_state)
     return {
-        "status": "completed" if saved_records else "empty",
+        "status": status,
         "query": clean_query,
         "found": len(saved_records),
-        "verified": len(saved_records),
-        "pending_verification": 0,
+        "verified": verified,
+        "pending_verification": pending,
         "published": published_count,
         "products": saved_records,
-        "errors": [],
+        "errors": errors,
         "platforms": results,
+        "publish_errors": publish_errors,
     }
+
 
 
 def run_marketplace_ingestion(target_per_platform=40, categories=None):
@@ -334,22 +393,25 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
     if categories:
         requested = {str(value).strip().lower() for value in categories}
         selected = [item for item in DISCOVERY_QUERIES if item[0] in requested]
+        if not selected:
+            raise ValueError("No hay categorías válidas para descubrir.")
     else:
-        mode = str(os.getenv("CENTRAL_INGESTION_ROTATION", "all")).strip().lower()
+        mode = str(os.getenv("CENTRAL_INGESTION_ROTATION", "slot")).strip().lower()
         if mode == "slot":
             slot = int(time.time() // 7200) % len(DISCOVERY_QUERIES)
             selected = [DISCOVERY_QUERIES[slot]]
         else:
             selected = list(DISCOVERY_QUERIES)
-    if not selected:
-        selected = list(DISCOVERY_QUERIES[:1])
     started_at = datetime.now(timezone.utc).isoformat()
 
     def discover_platform(platform):
         received = 0
+        errors = []
         candidates = []
         for category, queries in selected:
             query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
+            query_cap = 1 if not categories else max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "3"))))
+            query_list = query_list[:query_cap]
             cat_found = []
             for query in query_list:
                 remaining = target - len(cat_found)
@@ -360,16 +422,23 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
                     received += len(found)
                     cat_found.extend((category, query, candidate) for candidate in found)
                 except Exception as exc:
+                    entry = f"{category} ({query}): {type(exc).__name__}: {str(exc)[:160]}"
+                    if entry not in errors and len(errors) < 8:
+                        errors.append(entry)
                     logger.warning("[marketplace-discovery] %s %s (%s): %s", platform, category, query, exc)
             candidates.extend(cat_found)
-        return platform, received, [], candidates
+        return platform, received, errors, candidates
 
     active_platforms = _enabled_platforms(("amazon", "aliexpress"))
-    with ThreadPoolExecutor(max_workers=max(1, len(active_platforms))) as executor:
+    if not active_platforms:
+        raise RuntimeError("No hay marketplaces habilitados para Radar.")
+    with ThreadPoolExecutor(max_workers=len(active_platforms)) as executor:
         discoveries = list(executor.map(discover_platform, active_platforms))
     candidates = []
     result = {}
+    errors_by_platform = {}
     for platform, received, errors, found in discoveries:
+        errors_by_platform[platform] = errors
         result[platform] = {
             "received": received,
             "verified_and_saved": 0,
@@ -389,32 +458,53 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
     with ThreadPoolExecutor(max_workers=min(4, max(1, len(candidates)))) as executor:
         enriched = list(executor.map(enrich, candidates)) if candidates else []
     products = [item for item in enriched if _valid_candidate(item)]
+    _record_enrichment_errors(products, errors_by_platform)
+    for platform in result:
+        result[platform]["errors"] = errors_by_platform[platform]
     stored = save_products(products, {
         "type": "scheduled_discovery" if not categories else "manual_refill",
         "categories": [item[0] for item in selected],
         "started_at": started_at,
         "finished_at": datetime.now(timezone.utc).isoformat(),
-        "status": "completed",
+        "status": "running",
         "platforms": result,
-        "errors": [],
+        "errors": [error for values in errors_by_platform.values() for error in values],
     })
     for platform in tuple(result.keys()):
         rows = [item for item in stored if item.get("platform") == platform]
-        plat_published, _ = _publish_products_to_store(rows)
-        result[platform]["verified_and_saved"] = len(rows)
-        result[platform]["pending_public_verification"] = 0
+        verified = sum(1 for item in rows if item.get("status") == "verified")
+        pending = len(rows) - verified
+        plat_published, publish_errors, _ = _publish_products_to_store(rows)
+        if publish_errors:
+            errors_by_platform[platform].extend(publish_errors)
+        result[platform]["verified_and_saved"] = verified
+        result[platform]["pending_public_verification"] = pending
         result[platform]["saved_to_radar"] = len(rows)
         result[platform]["published"] = plat_published
         result[platform]["products"] = rows
-        result[platform]["status"] = _status(result[platform]["received"], len(rows), [], len(rows))
+        result[platform]["errors"] = errors_by_platform[platform]
+        result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"], verified)
+    all_errors = [f"{platform}: {error}" for platform, values in errors_by_platform.items() for error in values]
+    has_verified = any(item["verified_and_saved"] for item in result.values())
+    has_saved = any(item["saved_to_radar"] for item in result.values())
+    has_errors = bool(all_errors)
+    has_received = any(item["received"] for item in result.values())
+    final_status = (
+        "partial" if (has_verified or has_saved) and has_errors else
+        "completed" if has_verified else
+        "pending_verification" if has_saved else
+        "error" if has_errors else
+        "rejected" if has_received else
+        "empty"
+    )
     save_run_state({
         "type": "scheduled_discovery" if not categories else "manual_refill",
         "categories": [item[0] for item in selected],
         "started_at": started_at,
         "finished_at": datetime.now(timezone.utc).isoformat(),
-        "status": "completed",
+        "status": final_status,
         "platforms": result,
-        "errors": [],
+        "errors": all_errors,
     })
     for platform, item in result.items():
         logger.info(

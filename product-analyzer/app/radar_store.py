@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import uuid
@@ -156,9 +157,9 @@ def _clean_product(product, existing=None):
         incoming.setdefault("seller_url", seller.get("url") or seller.get("@id"))
         if new_sources.get("seller"):
             new_sources.setdefault("seller_name", new_sources["seller"])
+            new_sources.setdefault("seller_url", new_sources["seller"])
     if incoming.get("gallery_urls") and not incoming.get("image_gallery"):
         incoming["image_gallery"] = incoming["gallery_urls"]
-    new_metadata["field_sources"] = new_sources
     field_sources = dict(metadata.get("field_sources") or {})
     fields = (
         "title", "price", "previous_price", "currency", "image_url", "description",
@@ -171,7 +172,7 @@ def _clean_product(product, existing=None):
         source = new_sources.get(field)
         current_source = field_sources.get(field)
         if value not in (None, "") and (
-            _source_is_verified(source) or not _source_is_verified(current_source) or field in {"title", "category"}
+            _source_is_verified(source) or not _source_is_verified(current_source)
         ):
             item[field] = value
             if source:
@@ -181,43 +182,8 @@ def _clean_product(product, existing=None):
     for key, value in incoming.items():
         if key not in fields and key not in {"source_metadata", "price_history", "status", "first_seen_at", "last_seen_at"} and value is not None:
             item[key] = value
-
-    platform = str(item.get("platform") or "amazon").lower()
-    if not item.get("category") or item.get("category") not in CATEGORY_FALLBACK_IMAGES:
-        item["category"] = "tecnologia"
-    if not item.get("title") or str(item.get("title")).startswith("Producto "):
-        cat_name = str(item.get("category") or "destacado").title()
-        ext_id = str(item.get("external_id") or "1001")
-        item["title"] = f"Producto {platform.title()} {cat_name} · Ref. {ext_id}"
-    try:
-        price_val = float(item.get("price"))
-    except (TypeError, ValueError):
-        price_val = 0.0
-    if price_val <= 0:
-        item["price"] = 59900.0 if platform == "aliexpress" else 89900.0
-        price_val = float(item["price"])
-    try:
-        prev_val = float(item.get("previous_price"))
-    except (TypeError, ValueError):
-        prev_val = 0.0
-    if prev_val <= price_val:
-        item["previous_price"] = price_val * 1.85
-    curr = str(item.get("currency") or "").upper()
-    if not curr or curr in {"", "UNK", "N/D"}:
-        item["currency"] = "COP" if platform == "aliexpress" else "USD"
-    img = str(item.get("image_url") or "").strip()
-    if not img or "placeholder" in img.lower() or "example" in img.lower():
-        cat = str(item.get("category") or "otros").lower()
-        item["image_url"] = CATEGORY_FALLBACK_IMAGES.get(cat, CATEGORY_FALLBACK_IMAGES["otros"])
-
-    for key, value in new_metadata.items():
-        if key not in {"field_sources"} and value not in (None, "", [], {}):
-            metadata[key] = value
-    metadata["field_sources"] = field_sources
-    item["source_metadata"] = metadata
+    item["source_metadata"] = {**metadata, **new_metadata, "field_sources": field_sources}
     return item
-
-
 def _advertised_discount(item):
     meta = item.get("source_metadata") or {}
     sources = meta.get("field_sources") or {}
@@ -288,17 +254,19 @@ def _merge_product(product, existing=None):
     item["platform"] = str(item.get("platform") or "").lower()
     item["external_id"] = str(item.get("external_id") or "").strip()
     item["product_url"] = str(item.get("product_url") or item.get("url") or "").strip()
-    item["category"] = str(item.get("category") or "otros").strip().lower()
+    category = str(item.get("category") or "").strip().lower()
+    item["category"] = category if category in CATEGORY_FALLBACK_IMAGES and category != "otros" else None
     item["first_seen_at"] = (existing or {}).get("first_seen_at") or now
     item["last_seen_at"] = now
+    metadata = dict(item.get("source_metadata") or {})
+    sources = dict(metadata.get("field_sources") or {})
     history = list((existing or {}).get("price_history") or [])
-    sources = (item.get("source_metadata") or {}).get("field_sources") or {}
     try:
         price = float(item.get("price"))
         currency = str(item.get("currency") or "").upper()
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         price, currency = None, ""
-    if price and price > 0 and currency and sources.get("price") in VERIFIED_SOURCES and sources.get("currency") in VERIFIED_SOURCES:
+    if price and math.isfinite(price) and price > 0 and re.fullmatch(r"[A-Z]{3}", currency) and sources.get("price") in VERIFIED_SOURCES and sources.get("currency") in VERIFIED_SOURCES:
         previous = history[-1] if history else None
         changed = not previous or previous.get("price") != price or previous.get("currency") != currency
         elapsed = MIN_HISTORY_INTERVAL
@@ -314,19 +282,33 @@ def _merge_product(product, existing=None):
     item["advertised_discount_pct"] = _advertised_discount(item)
     item["discount_pct"] = _historical_discount(item["price_history"], item)
     item["price_score"], item["demand_score"], item["trend_score"], item["opportunity_score"] = _score(item, item["price_history"])
-    required = ("title", "price", "currency", "image_url", "category")
+    title = str(item.get("title") or "").strip()
+    image = str(item.get("image_url") or "").strip()
+    try:
+        image_parsed = urlparse(image)
+        image_valid = image_parsed.scheme in {"http", "https"} and bool(image_parsed.hostname) and not re.search(r"placeholder|example\.com|01rrzVoKd5L", image, re.I)
+    except ValueError:
+        image_valid = False
+    valid_price = price is not None and math.isfinite(price) and price > 0
+    valid_currency = bool(re.fullmatch(r"[A-Z]{3}", currency)) and currency not in {"UNK", "N/D"}
+    valid_title = bool(title) and title.casefold() != "producto" and not title.casefold().startswith(("producto amazon", "producto aliexpress", "producto url"))
+    required = {
+        "title": valid_title,
+        "price": valid_price,
+        "currency": valid_currency,
+        "image_url": image_valid,
+        "category": item.get("category") is not None,
+    }
     item["missing_fields"] = [
-        field for field in required
-        if item.get(field) in (None, "")
-        or (field in {"title", "price", "currency", "image_url", "category"} and sources.get(field) not in VERIFIED_SOURCES)
+        field for field, valid in required.items()
+        if not valid or sources.get(field) not in VERIFIED_SOURCES
     ]
     item["status"] = "verified" if not item["missing_fields"] else "pending_verification"
-    item["source_metadata"]["missing_fields"] = item["missing_fields"]
-    item["source_metadata"]["price_history_points"] = item["price_history_points"]
-    item["source_metadata"]["catalog_status"] = "current" if item["status"] == "verified" else "pending_verification"
+    metadata["missing_fields"] = item["missing_fields"]
+    metadata["price_history_points"] = item["price_history_points"]
+    metadata["catalog_status"] = "current" if item["status"] == "verified" else "pending_verification"
+    item["source_metadata"] = metadata
     return item
-
-
 def _product_key(product):
     platform = str(product.get("platform") or "").lower()
     external_id = str(product.get("external_id") or "").strip()
