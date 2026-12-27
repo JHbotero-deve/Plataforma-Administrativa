@@ -150,10 +150,10 @@ def _is_publication_eligible(item):
 def _publish_products_to_store(products):
     eligible = [item for item in products or [] if _is_publication_eligible(item)]
     if not eligible:
-        return 0, []
+        return 0, [], {"amazon": 0, "aliexpress": 0}
     publish_url = (os.getenv("STORE_PUBLISH_URL") or "").strip()
     if not publish_url:
-        return 0, ["STORE_PUBLISH_URL no está configurada; los productos siguen en Radar."]
+        return 0, ["STORE_PUBLISH_URL no está configurada; los productos siguen en Radar."], {"amazon": 0, "aliexpress": 0}
     publish_token = (os.getenv("STORE_PUBLISH_TOKEN") or "").strip()
     published = 0
     published_by_platform = {"amazon": 0, "aliexpress": 0}
