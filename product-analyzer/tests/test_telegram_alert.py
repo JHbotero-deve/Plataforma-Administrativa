@@ -386,12 +386,11 @@ class SupportedMarketplaceTests(unittest.TestCase):
         with (
             patch.object(telegram_alert, "_search_products", return_value=[]),
             patch.object(telegram_alert, "_add_url", return_value=imported) as add_url,
-            patch.object(telegram_alert, "_send", return_value=True),
-            patch.object(telegram_alert, "_send_product", return_value=True) as send_product,
+            patch.object(telegram_alert, "_send_imported", return_value=True) as send_imported,
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar B09H3P9MXL"))
         add_url.assert_called_once_with("https://www.amazon.com/dp/B09H3P9MXL")
-        send_product.assert_called_once_with("token", "chat", imported[1])
+        send_imported.assert_called_once_with("token", "chat", imported[0], imported[1], imported[2], "<b>Producto verificado y publicado</b>")
 
 
     def test_discover_accepts_category_without_pipe(self):
