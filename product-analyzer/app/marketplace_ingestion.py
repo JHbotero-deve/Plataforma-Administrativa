@@ -81,6 +81,37 @@ def _normalize_affiliate_url(url, platform):
     return clean
 
 
+
+def _enabled_platforms(requested=("amazon", "aliexpress")):
+    raw = (os.getenv("CENTRAL_PLATFORMS") or "amazon").strip().lower()
+    allowed = {p.strip() for p in raw.split(",") if p.strip() in PRODUCT_URL_RE}
+    if not allowed:
+        allowed = {"amazon"}
+    return tuple(p for p in requested if p in allowed)
+
+
+def _infer_category(text, fallback="otros"):
+    haystack = str(text or "").casefold()
+    rules = (
+        ("tecnologia", ("telefono", "celular", "smartphone", "pixel", "iphone", "laptop", "portatil", "audifono", "cargador", "teclado", "mouse", "tablet", "pc ", "usb")),
+        ("calzado", ("zapato", "tenis", "zapatilla", "bota", "sandalia", "running")),
+        ("accesorios", ("reloj", "smartwatch", "mochila", "bolso", "billetera", "gafa", "cartera")),
+        ("ropa", ("camisa", "vestido", "sudadera", "pantalon", "chaqueta", "camiseta", "hoodie")),
+        ("hogar", ("cocina", "lampara", "aspiradora", "sabana", "organizador", "hogar")),
+        ("deportes", ("fitness", "mancuerna", "yoga", "deporte", "gimnasio", "banda")),
+        ("belleza", ("maquillaje", "brocha", "secador", "cosmetico", "espejo")),
+        ("bienestar", ("masaje", "esencial", "lumbar", "espuma")),
+        ("juguetes", ("juguete", "bloque", "puzzle", "rc ", "educativo")),
+        ("oficina", ("escritorio", "cuaderno", "monitor", "oficina")),
+        ("motos", ("moto", "casco", "guante", "intercomunicador")),
+        ("ferreteria", ("taladro", "herramienta", "linterna", "cinta metrica")),
+    )
+    for cat, keywords in rules:
+        if any(k in haystack for k in keywords):
+            return cat
+    return fallback if fallback in CATEGORY_FALLBACK_IMAGES else "otros"
+
+
 def _publish_products_to_store(products):
     publish_url = (os.getenv("STORE_PUBLISH_URL") or "").strip()
     if not products:
@@ -97,9 +128,16 @@ def _publish_products_to_store(products):
         if platform not in ALLOWED_PLATFORMS or not link:
             continue
 
+        price_val = item.get("price")
+        try:
+            if price_val is None or float(price_val) <= 0:
+                continue
+        except (TypeError, ValueError):
+            continue
+
         category = str(item.get("category") or "otros").strip().lower()
-        if category not in CATEGORY_FALLBACK_IMAGES:
-            category = "otros"
+        if category == "otros" or category not in CATEGORY_FALLBACK_IMAGES:
+            category = _infer_category(f"{item.get('title') or ''} {item.get('source_metadata', {}).get('discovery_query') or ''}", "otros")
 
         img = str(item.get("image_url") or "").strip()
         if not img or _is_placeholder_image_url(img):
@@ -252,7 +290,9 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         return {"products": [], "errors": ["Escribe un término de búsqueda."]}
     target = _limit(limit)
     category = str(category or "otros").strip().lower()
-    requested = tuple(platform for platform in platforms if platform in PRODUCT_URL_RE)
+    if category == "otros":
+        category = _infer_category(clean_query, "otros")
+    requested = _enabled_platforms(platforms)
     if not requested:
         return {"products": [], "errors": ["No hay marketplaces válidos para buscar."]}
     per_platform = max(1, math.ceil(target / len(requested)))
@@ -375,7 +415,8 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         return platform, received, errors, candidates
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        discoveries = list(executor.map(discover_platform, ("amazon", "aliexpress")))
+        active_platforms = _enabled_platforms(("amazon", "aliexpress"))
+        discoveries = list(executor.map(discover_platform, active_platforms))
     candidates = []
     result = {}
     for platform, received, errors, found in discoveries:
@@ -408,7 +449,7 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "platforms": result,
         "errors": [error for item in result.values() for error in item["errors"]],
     })
-    for platform in ("amazon", "aliexpress"):
+    for platform in tuple(result.keys()):
         rows = [item for item in stored if item.get("platform") == platform]
         verified = sum(1 for item in rows if item.get("status") == "verified")
         plat_published, plat_errors = _publish_products_to_store(rows)
