@@ -286,7 +286,7 @@ def _merge_product(product, existing=None):
     image = str(item.get("image_url") or "").strip()
     try:
         image_parsed = urlparse(image)
-        image_valid = image_parsed.scheme in {"http", "https"} and bool(image_parsed.hostname) and not re.search(r"placeholder|example\\.com|01rrzVoKd5L", image, re.I)
+        image_valid = image_parsed.scheme in {"http", "https"} and bool(image_parsed.hostname) and not re.search(r"placeholder|example\.com|01rrzVoKd5L", image, re.I)
     except ValueError:
         image_valid = False
     valid_price = price is not None and math.isfinite(price) and price > 0
