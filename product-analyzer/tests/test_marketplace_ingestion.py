@@ -7,6 +7,7 @@ APP_PATH = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP_PATH))
 
 import marketplace_ingestion
+import radar_store
 
 
 class MarketplaceIngestionTests(unittest.TestCase):
@@ -96,6 +97,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates) as search,
             patch.object(marketplace_ingestion, "enrich_product", return_value=verified),
             patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
+            patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=8, category="tecnologia")
         self.assertEqual(search.call_count, 2)
@@ -108,6 +110,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=RuntimeError("HTTP 403")),
             patch.object(marketplace_ingestion, "save_products", return_value=[]) as save,
+            patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=8, category="tecnologia")
         self.assertEqual(result["status"], "error")
@@ -120,6 +123,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
             patch.object(marketplace_ingestion, "save_products", return_value=[]) as save,
+            patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=4, category="accesorios")
         self.assertEqual(result["status"], "empty")
@@ -142,6 +146,67 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["aliexpress"]["status"], "empty")
         self.assertEqual(search.call_args_list[0].args[2], marketplace_ingestion.DISCOVERY_QUERIES[3][0])
 
+
+    def test_enrichment_does_not_invent_title_price_currency_or_image(self):
+        candidate = {
+            "platform": "aliexpress",
+            "external_id": "1005001234567890",
+            "product_url": "https://www.aliexpress.com/item/1005001234567890.html",
+            "source_metadata": {"field_sources": {}},
+        }
+        with patch.object(marketplace_ingestion, "enrich_product", return_value=candidate):
+            result = marketplace_ingestion._enrich_candidate(candidate, "aliexpress", "hogar", "organizador cocina")
+        self.assertIsNone(result.get("title"))
+        self.assertIsNone(result.get("price"))
+        self.assertIsNone(result.get("currency"))
+        self.assertIsNone(result.get("image_url"))
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertEqual(set(result["source_metadata"]["missing_fields"]), {"title", "price", "currency", "image_url", "category"})
+
+    def test_radar_store_does_not_synthesize_missing_catalog_fields(self):
+        product = {
+            "platform": "aliexpress",
+            "external_id": "1005001234567890",
+            "product_url": "https://www.aliexpress.com/item/1005001234567890.html",
+            "category": "hogar",
+            "title": "Organizador de cocina",
+            "source_metadata": {"field_sources": {"title": "public_product_page"}},
+        }
+        result = radar_store._merge_product(product)
+        self.assertIsNone(result.get("price"))
+        self.assertIsNone(result.get("currency"))
+        self.assertIsNone(result.get("image_url"))
+        self.assertIsNone(result.get("previous_price"))
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertIn("price", result["missing_fields"])
+        self.assertIn("currency", result["missing_fields"])
+        self.assertIn("image_url", result["missing_fields"])
+
+    def test_publication_requires_verified_discount_and_real_image(self):
+        product = {
+            "status": "verified",
+            "title": "Organizador de cocina",
+            "price": 40,
+            "previous_price": 100,
+            "currency": "USD",
+            "image_url": "https://images.example.org/product.jpg",
+            "category": "hogar",
+            "product_url": "https://www.aliexpress.com/item/1005001234567890.html",
+            "source_metadata": {"field_sources": {
+                "title": "public_product_page",
+                "price": "public_product_page",
+                "previous_price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+                "category": "public_product_page",
+            }},
+        }
+        self.assertTrue(marketplace_ingestion._is_publication_eligible(product))
+        product["source_metadata"]["field_sources"]["image_url"] = "discovery"
+        self.assertFalse(marketplace_ingestion._is_publication_eligible(product))
+        product["source_metadata"]["field_sources"]["image_url"] = "public_product_page"
+        product["previous_price"] = 60
+        self.assertFalse(marketplace_ingestion._is_publication_eligible(product))
 
 if __name__ == "__main__":
     unittest.main()
