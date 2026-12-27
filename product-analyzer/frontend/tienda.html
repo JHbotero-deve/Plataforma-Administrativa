@@ -33,7 +33,7 @@
   --card-radius: 16px;
   --media-ratio: 4 / 3;
 }
-.grid, .cards, .products-grid, .catalog-grid, .store-grid, [data-grid], #grid {
+.cards, .products-grid, .catalog-grid, .store-grid, [data-grid] {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 16px;
@@ -77,7 +77,7 @@
     max-width: 100vw;
     overflow-x: hidden;
   }
-  .grid, .cards, .products-grid, .catalog-grid, .store-grid, [data-grid], #grid {
+  .cards, .products-grid, .catalog-grid, .store-grid, [data-grid] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
@@ -87,7 +87,7 @@
   }
 }
 @media (max-width: 420px) {
-  .grid, .cards, .products-grid, .catalog-grid, .store-grid, [data-grid], #grid {
+  .cards, .products-grid, .catalog-grid, .store-grid, [data-grid] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -202,7 +202,7 @@
 
       const $ = (id) => document.getElementById(id);
       const API = "/api/v1";
-      const TASA_COP_POR_USD = 4200; // Ajusta aquí tu referencia de cambio
+      const TASA_COP_POR_USD = 3329.61; // Ajusta aquí tu referencia de cambio
       const BAD_IMG = /(\.svg($|\?)|01rrzVoKd5L|placeholder|example\.com|enlace-de-la-imagen\.jpg)/i;
 
       const TEXTOS = {
@@ -684,8 +684,10 @@
         const miniatura = e.target.closest("[data-image]");
         const abrir = e.target.closest("[data-open]");
         if (miniatura && productoActivo) {
+          const imgs = obtenerImagenes(productoActivo);
+          const idx = Number(miniatura.dataset.image);
           const main = $("mainImage");
-          if (main) main.src = getImages(activeProduct)[Number(thumb.dataset.image)];
+          if (main && imgs[idx]) main.src = imgs[idx];
           $("detailContent").querySelectorAll(".thumb").forEach((el) => {
             el.classList.toggle("border-emerald-600", el === miniatura);
             el.classList.toggle("border-emerald-100", el !== miniatura);
