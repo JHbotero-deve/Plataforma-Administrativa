@@ -186,7 +186,7 @@ def _publish_products_to_store(products):
                 errors.append(f"{platform}: publicación HTTP {response.status_code}")
         except requests.RequestException as exc:
             errors.append(f"{platform}: publicación {type(exc).__name__}")
-    return published, errors
+    return published, errors, published_by_platform
 
 
 
