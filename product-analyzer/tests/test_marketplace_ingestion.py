@@ -79,7 +79,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
-            patch("radar_store.save_run_state") as save_state,
+            patch.object(marketplace_ingestion, "save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
         self.assertEqual(result["amazon"]["status"], "empty")
@@ -138,7 +138,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion.time, "time", return_value=7200 * 3),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
-            patch("radar_store.save_run_state"),
+            patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5)
         self.assertEqual(search.call_count, 2)
