@@ -123,14 +123,14 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
             patch.object(marketplace_ingestion, "save_products", return_value=[]) as save,
-            patch.object(marketplace_ingestion, "save_run_state"),
+            patch.object(marketplace_ingestion, "save_run_state") as save_state,
         ):
             result = marketplace_ingestion.search_and_import("auriculares", limit=4, category="accesorios")
         self.assertEqual(result["status"], "empty")
         self.assertEqual(result["found"], 0)
         save.assert_called_once()
         self.assertEqual(save.call_args.args[0], [])
-        self.assertEqual(save.call_args.args[1]["status"], "empty")
+        self.assertEqual(save_state.call_args.args[0]["status"], "empty")
 
     def test_default_automatic_discovery_rotates_one_category_per_two_hour_slot(self):
         with (
