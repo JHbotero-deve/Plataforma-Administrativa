@@ -156,6 +156,7 @@ def _publish_products_to_store(products):
         return 0, ["STORE_PUBLISH_URL no está configurada; los productos siguen en Radar."]
     publish_token = (os.getenv("STORE_PUBLISH_TOKEN") or "").strip()
     published = 0
+    published_by_platform = {"amazon": 0, "aliexpress": 0}
     errors = []
     for item in eligible:
         platform = str(item.get("platform") or "").lower()
@@ -180,6 +181,7 @@ def _publish_products_to_store(products):
             response = requests.post(publish_url, json=payload, headers=headers, timeout=15)
             if response.ok:
                 published += 1
+                published_by_platform[platform] = published_by_platform.get(platform, 0) + 1
             else:
                 errors.append(f"{platform}: publicación HTTP {response.status_code}")
         except requests.RequestException as exc:
@@ -339,7 +341,7 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         stored = saved_by_key.get((item.get("platform"), item.get("external_id")))
         if stored:
             item.update(stored)
-    published_count, publish_errors = _publish_products_to_store(saved_records)
+    published_count, publish_errors, published_by_platform = _publish_products_to_store(saved_records)
     if publish_errors:
         for error in publish_errors:
             platform = "amazon" if error.startswith("amazon:") else "aliexpress" if error.startswith("aliexpress:") else requested[0]
@@ -353,7 +355,7 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
             "saved": len(rows),
             "verified": verified,
             "pending": len(rows) - verified,
-            "published": sum(1 for item in rows if item.get("status") == "verified" and _is_publication_eligible(item)),
+            "published": published_by_platform.get(platform, 0),
             "errors": errors_by_platform[platform],
         }
     errors = [error for platform in requested for error in errors_by_platform[platform]]
@@ -408,6 +410,8 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         candidates = []
         for category, queries in selected:
             query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
+            query_cap = max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "3"))))
+            query_list = query_list[:query_cap]
             cat_found = []
             for query in query_list:
                 remaining = target - len(cat_found)
@@ -470,7 +474,7 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         rows = [item for item in stored if item.get("platform") == platform]
         verified = sum(1 for item in rows if item.get("status") == "verified")
         pending = len(rows) - verified
-        plat_published, publish_errors = _publish_products_to_store(rows)
+        plat_published, publish_errors, _ = _publish_products_to_store(rows)
         if publish_errors:
             errors_by_platform[platform].extend(publish_errors)
         result[platform]["verified_and_saved"] = verified
