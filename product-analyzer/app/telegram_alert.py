@@ -390,12 +390,13 @@ def _send_imported(token, chat_id, product_id, payload, score, header):
         msg = (
             header
             + "\n"
-            + "Guardado en cola URL-first (sin exigir API): "
+            + "Guardado en Radar; no se publica hasta completar la verificación: "
             + (
                 f'<a href="{html.escape(link, quote=True)}">{html.escape(payload["url"][:120])}</a>'
                 if link
                 else html.escape(str(payload.get("url") or ""))
             )
+            + ("\\n" + html.escape(str(payload.get("reason") or "")) if payload.get("reason") else "")
         )
         return _send(token, chat_id, msg)
     if isinstance(payload, dict) and payload.get("product_url") and payload.get("platform"):
