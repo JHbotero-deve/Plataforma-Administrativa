@@ -1114,6 +1114,8 @@
     .earnings-card strong{display:block;font-size:clamp(18px,2.5vw,25px);margin-top:7px;overflow-wrap:anywhere}
     .earnings-note{color:var(--muted);font-size:12px;margin:0 0 16px}
     .pub-row-order{display:flex;align-items:center;gap:5px}
+    .pub-drag-handle{display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;color:var(--muted);cursor:grab;user-select:none;touch-action:none}
+    .pub-row.dragging{opacity:.55;border-style:dashed}
     .pub-row-order button{width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
     .pub-row-order button:disabled{opacity:.35;cursor:not-allowed}
     .pub-row-actions{flex-wrap:wrap}
@@ -1459,7 +1461,7 @@
       const offlineAdminKey = "central.admin.offline-enabled.v1";
       const offlinePublicationsKey = "central.admin.publications.v1";
       let adminSessionActive = false, radarProducts = [], publishedProductIds = new Set();
-      let adminCatalogRows = [], adminCatalogOffset = 0, adminCatalogHasMore = false;
+      let adminCatalogRows = [], adminCatalogOffset = 0, adminCatalogHasMore = false, draggingPublication = null;
       const draftTimers = new Map(), draftQueues = new Map(), draftRevisions = new Map(), serverDraftRevisions = new Map(), dirtyPublicationIds = new Set();
 
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1770,7 +1772,7 @@
             ? '<button class="btn small" type="button" data-toggle-publication data-published="true">Retirar</button>'
             : '<button class="btn primary small" type="button" data-toggle-publication data-published="false">Publicar</button>';
           return '<article class="pub-row" data-publication-card="' + esc(id) + '">' +
-            '<div class="pub-row-order"><span class="pub-meta">' + String(index + 1).padStart(2, "0") + '</span><button type="button" data-move-publication="-1" aria-label="Mover arriba" ' + (index === 0 ? "disabled" : "") + '>↑</button><button type="button" data-move-publication="1" aria-label="Mover abajo" ' + (index === rows.length - 1 ? "disabled" : "") + '>↓</button></div>' +
+            '<div class="pub-row-order"><span class="pub-drag-handle" draggable="true" title="Arrastrar para reordenar" aria-label="Arrastrar tarjeta">⋮⋮</span><span class="pub-meta">' + String(index + 1).padStart(2, "0") + '</span><button type="button" data-move-publication="-1" aria-label="Mover arriba" ' + (index === 0 ? "disabled" : "") + '>↑</button><button type="button" data-move-publication="1" aria-label="Mover abajo" ' + (index === rows.length - 1 ? "disabled" : "") + '>↓</button></div>' +
             '<div class="pub-row-main"><div class="pub-meta">' + esc(row.platform || "Origen") + '</div><h3>' + esc(row.title) + '</h3><div class="pub-row-state">' + (row.is_published ? "Publicado en tienda" : "Borrador · oculto") + '</div></div>' +
             '<div class="pub-row-metrics"><div class="pub-row-price">' + esc(row.price_display || "—") + '</div><div class="pub-profit">' + esc(discountLabel) + '</div></div>' +
             '<div class="pub-actions pub-row-actions"><button class="btn small" type="button" data-edit-publication="' + esc(id) + '">Editar</button>' + visibilityAction + '<button class="btn small" type="button" data-publish-telegram="' + esc(id) + '"' + (row.is_published ? "" : " disabled title=\"Publica primero la tarjeta en la tienda\"") + '>Telegram</button><button class="btn small danger" type="button" data-delete-publication>Eliminar tarjeta</button></div>' +
@@ -1943,6 +1945,39 @@
         }
         setStatus(itemsRes.status === "fulfilled" ? "ok" : "warn", itemsRes.status === "fulfilled" ? "Central conectado" : "Modo parcial");
       }
+
+      document.addEventListener("dragstart", event => {
+        const handle = event.target.closest(".pub-drag-handle");
+        const row = handle?.closest("[data-publication-card]");
+        if (!row) return;
+        draggingPublication = row;
+        row.classList.add("dragging");
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", row.dataset.publicationCard);
+        }
+      });
+      document.addEventListener("dragover", event => {
+        const target = event.target.closest("[data-publication-card]");
+        if (!draggingPublication || !target || target === draggingPublication) return;
+        event.preventDefault();
+        const bounds = target.getBoundingClientRect();
+        const after = event.clientY > bounds.top + bounds.height / 2;
+        target.parentElement.insertBefore(draggingPublication, after ? target.nextSibling : target);
+      });
+      document.addEventListener("drop", async event => {
+        if (!draggingPublication) return;
+        event.preventDefault();
+        try { await savePublicationOrder(); }
+        catch (error) {
+          if (!requireSession(error)) $("publicationMessage").textContent = error.message;
+          await loadPublications();
+        }
+      });
+      document.addEventListener("dragend", () => {
+        if (draggingPublication) draggingPublication.classList.remove("dragging");
+        draggingPublication = null;
+      });
 
       document.addEventListener("click", async event => {
         const step = event.target.closest("[data-gallery-step]");
