@@ -57,7 +57,7 @@ class PipelineCronTests(unittest.TestCase):
         ):
             response = api.radar_cron("Bearer expected")
         self.assertEqual(response, {"status": "ok", "results": result})
-        discover.assert_called_once_with(target_per_platform=5)
+        discover.assert_called_once_with(target_per_platform=50)
 
     def test_cron_runs_pipeline_after_secret_validation(self):
         with (
