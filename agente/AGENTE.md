@@ -180,7 +180,7 @@ El agente se considera funcional solo cuando se demuestre que:
 1. Busca directamente en Amazon y AliExpress sin consultar el catálogo de Neon.
 2. Descubre URLs individuales reales de producto, no enlaces genéricos de búsqueda.
 3. Enriquece desde fuentes públicas permitidas y registra datos faltantes sin inventarlos.
-4. Calcula descuentos y solo clasifica como oferta destacada los descuentos verificados superiores al 40 %.
+4. Calcula descuentos y solo clasifica como oferta destacada los descuentos verificados iguales o superiores al 40 %.
 5. Prioriza por separado la comisión potencial favorable y muestra si es desconocida, estimada o verificada.
 6. Evita duplicados entre ciclos y conserva historial de precios.
 7. Envía a Telegram enlaces directos al marketplace y datos trazables.
