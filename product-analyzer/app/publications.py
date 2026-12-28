@@ -599,7 +599,7 @@ def update_publication(publication_id: int, payload: PublicationPayload):
                 (
                     payload.title or current["card_title"] or current["title"],
                     subtitle,
-                    payload.price_display or price_display,
+                    payload.price_display or current.get("card_price_display") or price_display,
                     image,
                     url,
                     canonical_price,
