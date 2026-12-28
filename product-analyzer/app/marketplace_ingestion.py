@@ -658,24 +658,33 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "platforms": result,
         "errors": [error for values in errors_by_platform.values() for error in values],
     })
+    pending_error = None
     try:
         pending_catalog = get_pending_catalog_products(limit=200)
-        sync_by_key = {}
-        for item in pending_catalog + stored:
-            key = (str(item.get("platform") or "").lower(), str(item.get("external_id") or "").strip())
-            if key[0] and key[1]:
-                sync_by_key[key] = item
+    except Exception as exc:
+        pending_catalog = []
+        pending_error = f"Radar queue: {type(exc).__name__}"
+        logger.exception("[radar-catalog-sync] no se pudo recuperar la cola pendiente")
+    sync_by_key = {}
+    for item in pending_catalog + stored:
+        key = (str(item.get("platform") or "").lower(), str(item.get("external_id") or "").strip())
+        if key[0] and key[1]:
+            sync_by_key[key] = item
+    try:
         catalog_sync = sync_radar_products_to_catalog(list(sync_by_key.values()))
     except Exception as exc:
-        logger.exception("[radar-catalog-sync] no se pudo recuperar la cola pendiente")
+        logger.exception("[radar-catalog-sync] error inesperado durante la sincronización")
         catalog_sync = {
             "status": "error", "imported": 0, "published": 0, "skipped": 0,
-            "errors": [f"Radar queue: {type(exc).__name__}"],
+            "errors": [f"Catalog sync: {type(exc).__name__}"],
             "platforms": {
                 "amazon": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
                 "aliexpress": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
             },
         }
+    if pending_error:
+        catalog_sync.setdefault("errors", []).append(pending_error)
+        catalog_sync["status"] = "partial" if catalog_sync.get("imported") else "error"
     for platform in tuple(result.keys()):
         rows = [dict(item) for item in stored if item.get("platform") == platform]
         new_rows = []
