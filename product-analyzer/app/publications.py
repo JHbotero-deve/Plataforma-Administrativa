@@ -647,6 +647,7 @@ def publish_publication_telegram(publication_id: int):
                 FROM published_cards pc
                 JOIN products p ON p.id = pc.product_id
                 WHERE pc.id = %s AND pc.is_published = TRUE AND p.is_active = TRUE
+                  {PUBLIC_CARD_QUALITY_FILTER}
                 """,
                 (publication_id,),
             )
