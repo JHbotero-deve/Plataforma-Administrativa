@@ -88,6 +88,17 @@ class RadarStoreTests(unittest.TestCase):
         self.assertNotIn(radar_store.LOCK_PATH, self.blob.items)
         self.assertEqual(radar_store.get_products(query="auriculares")[0]["external_id"], "B000000001")
 
+    def test_verified_offer_is_queued_and_notification_state_is_persistent(self):
+        saved = radar_store.save_products([self.product])
+        self.assertEqual(saved[0]["source_metadata"]["telegram_notification"]["status"], "pending")
+        pending = radar_store.get_pending_telegram_products()
+        self.assertEqual([item["external_id"] for item in pending], ["B000000001"])
+        radar_store.mark_telegram_notification("amazon", "B000000001", True)
+        self.assertEqual(radar_store.get_pending_telegram_products(), [])
+        stored = radar_store.get_products(query="auriculares")[0]
+        self.assertEqual(stored["source_metadata"]["telegram_notification"]["status"], "sent")
+        self.assertEqual(stored["source_metadata"]["telegram_notification"]["attempts"], 1)
+
     def test_catalog_keeps_10000_products_and_evicts_only_oldest(self):
         records = {}
         for index in range(radar_store.MAX_PRODUCTS):

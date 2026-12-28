@@ -347,6 +347,11 @@ def save_products(products, run_state=None):
                 continue
             existing = records.get(key)
             merged = _merge_product(product, existing)
+            metadata = dict(merged.get("source_metadata") or {})
+            notification = metadata.get("telegram_notification")
+            if merged.get("status") == "verified" and metadata.get("discount_status") == "verified" and not isinstance(notification, dict):
+                metadata["telegram_notification"] = {"status": "pending", "attempts": 0}
+                merged["source_metadata"] = metadata
             records[key] = merged
             saved.append({**merged, "_new_discovery": existing is None})
         ordered = sorted(records.items(), key=lambda pair: pair[1].get("last_seen_at") or "", reverse=True)
@@ -408,6 +413,43 @@ def get_status():
         "aliexpress": sum(1 for item in products if item.get("platform") == "aliexpress"),
     }
     return {**counts, "last_run": state, "storage": "vercel_blob_private"}
+
+
+def get_pending_telegram_products(limit=20):
+    catalog = _read_json(CATALOG_PATH, {"products": {}})
+    records = catalog.get("products") if isinstance(catalog, dict) else {}
+    pending = []
+    for item in records.values() if isinstance(records, dict) else []:
+        metadata = item.get("source_metadata") if isinstance(item.get("source_metadata"), dict) else {}
+        notification = metadata.get("telegram_notification") if isinstance(metadata.get("telegram_notification"), dict) else {}
+        if item.get("status") == "verified" and metadata.get("discount_status") == "verified" and notification.get("status") == "pending":
+            pending.append(item)
+    pending.sort(key=lambda item: (item.get("first_seen_at") or "", item.get("platform") or "", item.get("external_id") or ""))
+    return pending[:max(1, min(100, int(limit or 20)))]
+
+
+def mark_telegram_notification(platform, external_id, sent, error=None):
+    key = f"{str(platform or '').lower()}:{str(external_id or '').strip()}"
+    with _write_lock():
+        catalog = _read_json(CATALOG_PATH, {"schema_version": 1, "products": {}})
+        records = catalog.get("products") if isinstance(catalog, dict) else {}
+        if not isinstance(records, dict) or key not in records:
+            return None
+        product = records[key]
+        metadata = dict(product.get("source_metadata") or {})
+        notification = dict(metadata.get("telegram_notification") or {})
+        notification["status"] = "sent" if sent else "pending"
+        notification["attempts"] = int(notification.get("attempts") or 0) + 1
+        notification["last_attempt_at"] = _iso()
+        if sent:
+            notification["sent_at"] = notification["last_attempt_at"]
+            notification.pop("last_error", None)
+        else:
+            notification["last_error"] = str(error or "telegram_send_failed")[:120]
+        metadata["telegram_notification"] = notification
+        product["source_metadata"] = metadata
+        _write_json(CATALOG_PATH, catalog)
+        return product
 
 
 def save_run_state(state):

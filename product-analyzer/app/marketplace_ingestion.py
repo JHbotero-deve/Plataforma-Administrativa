@@ -12,7 +12,12 @@ import requests
 
 from product_sources import enrich_product, _is_placeholder_title, _is_placeholder_image_url
 from public_marketplace_search import search_public_marketplace
-from radar_store import get_last_run_state as get_radar_last_run, save_products, save_run_state
+from radar_store import (
+    get_last_run_state as get_radar_last_run,
+    get_pending_telegram_products,
+    save_products,
+    save_run_state,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -405,6 +410,43 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         "publish_errors": [],
     }
 
+
+
+def notify_pending_telegram_products():
+    """Envía ofertas verificadas pendientes y conserva reintentos en Radar."""
+    try:
+        limit = max(1, min(10, int(os.getenv("CENTRAL_BOT_DISCOVERY_NOTIFY_LIMIT", "8"))))
+        pending = get_pending_telegram_products(limit=limit)
+    except Exception as exc:
+        logger.warning("[telegram-autopost] no se pudo leer la cola de Radar: %s", type(exc).__name__)
+        return {"status": "storage_error", "sent": 0, "failed": 0, "pending": None}
+    if not pending:
+        return {"status": "no_pending", "sent": 0, "failed": 0, "pending": 0}
+    try:
+        from telegram_alert import _send_product, _token
+        token = _token()
+        chat_id = (os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or "").strip()
+    except Exception as exc:
+        logger.warning("[telegram-autopost] adaptador no disponible: %s", type(exc).__name__)
+        return {"status": "adapter_error", "sent": 0, "failed": len(pending), "pending": len(pending)}
+    if not token or not chat_id:
+        return {"status": "not_configured", "sent": 0, "failed": 0, "pending": len(pending)}
+    sent = 0
+    failed = 0
+    for index, product in enumerate(pending):
+        try:
+            delivered = _send_product(token, chat_id, product)
+        except Exception as exc:
+            logger.warning("[telegram-autopost] envío fallido (%s)", type(exc).__name__)
+            delivered = False
+        if delivered:
+            sent += 1
+        else:
+            failed += 1
+        if index + 1 < len(pending):
+            time.sleep(1.2)
+    remaining = len(get_pending_telegram_products(limit=100))
+    return {"status": "partial" if failed else "sent", "sent": sent, "failed": failed, "pending": remaining}
 
 
 def run_marketplace_ingestion(target_per_platform=40, categories=None):

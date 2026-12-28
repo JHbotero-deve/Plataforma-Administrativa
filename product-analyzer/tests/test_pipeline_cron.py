@@ -51,13 +51,16 @@ class PipelineCronTests(unittest.TestCase):
 
     def test_radar_cron_runs_discovery_after_secret_validation(self):
         result = {"amazon": {"status": "empty"}, "aliexpress": {"status": "empty"}}
+        telegram = {"status": "no_pending", "sent": 0, "failed": 0, "pending": 0}
         with (
             patch.dict("os.environ", {"CRON_SECRET": "expected"}),
             patch("marketplace_ingestion.run_marketplace_ingestion", return_value=result) as discover,
+            patch("marketplace_ingestion.notify_pending_telegram_products", return_value=telegram) as notify,
         ):
             response = api.radar_cron("Bearer expected")
-        self.assertEqual(response, {"status": "ok", "results": result})
+        self.assertEqual(response, {"status": "ok", "results": result, "telegram": telegram})
         discover.assert_called_once_with(target_per_platform=50)
+        notify.assert_called_once_with()
 
     def test_cron_runs_pipeline_after_secret_validation(self):
         with (
