@@ -1,4 +1,5 @@
 """Central published-card API."""
+import json
 import os
 import re
 import unicodedata
@@ -511,7 +512,10 @@ def update_publication(publication_id: int, payload: PublicationPayload):
                 """
                 SELECT pc.product_id, pc.title AS card_title, pc.subtitle AS card_subtitle,
                        pc.footer AS card_footer, pc.accent AS card_accent, pc.cost_price,
-                       pc.sale_price, p.title, p.image_url, p.image_gallery, p.product_url,
+                       pc.sale_price, pc.price_display AS card_price_display,
+                       pc.image_url AS card_image_url, pc.product_url AS card_product_url,
+                       pc.opportunity_score AS card_opportunity_score,
+                       p.title, p.image_url, p.image_gallery, p.product_url,
                        p.affiliate_url, p.current_price, p.previous_price, p.currency,
                        p.source_metadata,
                        CASE WHEN p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW() THEN TRUE ELSE FALSE END AS catalog_current,
@@ -559,9 +563,9 @@ def update_publication(publication_id: int, payload: PublicationPayload):
             subtitle = payload.subtitle if payload.subtitle is not None else current.get("card_subtitle")
             if subtitle is None and offer:
                 subtitle = f"-{offer['discount_pct']:.0f}% OFF · descuento verificado"
-            image = payload.image_url or current["image_url"] or ((current["image_gallery"] or [None])[0])
-            url = payload.product_url or current["affiliate_url"] or current["product_url"]
-            score = payload.opportunity_score if payload.opportunity_score is not None else current["opportunity_score"]
+            image = payload.image_url or current.get("card_image_url") or current["image_url"] or ((current["image_gallery"] or [None])[0])
+            url = payload.product_url or current.get("card_product_url") or current["affiliate_url"] or current["product_url"]
+            score = payload.opportunity_score if payload.opportunity_score is not None else (current.get("card_opportunity_score") if current.get("card_opportunity_score") is not None else current["opportunity_score"])
             cur.execute(
                 """
                 UPDATE published_cards
@@ -591,6 +595,26 @@ def update_publication(publication_id: int, payload: PublicationPayload):
             result = cur.fetchone()
             if not result:
                 raise HTTPException(status_code=404, detail="Publicación no encontrada")
+            metadata = current.get("source_metadata") if isinstance(current.get("source_metadata"), dict) else {}
+            overrides = dict(metadata.get("admin_card_overrides") or {})
+            for field in ("title", "subtitle", "price_display", "image_url", "product_url", "opportunity_score", "footer", "accent"):
+                value = getattr(payload, field)
+                if value is not None:
+                    overrides[field] = value
+            if overrides:
+                cur.execute(
+                    """
+                    UPDATE products
+                    SET source_metadata = jsonb_set(
+                        COALESCE(source_metadata, '{}'::jsonb),
+                        '{admin_card_overrides}',
+                        %s::jsonb,
+                        TRUE
+                    )
+                    WHERE id = %s
+                    """,
+                    (json.dumps(overrides, ensure_ascii=False), current["product_id"]),
+                )
             cur.execute(
                 "DELETE FROM admin_publication_drafts WHERE publication_id = %s",
                 (publication_id,),
