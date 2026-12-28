@@ -178,7 +178,12 @@ def _enrich_candidate(candidate, platform, category, query):
     })
     item["source_metadata"] = metadata
     try:
-        enriched = enrich_product(item, force=False)
+        existing_sources = dict(metadata.get("field_sources") or {})
+        needs_discount_refresh = (
+            not item.get("previous_price")
+            or existing_sources.get("previous_price") not in {"public_product_page", "user"}
+        )
+        enriched = enrich_product(item, force=needs_discount_refresh)
         if not isinstance(enriched, dict):
             enriched = item
     except Exception as exc:
@@ -188,34 +193,62 @@ def _enrich_candidate(candidate, platform, category, query):
         enriched["source_metadata"] = metadata
     meta = dict(enriched.get("source_metadata") or {})
     sources = dict(meta.get("field_sources") or {})
+    verified_sources = {"public_product_page", "user"}
     missing = []
     title = str(enriched.get("title") or "").strip()
-    if not title or _is_placeholder_title(title) or sources.get("title") not in {"public_product_page", "user"}:
+    if not title or _is_placeholder_title(title) or sources.get("title") not in verified_sources:
         missing.append("title")
+    current_price = None
     try:
-        price = float(enriched.get("price", enriched.get("current_price")))
-        if not math.isfinite(price) or price <= 0:
+        current_price = float(enriched.get("price", enriched.get("current_price")))
+        if not math.isfinite(current_price) or current_price <= 0 or sources.get("price") not in verified_sources:
             raise ValueError
     except (TypeError, ValueError, OverflowError):
+        current_price = None
         missing.append("price")
     currency = str(enriched.get("currency") or "").upper()
-    if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"} or sources.get("currency") not in {"public_product_page", "user"}:
+    if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"} or sources.get("currency") not in verified_sources:
         missing.append("currency")
     image = str(enriched.get("image_url") or "").strip()
-    if _is_placeholder_image_url(image) or sources.get("image_url") not in {"public_product_page", "user"}:
+    if _is_placeholder_image_url(image) or sources.get("image_url") not in verified_sources:
         missing.append("image_url")
     category_value = str(enriched.get("category") or "").strip().lower()
-    if category_value not in CATEGORY_FALLBACK_IMAGES or category_value == "otros" or sources.get("category") not in {"public_product_page", "user"}:
+    if category_value not in CATEGORY_FALLBACK_IMAGES or category_value == "otros" or sources.get("category") not in verified_sources:
         missing.append("category")
-    meta["missing_fields"] = missing
-    meta["enrichment_status"] = "complete" if not missing else "partial"
+    previous_price = None
+    previous_price_valid = False
+    try:
+        previous_price = float(enriched.get("previous_price"))
+        previous_price_valid = (
+            math.isfinite(previous_price)
+            and previous_price > 0
+            and sources.get("previous_price") in verified_sources
+        )
+    except (TypeError, ValueError, OverflowError):
+        pass
+    discount_pct = None
+    if not previous_price_valid:
+        missing.append("previous_price")
+        discount_status = "unverified"
+    elif current_price is None:
+        discount_status = "unverified"
+    elif previous_price <= current_price:
+        discount_status = "not_eligible_offer"
+    else:
+        discount_pct = round((previous_price - current_price) / previous_price * 100, 2)
+        discount_status = "verified" if discount_pct > 40 else "not_eligible_offer"
+    meta.update({
+        "missing_fields": missing,
+        "enrichment_status": "complete" if not missing else "partial",
+        "discount_pct": discount_pct,
+        "discount_status": discount_status,
+    })
     if not missing:
         meta.pop("enrichment_error", None)
+    enriched["discount_pct"] = discount_pct
     enriched["source_metadata"] = meta
     enriched["status"] = "verified" if not missing else "pending_verification"
     return enriched
-
-
 def _status(received, saved, errors, verified=0):
     if verified and errors:
         return "partial"
@@ -317,6 +350,7 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
             "updated": len(all_rows) - len(rows),
             "verified": verified,
             "pending": len(rows) - verified,
+            "eligible_offers": sum(1 for item in rows if _is_publication_eligible(item)),
             "errors": errors_by_platform[platform],
         }
     errors = [error for platform in requested for error in errors_by_platform[platform]]
@@ -349,6 +383,7 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         "updated": updated_count,
         "verified": verified,
         "pending_verification": pending,
+        "eligible_offers": sum(1 for item in new_records if _is_publication_eligible(item)),
         "published": 0,
         "products": new_records,
         "errors": errors,
@@ -456,6 +491,7 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         result[platform]["saved_to_radar"] = len(rows)
         result[platform]["newly_discovered"] = len(new_rows)
         result[platform]["updated"] = updated_count
+        result[platform]["eligible_offers"] = sum(1 for item in new_rows if _is_publication_eligible(item))
         result[platform]["published"] = 0
         result[platform]["products"] = new_rows
         result[platform]["errors"] = errors_by_platform[platform]
