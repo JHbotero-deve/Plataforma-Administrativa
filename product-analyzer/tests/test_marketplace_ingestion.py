@@ -447,9 +447,9 @@ class MarketplaceIngestionTests(unittest.TestCase):
 
     def test_scheduled_discovery_uses_multiple_queries_for_each_rotating_category(self):
         with (
-            patch.dict("os.environ", {"CENTRAL_CATEGORY_QUERY_LIMIT": "3", "CENTRAL_INGESTION_ROTATION": "slot"}),
+            patch.dict("os.environ", {"CENTRAL_CATEGORY_QUERY_LIMIT": "6", "CENTRAL_INGESTION_ROTATION": "slot"}),
             patch.object(marketplace_ingestion, "_next_discovery_batch", return_value=[
-                ("tecnologia", ["consulta uno", "consulta dos", "consulta tres"])
+                ("tecnologia", ["consulta uno", "consulta dos", "consulta tres", "consulta cuatro", "consulta cinco", "consulta seis"])
             ]),
             patch.object(marketplace_ingestion, "_enabled_platforms", return_value=("amazon", "aliexpress")),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
@@ -462,7 +462,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50)
-        self.assertEqual(search.call_count, 6)
+        self.assertEqual(search.call_count, 12)
+        self.assertEqual({call.args[3] for call in search.call_args_list}, {9})
         self.assertIn("catalog_sync", result)
 
 
