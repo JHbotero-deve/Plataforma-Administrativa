@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from storefront_sections import normalize_target_count
+from storefront_sections import PUBLIC_CARD_QUALITY_FILTER, normalize_target_count
 
 
 class StorefrontSectionTests(unittest.TestCase):
@@ -27,6 +27,13 @@ class StorefrontSectionTests(unittest.TestCase):
         self.assertIn("function showDetails(p)", html)
         self.assertIn("data-image", html)
         self.assertIn("mainImage", html)
+
+    def test_public_card_filter_requires_verified_price_image_previous_price_and_discount(self):
+        self.assertIn("p.is_active = TRUE", PUBLIC_CARD_QUALITY_FILTER)
+        self.assertIn("field_sources'->>'previous_price' IN ('public_product_page', 'user')", PUBLIC_CARD_QUALITY_FILTER)
+        self.assertIn("pc.sale_price = p.current_price", PUBLIC_CARD_QUALITY_FILTER)
+        self.assertIn("ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) >= 40", PUBLIC_CARD_QUALITY_FILTER)
+        self.assertIn("ROUND((p.previous_price - p.current_price) / p.previous_price * 100, 2) < 90", PUBLIC_CARD_QUALITY_FILTER)
 
     def test_target_count_accepts_only_integers_between_one_hundred_and_five_hundred(self):
         self.assertEqual(normalize_target_count(100), 100)

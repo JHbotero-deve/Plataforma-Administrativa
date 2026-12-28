@@ -730,7 +730,12 @@ def affiliate_click(payload: dict):
                 f"""
                 SELECT p.product_url, p.affiliate_url, pc.product_url AS card_url,
                        pl.name AS platform,
-                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS est_comm
+                       CASE
+                            WHEN p.source_metadata->'field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')
+                             AND COALESCE(p.source_metadata->>'estimated_commission_cop', '') ~ '^[0-9]+([.][0-9]+)?$'
+                            THEN (p.source_metadata->>'estimated_commission_cop')::numeric
+                            ELSE 0
+                        END AS est_comm
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
@@ -750,8 +755,8 @@ def affiliate_click(payload: dict):
                 raise HTTPException(400, "El producto no tiene una URL de compra válida")
 
             cur.execute(
-                "INSERT INTO affiliate_clicks(product_id, platform) VALUES(%s, %s) RETURNING id",
-                (product_id, row["platform"]),
+                "INSERT INTO affiliate_clicks(product_id, platform, target_url) VALUES(%s, %s, %s) RETURNING id",
+                (product_id, row["platform"], target_url),
             )
             click = cur.fetchone()
             conn.commit()
@@ -778,7 +783,7 @@ def list_affiliate_clicks(limit: int = Query(100, ge=1, le=500)):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT ac.id, ac.product_id, ac.platform, ac.clicked_at, ac.converted,
+                SELECT ac.id, ac.product_id, ac.platform, ac.target_url, ac.clicked_at, ac.converted,
                        ac.commission_earned, p.title
                 FROM affiliate_clicks ac
                 LEFT JOIN products p ON p.id = ac.product_id
@@ -788,6 +793,58 @@ def list_affiliate_clicks(limit: int = Query(100, ge=1, le=500)):
                 (limit,),
             )
             return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@core_router.get("/affiliate/earnings", dependencies=[Depends(require_admin)])
+def affiliate_earnings():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT COUNT(*) AS clicks,
+                       COUNT(*) FILTER (WHERE converted = TRUE) AS conversions,
+                       COALESCE(SUM(commission_earned) FILTER (WHERE converted = TRUE AND commission_earned IS NOT NULL), 0) AS confirmed_commission_cop
+                FROM affiliate_clicks
+                """
+            )
+            affiliate = cur.fetchone() or {}
+            cur.execute(
+                """
+                SELECT
+                    COALESCE(SUM(
+                        CASE
+                            WHEN p.source_metadata->'field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')
+                             AND COALESCE(p.source_metadata->>'estimated_commission_cop', '') ~ '^[0-9]+([.][0-9]+)?$'
+                            THEN CASE WHEN (p.source_metadata->>'estimated_commission_cop')::numeric > 0 THEN 1 ELSE 0 END
+                            ELSE 0
+                        END
+                    ), 0) AS products_with_verified_estimate,
+                    COALESCE(SUM(
+                        CASE
+                            WHEN p.source_metadata->'field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')
+                             AND COALESCE(p.source_metadata->>'estimated_commission_cop', '') ~ '^[0-9]+([.][0-9]+)?$'
+                            THEN (p.source_metadata->>'estimated_commission_cop')::numeric
+                            ELSE 0
+                        END
+                    ), 0) AS potential_estimated_commission_cop
+                FROM products p
+                WHERE p.is_active = TRUE
+                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
+                """
+            )
+            estimates = cur.fetchone() or {}
+        return {
+            "clicks": int(affiliate.get("clicks") or 0),
+            "conversions": int(affiliate.get("conversions") or 0),
+            "confirmed_commission_cop": float(affiliate.get("confirmed_commission_cop") or 0),
+            "products_with_verified_estimate": int(estimates.get("products_with_verified_estimate") or 0),
+            "potential_estimated_commission_cop": float(estimates.get("potential_estimated_commission_cop") or 0),
+            "currency": "COP",
+            "estimate_is_revenue": False,
+        }
     finally:
         conn.close()
 

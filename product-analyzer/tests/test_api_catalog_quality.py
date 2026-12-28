@@ -249,5 +249,62 @@ class ApiCatalogQualityTests(unittest.TestCase):
         self.assertIn("AS stale", query)
         connection.close.assert_called_once()
 
+
+    def test_affiliate_click_persists_the_actual_tracking_destination(self):
+        connection, cursor = self._connection()
+        cursor.fetchone.side_effect = [
+            {
+                "product_url": "https://www.amazon.com/dp/B012345678",
+                "affiliate_url": None,
+                "card_url": "https://www.amazon.com/dp/B012345678",
+                "platform": "amazon",
+                "est_comm": 0,
+            },
+            {"id": 42},
+        ]
+        with (
+            patch.object(api, "get_connection", return_value=connection),
+            patch("affiliate_links.build_affiliate_url", return_value="https://www.amazon.com/dp/B012345678?tag=central-20"),
+        ):
+            result = api.affiliate_click({"product_id": 9})
+        self.assertEqual(result["click_id"], 42)
+        self.assertTrue(result["tracking"])
+        insert = cursor.execute.call_args_list[1]
+        self.assertIn("INSERT INTO affiliate_clicks(product_id, platform, target_url)", insert.args[0])
+        self.assertEqual(insert.args[1], (9, "amazon", "https://www.amazon.com/dp/B012345678?tag=central-20"))
+        connection.commit.assert_called_once()
+
+    def test_affiliate_earnings_separates_confirmed_commission_from_catalog_estimate(self):
+        connection, cursor = self._connection()
+        cursor.fetchone.side_effect = [
+            {"clicks": 12, "conversions": 2, "confirmed_commission_cop": 35000},
+            {"products_with_verified_estimate": 3, "potential_estimated_commission_cop": 90000},
+        ]
+        with patch.object(api, "get_connection", return_value=connection):
+            result = api.affiliate_earnings()
+        self.assertEqual(result, {
+            "clicks": 12,
+            "conversions": 2,
+            "confirmed_commission_cop": 35000.0,
+            "products_with_verified_estimate": 3,
+            "potential_estimated_commission_cop": 90000.0,
+            "currency": "COP",
+            "estimate_is_revenue": False,
+        })
+        queries = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertIn("SUM(commission_earned)", queries[0])
+        self.assertIn("field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')", queries[1])
+        self.assertIn("potential_estimated_commission_cop", queries[1])
+        connection.close.assert_called_once()
+
+    def test_affiliate_click_history_includes_the_recorded_destination(self):
+        connection, cursor = self._connection()
+        with patch.object(api, "get_connection", return_value=connection):
+            self.assertEqual(api.list_affiliate_clicks(limit=10), [])
+        query = cursor.execute.call_args.args[0]
+        self.assertIn("ac.target_url", query)
+        self.assertIn("ac.commission_earned", query)
+        connection.close.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,7 @@ sys.path.insert(0, str(APP_PATH))
 import admin_auth
 import api
 import publications
-from publications import PublicationDraftPayload, PublicationOrderPayload
+from publications import PublicationDraftPayload, PublicationOrderPayload, PublicationPayload
 
 
 class AdminAuthenticationTests(unittest.TestCase):
@@ -199,6 +199,7 @@ class AdminAuthenticationTests(unittest.TestCase):
             ("POST", "/publications"),
             ("PUT", "/publications/order"),
             ("PATCH", "/publications/{publication_id}"),
+            ("PATCH", "/publications/{publication_id}/visibility"),
             ("DELETE", "/publications/{publication_id}"),
             ("POST", "/publications/{publication_id}/telegram"),
             ("PUT", "/publications/{publication_id}/draft"),
@@ -232,6 +233,7 @@ class AdminAuthenticationTests(unittest.TestCase):
             ("GET", "/products/{product_id}"),
             ("GET", "/comparison"),
             ("GET", "/opportunities/top"),
+            ("GET", "/affiliate/earnings"),
         }
         self.assertTrue(expected_core.issubset(core_protected))
 
@@ -280,6 +282,157 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
         connection.rollback.assert_called_once()
 
+
+
+    def test_publication_payload_accepts_product_id_without_title(self):
+        payload = PublicationPayload(product_id=10)
+        self.assertEqual(payload.product_id, 10)
+        self.assertIsNone(payload.title)
+        self.assertTrue(payload.is_published)
+
+    def test_admin_publish_accepts_product_id_only_and_uses_verified_catalog_data(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        metadata = {"missing_fields": [], "field_sources": {field: "user" for field in ("title", "price", "currency", "image_url", "category", "previous_price")}}
+        product = {
+            "id": 10, "title": "Producto verificado", "image_url": "https://images.example/product.jpg",
+            "image_gallery": [], "product_url": "https://www.amazon.com/dp/B012345678",
+            "affiliate_url": "https://www.amazon.com/dp/B012345678", "current_price": 60,
+            "previous_price": 100, "currency": "COP", "source_metadata": metadata,
+            "catalog_current": True, "platform": "amazon", "category": "tecnologia", "opportunity_score": 80,
+        }
+        cursor.fetchone.side_effect = [{"id": 10, **product}, {"id": 71}]
+        with (
+            patch("publications.get_connection", return_value=connection),
+            patch("publications.publish_catalog_product", return_value={"sale_price": 60, "discount_pct": 40}),
+        ):
+            result = publications.publish_card(PublicationPayload(product_id=10))
+        self.assertEqual(result, {"id": 71, "product_id": 10, "status": "published"})
+        statements = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertTrue(any("UPDATE products SET is_active = TRUE, storefront_excluded = FALSE" in statement for statement in statements))
+        self.assertTrue(any("UPDATE published_cards" in statement and "is_published = %s" in statement for statement in statements))
+        connection.commit.assert_called_once()
+
+    def test_admin_publication_edit_accepts_form_without_product_id_or_title(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        metadata = {"missing_fields": [], "field_sources": {field: "user" for field in ("title", "price", "currency", "image_url", "category", "previous_price")}}
+        current = {
+            "product_id": 10, "card_title": "Producto verificado", "card_subtitle": "Antes",
+            "card_footer": "Pie", "card_accent": "#b6f23a", "cost_price": None, "sale_price": 60,
+            "title": "Producto verificado", "image_url": "https://images.example/product.jpg",
+            "image_gallery": [], "product_url": "https://www.amazon.com/dp/B012345678",
+            "affiliate_url": "https://www.amazon.com/dp/B012345678", "current_price": 60,
+            "previous_price": 100, "currency": "COP", "source_metadata": metadata,
+            "catalog_current": True, "platform": "amazon", "category": "tecnologia", "opportunity_score": 80,
+        }
+        cursor.fetchone.side_effect = [current, {"id": 71, "is_published": True}]
+        payload = PublicationPayload(subtitle="Texto editado", footer="Nuevo pie", accent="#112233")
+        with patch("publications.get_connection", return_value=connection):
+            result = publications.update_publication(71, payload)
+        self.assertEqual(result, {"id": 71, "is_published": True})
+        update = next(call for call in cursor.execute.call_args_list if "UPDATE published_cards" in call.args[0])
+        self.assertEqual(update.args[1][0], "Producto verificado")
+        self.assertEqual(update.args[1][1], "Texto editado")
+        self.assertEqual(update.args[1][8], "#112233")
+        connection.commit.assert_called_once()
+
+    def test_retiring_a_publication_hides_it_without_deleting_the_card(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"product_id": 10}
+        with patch("publications.get_connection", return_value=connection):
+            result = publications.set_publication_visibility(71, publications.PublicationVisibilityPayload(is_published=False))
+        self.assertEqual(result, {"id": 71, "is_published": False})
+        statements = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertTrue(any("UPDATE published_cards SET is_published = FALSE" in statement for statement in statements))
+        self.assertTrue(any("UPDATE products SET storefront_excluded = TRUE" in statement for statement in statements))
+        self.assertFalse(any("DELETE FROM published_cards" in statement for statement in statements))
+        connection.commit.assert_called_once()
+
+    def test_delete_publication_uses_only_the_publication_id_and_returns_404_when_missing(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = None
+        with patch("publications.get_connection", return_value=connection):
+            with self.assertRaises(HTTPException) as error:
+                publications.delete_publication(71)
+        self.assertEqual(error.exception.status_code, 404)
+        query = cursor.execute.call_args.args[0]
+        self.assertIn("DELETE FROM published_cards WHERE id = %s", query)
+        self.assertNotIn("OR product_id", query)
+        connection.rollback.assert_called_once()
+
+    def test_telegram_rejects_draft_publication(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = None
+        with (
+            patch("publications.get_connection", return_value=connection),
+            patch("publications.send_telegram_publication") as send,
+        ):
+            with self.assertRaises(HTTPException) as error:
+                publications.publish_publication_telegram(71)
+        self.assertEqual(error.exception.status_code, 409)
+        send.assert_not_called()
+
+
+    def test_telegram_revalidates_public_quality_before_sending(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {
+            "id": 71, "product_id": 10, "title": "Producto verificado",
+            "subtitle": "40% OFF", "price_display": "$60 COP",
+            "image_url": "https://images.example/product.jpg",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+        }
+        with (
+            patch("publications.get_connection", return_value=connection),
+            patch("publications.send_telegram_publication") as send,
+        ):
+            result = publications.publish_publication_telegram(71)
+        self.assertEqual(result["status"], "sent")
+        query = cursor.execute.call_args.args[0]
+        self.assertIn("pc.is_published = TRUE", query)
+        self.assertIn("p.is_active = TRUE", query)
+        self.assertIn("catalog_status", query)
+        self.assertIn("previous_price", query)
+        send.assert_called_once()
+        connection.close.assert_called_once()
+
+    def test_admin_dashboard_actions_have_real_event_handlers(self):
+        html = (APP_PATH.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+        actions = (
+            ("data-publish-product", '[data-publish-product]'),
+            ("data-toggle-publication", '[data-toggle-publication]'),
+            ("data-delete-publication", '[data-delete-publication]'),
+            ("data-catalog-delete", '[data-catalog-delete]'),
+            ("data-move-publication", '[data-move-publication]'),
+            ("data-publish-telegram", '[data-publish-telegram]'),
+            ("data-edit-publication", '[data-edit-publication]'),
+            ("data-close-editor", '[data-close-editor]'),
+            ("data-save-section", '[data-save-section]'),
+            ("data-edit-conversion", '[data-edit-conversion]'),
+            ("data-conversion-form", '[data-conversion-form]'),
+        )
+        for markup, handler in actions:
+            with self.subTest(action=markup):
+                self.assertIn(markup, html)
+                self.assertIn(handler, html)
+        for control in ("reloadSections", "reloadAdminCatalog", "loadMoreAdminCatalog", "reloadAffiliate", "syncSources"):
+            with self.subTest(control=control):
+                self.assertIn('$("' + control + '")?.addEventListener', html)
+        self.assertIn('const adminLogout = $("adminLogout")', html)
+        self.assertIn("adminLogout.addEventListener", html)
+        self.assertIn('class="pub-drag-handle" draggable="true"', html)
+        for event_name in ("dragstart", "dragover", "drop", "dragend"):
+            with self.subTest(drag_event=event_name):
+                self.assertIn('document.addEventListener("' + event_name + '"', html)
+        self.assertIn('href="#publicaciones">Administrar catálogo', html)
+        self.assertNotIn('href="/publicaciones"', html)
+        self.assertIn('get("/affiliate/earnings")', html)
+        self.assertIn("Falta la procedencia de los datos del producto.", html)
+        self.assertNotIn("syncOfflineQueue", html)
 
 if __name__ == "__main__":
     unittest.main()

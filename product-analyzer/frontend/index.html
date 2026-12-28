@@ -1104,7 +1104,28 @@
         grid-template-columns: 1fr;
       }
     }
-  </style>
+  
+    .admin-catalog-toolbar{display:grid;grid-template-columns:minmax(220px,2fr) minmax(180px,1fr);gap:10px;margin:14px 0}
+    .admin-catalog-toolbar .field{min-width:0}
+    .admin-catalog-more{display:flex;justify-content:center;margin:14px 0 22px}
+    .earnings-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+    .earnings-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+    .earnings-card span{display:block;color:var(--muted);font-size:12px}
+    .earnings-card strong{display:block;font-size:clamp(18px,2.5vw,25px);margin-top:7px;overflow-wrap:anywhere}
+    .earnings-note{color:var(--muted);font-size:12px;margin:0 0 16px}
+    .pub-row-order{display:flex;align-items:center;gap:5px}
+    .pub-drag-handle{display:inline-flex;align-items:center;justify-content:center;width:26px;height:30px;color:var(--muted);cursor:grab;user-select:none;touch-action:none}
+    .pub-row.dragging{opacity:.55;border-style:dashed}
+    .pub-row-order button{width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+    .pub-row-order button:disabled{opacity:.35;cursor:not-allowed}
+    .pub-row-actions{flex-wrap:wrap}
+    .pub-row-actions .danger{border-color:#ef4444;color:#b91c1c}
+    .pub-editor{grid-column:1/-1}
+    .pub-editor input[type=number]{width:100%;min-height:40px}
+    .earnings-form-note{font-size:12px;color:var(--muted);margin:4px 0 10px}
+    @media(max-width:850px){.earnings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:560px){.admin-catalog-toolbar{grid-template-columns:1fr}.earnings-grid{grid-template-columns:1fr 1fr}.earnings-card{padding:12px}.pub-row-actions .btn{flex:1}}
+</style>
   <link rel="stylesheet" href="/visual-refresh.css?v=20261107-admin2">
   <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
 <style id="ui-polish-v1">
@@ -1189,7 +1210,7 @@
         <a href="#oportunidades">Oportunidades</a>
         <a href="#importar">Importar URL</a>
         <a href="#publicaciones">Publicaciones</a>
-        <a href="#affiliateAdmin">Afiliación</a>
+        <a href="#affiliateAdmin">Ganancias</a>
         <a href="#telegram">Telegram</a>
         <a href="#estado">Estado del sistema</a>
       </div>
@@ -1225,7 +1246,7 @@
         <div class="quickbar">
           <div><strong>Gestión de productos</strong><br><span>Importa productos de Amazon y AliExpress para validar sus datos y descuentos.</span></div>
           <div class="actions" style="margin-top:0">
-            <a class="btn primary small" href="/publicaciones">Administrar catálogo</a>
+            <a class="btn primary small" href="#publicaciones">Administrar catálogo</a>
             <a class="btn small" href="#importar">Importar producto</a>
           </div>
         </div>
@@ -1327,10 +1348,7 @@
         </div>
         <div class="connection-bar">
           <div id="connectionStatus" role="status">Comprobando conexión…</div>
-          <div class="pub-actions">
-            <span id="offlineQueueStatus" class="pub-meta">Sin cambios pendientes</span>
-            <button class="btn small" id="syncOfflineQueue" type="button" hidden>Sincronizar pendientes</button>
-          </div>
+          <div class="pub-meta">Los borradores se conservan localmente si se pierde la conexión; las demás acciones requieren internet.</div>
         </div>
         <div class="section-settings-head">
           <div>
@@ -1350,8 +1368,18 @@
             <button class="btn primary small" id="syncSources" type="button">Revalidar y publicar ofertas</button>
           </div>
         </div>
+        <div class="admin-catalog-toolbar">
+          <input class="field" id="adminCatalogSearch" type="search" placeholder="Buscar producto, categoría o marketplace" aria-label="Buscar en el catálogo administrativo">
+          <select class="field" id="adminCatalogFilter" aria-label="Filtrar productos">
+            <option value="all">Todos los productos</option>
+            <option value="published">Publicados en tienda</option>
+            <option value="ready">Listos para publicar</option>
+            <option value="incomplete">Pendientes de validar</option>
+          </select>
+        </div>
         <div id="adminCatalogSummary" class="pub-empty">Cargando productos del catálogo…</div>
         <div id="adminCatalogList" class="pub-grid"></div>
+        <div class="admin-catalog-more"><button class="btn small" id="loadMoreAdminCatalog" type="button" hidden>Cargar más productos</button></div>
         <div id="publicationMessage" class="pub-empty">Comprobando sesión administrativa…</div>
         <div class="publication-table-header" aria-hidden="true"><span>Orden</span><span>Producto y canal</span><span>Precio / descuento</span><span>Acciones</span></div>
         <div id="publicationList" class="pub-grid"></div>
@@ -1362,12 +1390,19 @@
       <div class="wrap">
         <div class="section-head">
           <div>
-            <div class="eyebrow">Administración · afiliación</div>
-            <h2>Resultados de afiliación</h2>
-            <p>Consulta clics y registra comisiones únicamente cuando Amazon o AliExpress confirme una conversión.</p>
+            <div class="eyebrow">Administración · resultados financieros</div>
+            <h2>Ganancias y comisiones</h2>
+            <p>Consulta clics, conversiones y comisiones registradas. El potencial estimado del catálogo no se contabiliza como ingreso.</p>
           </div>
         </div>
-        <div class="pub-actions" style="margin-bottom:14px"><button class="btn small" id="reloadAffiliate" type="button">Actualizar resultados</button></div>
+        <div class="earnings-grid">
+          <div class="earnings-card"><span>Clics registrados</span><strong id="earnClicks">—</strong></div>
+          <div class="earnings-card"><span>Conversiones reportadas</span><strong id="earnConversions">—</strong></div>
+          <div class="earnings-card"><span>Comisiones confirmadas</span><strong id="earnConfirmed">—</strong></div>
+          <div class="earnings-card"><span>Potencial estimado · no ingreso</span><strong id="earnPotential">—</strong><span id="earnPotentialCount">— productos con dato de comisión verificable</span></div>
+        </div>
+        <p class="earnings-note" id="earningsNotice">Las comisiones se registran manualmente con base en el reporte del programa de afiliados. Central no confirma pagos automáticamente ni calcula ganancia neta.</p>
+        <div class="pub-actions" style="margin-bottom:14px"><button class="btn small" id="reloadAffiliate" type="button">Actualizar ganancias</button></div>
         <div id="affiliateList" class="pub-grid">Cargando resultados de afiliación…</div>
       </div>
     </section>
@@ -1425,8 +1460,8 @@
       const requestOptions = (options = {}) => ({ ...options, credentials: "include", cache: "no-store" });
       const offlineAdminKey = "central.admin.offline-enabled.v1";
       const offlinePublicationsKey = "central.admin.publications.v1";
-      const offlineQueueKey = "central.admin.queue.v1";
-      let queueSyncing = false, offlineQueueError = "", adminSessionActive = false, radarProducts = [], publishedProductIds = new Set();
+      let adminSessionActive = false, radarProducts = [], publishedProductIds = new Set();
+      let adminCatalogRows = [], adminCatalogOffset = 0, adminCatalogHasMore = false, draggingPublication = null;
       const draftTimers = new Map(), draftQueues = new Map(), draftRevisions = new Map(), serverDraftRevisions = new Map(), dirtyPublicationIds = new Set();
 
       const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1440,46 +1475,17 @@
       };
       const date = v => v ? new Date(v).toLocaleString("es-CO") : "—";
 
-      function readOfflineQueue() {
-        try {
-          const saved = JSON.parse(localStorage.getItem(offlineQueueKey) || "[]");
-          if (!Array.isArray(saved)) throw new Error("Formato de cola inválido");
-          offlineQueueError = "";
-          return saved;
-        } catch (error) {
-          offlineQueueError = "No se pudo leer la cola local: " + error.message;
-          return [];
-        }
-      }
-      function saveOfflineQueue(queue) {
-        try { localStorage.setItem(offlineQueueKey, JSON.stringify(queue)); offlineQueueError = ""; return true; }
-        catch (error) { offlineQueueError = "No se pudo guardar la cola local: " + error.message; return false; }
-      }
       function clearOfflineAdminCache() {
         try { localStorage.removeItem(offlineAdminKey); localStorage.removeItem(offlinePublicationsKey); }
         catch (error) { console.warn("No se pudo limpiar la copia administrativa local:", error); }
       }
       function updateOfflineStatus() {
-        const statusEl = $("connectionStatus"), queueStatus = $("offlineQueueStatus"), syncBtn = $("syncOfflineQueue");
-        if (!statusEl || !queueStatus || !syncBtn) return;
-        const queue = readOfflineQueue();
+        const statusEl = $("connectionStatus");
+        if (!statusEl) return;
         statusEl.className = navigator.onLine ? "online" : "offline";
-        statusEl.textContent = navigator.onLine ? "Con conexión · cambios sincronizados con Central" : "Sin conexión · cambios guardados en este dispositivo";
-        syncBtn.hidden = !queue.length;
-        queueStatus.textContent = offlineQueueError || (
-          queue.length
-            ? queue.length + " cambio" + (queue.length === 1 ? " pendiente" : "s pendientes") + (queue.some(item => item.error) ? " · revisa el mensaje antes de reintentar" : "")
-            : "Sin cambios pendientes"
-        );
-      }
-      function enqueueOfflineAction(action) {
-        const queue = readOfflineQueue();
-        if (action.type === "reorder") {
-          for (let i = queue.length - 1; i >= 0; i--) if (queue[i].type === "reorder") queue.splice(i, 1);
-        }
-        queue.push({ id: "q-" + Date.now() + "-" + Math.random().toString(36).slice(2), ...action });
-        if (!saveOfflineQueue(queue)) throw new Error(offlineQueueError);
-        updateOfflineStatus();
+        statusEl.textContent = navigator.onLine
+          ? "Con conexión · acciones disponibles en Central"
+          : "Sin conexión · solo los borradores locales se conservan; publicar, retirar e importar requiere internet.";
       }
       const requireSession = error => {
         if (error?.status === 401) {
@@ -1493,52 +1499,6 @@
         }
         return false;
       };
-      async function flushOfflineQueue() {
-        if (queueSyncing || !navigator.onLine) return;
-        let queue = readOfflineQueue();
-        if (!queue.length) { updateOfflineStatus(); return; }
-        queueSyncing = true;
-        let syncedImport = false;
-        const syncBtn = $("syncOfflineQueue");
-        if (syncBtn) syncBtn.disabled = true;
-        try {
-          for (let index = 0; index < queue.length; index++) {
-            const action = queue[index];
-            let response;
-            try {
-              response = await fetch(API + action.path, requestOptions({
-                method: action.method,
-                headers: action.body ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "application/json" },
-                ...(action.body ? { body: JSON.stringify(action.body) } : {})
-              }));
-            } catch (error) {
-              action.error = "Sin conexión: " + error.message;
-              queue[index] = action; saveOfflineQueue(queue); break;
-            }
-            if (action.type === "delete" && response.status === 404) {
-              queue.splice(index, 1); index--; saveOfflineQueue(queue); continue;
-            }
-            if (!response.ok) {
-              const data = await response.json().catch(() => ({}));
-              action.error = response.status === 401 ? "Vuelve a iniciar sesión para sincronizar." : (data.detail || "HTTP " + response.status);
-              if (response.status === 401) requireSession({ status: 401 });
-              queue[index] = action; saveOfflineQueue(queue); break;
-            }
-            if (action.type === "import") syncedImport = true;
-            queue.splice(index, 1); index--; saveOfflineQueue(queue);
-          }
-          updateOfflineStatus();
-          if (!queue.length && navigator.onLine && adminSessionActive) {
-            await loadPublications();
-            if (syncedImport) { $("importResult").textContent = "Producto importado al recuperar conexión."; await load(); }
-          }
-        } finally {
-          queueSyncing = false;
-          if (syncBtn) syncBtn.disabled = false;
-          updateOfflineStatus();
-        }
-      }
-
       const isMarketplaceImage = value => {
         try {
           const host = new URL(value, location.origin).hostname.toLowerCase();
@@ -1620,6 +1580,27 @@
         $("status").innerHTML = '<span class="dot ' + (kind === "ok" ? "ok" : kind === "warn" ? "warn" : "") + '"></span>' + esc(label);
       }
 
+      function publicationBlockReason(p) {
+        if (!p) return "No se pudo cargar el producto.";
+        if (!p.source_metadata || typeof p.source_metadata !== "object") return "Falta la procedencia de los datos del producto.";
+        const metadata = p.source_metadata;
+        const sources = metadata.field_sources && typeof metadata.field_sources === "object" ? metadata.field_sources : {};
+        const required = ["title", "price", "currency", "image_url", "category", "previous_price"];
+        const missing = new Set([...(Array.isArray(metadata.missing_fields) ? metadata.missing_fields : []), ...(Array.isArray(p.missing_fields) ? p.missing_fields : [])]);
+        const absent = required.filter(field => missing.has(field));
+        if (absent.length) return "Faltan campos: " + absent.join(", ") + ".";
+        const unverified = required.filter(field => !["public_product_page", "user"].includes(sources[field]));
+        if (unverified.length) return "Falta procedencia verificada: " + unverified.join(", ") + ".";
+        if (p.catalog_status === "stale" || metadata.catalog_status === "stale" || (p.catalog_expires_at && Date.parse(p.catalog_expires_at) <= Date.now())) return "Producto vencido; requiere revalidación.";
+        const current = Number(p.current_price), previous = Number(p.previous_price);
+        if (!(current > 0 && previous > current)) return "No hay precio anterior verificable.";
+        const discount = Math.round((previous - current) / previous * 10000) / 100;
+        if (discount < 40 || discount >= 90) return "El descuento real debe estar entre 40% y menos de 90%.";
+        if (!p.image_url || BAD_IMG.test(String(p.image_url))) return "Falta una imagen válida.";
+        if (!/^https?:\/\//i.test(String(p.product_url || p.affiliate_url || ""))) return "Falta una URL de compra válida.";
+        return "";
+      }
+
       function card(p) {
         const id = p.id;
         const score = p.opportunity_score == null ? "—" : Math.round(Number(p.opportunity_score));
@@ -1630,7 +1611,9 @@
         const platform = String(p.platform || "Origen").toLowerCase();
         const label = platform === "amazon" ? "Amazon" : "AliExpress";
         const destination = p.affiliate_url || p.product_url || "/tienda";
-        const verified = p.data_quality === "verified";
+        const fullProduct = radarProducts.find(x => String(x.id) === String(id)) || p;
+        const blockReason = publicationBlockReason(fullProduct);
+        const canPublish = !blockReason;
         return '<article class="card radar-card" data-product="' + esc(id) + '">' +
           '<div class="card-media">' + image + '<span class="badge">' + esc(label) + '</span></div>' +
           '<div class="card-body">' +
@@ -1639,7 +1622,7 @@
           '<div class="radar-card-actions">' +
           '<button type="button" class="radar-action radar-specs" data-id="' + esc(id) + '">Ver detalles</button>' +
           '<a class="radar-action radar-open" href="' + esc(destination) + '" target="_blank" rel="noopener noreferrer">Abrir ' + esc(label) + '</a>' +
-          '<button type="button" class="radar-action radar-publish" data-publish-product="' + esc(id) + '"' + (verified ? "" : " disabled") + '>' + (verified ? (publishedProductIds.has(String(id)) ? "Actualizar publicación" : "Publicar en tienda") : "Pendiente de validar") + '</button>' +
+          '<button type="button" class="radar-action radar-publish" data-publish-product="' + esc(id) + '"' + (canPublish ? "" : ' disabled title="' + esc(blockReason) + '"') + '>' + (canPublish ? (publishedProductIds.has(String(id)) ? "Actualizar publicación" : "Publicar en tienda") : "No publicable") + '</button>' +
           '</div></div></article>';
       }
 
@@ -1768,24 +1751,31 @@
         }
       }
 
-      function renderPublicationRows(rows, drafts = {}, offline = false) {
-        const message = $("publicationMessage"), list = $("publicationList"), queue = readOfflineQueue();
-        const deletedIds = new Set(queue.filter(item => item.type === "delete").map(item => String(item.publication_id)));
-        const visibleRows = rows.filter(row => !deletedIds.has(String(row.id))).map(row => ({ ...row }));
+      async function retryPendingPublicationDrafts() {
+        if (!navigator.onLine || !adminSessionActive) return;
+        for (const id of Array.from(dirtyPublicationIds)) {
+          const draft = readLocalDraft(id);
+          if (draft) await persistPublicationDraft(id, draft, draftRevisions.get(id) || 1);
+        }
+      }
+
+      function renderPublicationRows(rows, drafts = {}) {
+        const message = $("publicationMessage"), list = $("publicationList");
         publishedProductIds = new Set(rows.map(row => String(row.product_id)));
-        message.textContent = offline
-          ? "Modo sin conexión: última copia local."
-          : (rows.length ? rows.length + " tarjetas encontradas." : "No hay tarjetas publicadas ni borradores.");
-        list.innerHTML = visibleRows.map((row, index) => {
+        message.textContent = rows.length ? rows.length + " tarjetas encontradas. Puedes publicar, retirar, editar, eliminar y reordenar." : "No hay tarjetas publicadas ni borradores.";
+        list.innerHTML = rows.map((row, index) => {
           const id = String(row.id);
           const draft = drafts[id] || readLocalDraft(id) || row;
           serverDraftRevisions.set(id, Number(draft.revision) || 0);
-          const discountLabel = Number(row.discount_pct || 0) >= 40 ? "Descuento " + Number(row.discount_pct).toFixed(1) + "%" : "Pendiente ≥ 40%";
+          const discountLabel = Number(row.discount_pct || 0) >= 40 ? "Descuento " + Number(row.discount_pct).toFixed(1) + "%" : "Descuento pendiente";
+          const visibilityAction = row.is_published
+            ? '<button class="btn small" type="button" data-toggle-publication data-published="true">Retirar</button>'
+            : '<button class="btn primary small" type="button" data-toggle-publication data-published="false">Publicar</button>';
           return '<article class="pub-row" data-publication-card="' + esc(id) + '">' +
-            '<div class="pub-row-order"><span class="pub-meta">' + String(index + 1).padStart(2, "0") + '</span></div>' +
-            '<div class="pub-row-main"><div class="pub-meta">' + esc(row.platform || "Origen") + '</div><h3>' + esc(row.title) + '</h3><div class="pub-row-state">' + (row.is_published ? "Publicado" : "Borrador") + '</div></div>' +
+            '<div class="pub-row-order"><span class="pub-drag-handle" draggable="true" title="Arrastrar para reordenar" aria-label="Arrastrar tarjeta">⋮⋮</span><span class="pub-meta">' + String(index + 1).padStart(2, "0") + '</span><button type="button" data-move-publication="-1" aria-label="Mover arriba" ' + (index === 0 ? "disabled" : "") + '>↑</button><button type="button" data-move-publication="1" aria-label="Mover abajo" ' + (index === rows.length - 1 ? "disabled" : "") + '>↓</button></div>' +
+            '<div class="pub-row-main"><div class="pub-meta">' + esc(row.platform || "Origen") + '</div><h3>' + esc(row.title) + '</h3><div class="pub-row-state">' + (row.is_published ? "Publicado en tienda" : "Borrador · oculto") + '</div></div>' +
             '<div class="pub-row-metrics"><div class="pub-row-price">' + esc(row.price_display || "—") + '</div><div class="pub-profit">' + esc(discountLabel) + '</div></div>' +
-            '<div class="pub-actions pub-row-actions"><button class="btn small" type="button" data-edit-publication="' + esc(id) + '">Editar</button><button class="btn small" type="button" data-remove-publication="' + esc(id) + '">Retirar</button><button class="btn small" type="button" data-publish-telegram="' + esc(id) + '">Telegram</button></div>' +
+            '<div class="pub-actions pub-row-actions"><button class="btn small" type="button" data-edit-publication="' + esc(id) + '">Editar</button>' + visibilityAction + '<button class="btn small" type="button" data-publish-telegram="' + esc(id) + '"' + (row.is_published ? "" : " disabled title=\"Publica primero la tarjeta en la tienda\"") + '>Telegram</button><button class="btn small danger" type="button" data-delete-publication>Eliminar tarjeta</button></div>' +
             '<form class="pub-editor pub-form" data-publication-form="' + esc(id) + '" hidden>' +
             '<label>Texto secundario<input type="text" name="subtitle" maxlength="500" value="' + esc(draft.subtitle || "") + '"></label>' +
             '<label>Pie de tarjeta<input type="text" name="footer" maxlength="200" value="' + esc(draft.footer || "Disponible en Central") + '"></label>' +
@@ -1794,6 +1784,19 @@
             '<div class="pub-actions"><button class="btn primary small" type="submit">Guardar cambios</button><button class="btn small" type="button" data-close-editor="' + esc(id) + '">Cerrar</button></div>' +
             '<div class="pub-meta" data-draft-status="' + esc(id) + '">Listo.</div></form></article>';
         }).join("");
+      }
+
+      async function savePublicationOrder() {
+        const ids = Array.from($("publicationList").querySelectorAll("[data-publication-card]")).map(row => Number(row.dataset.publicationCard));
+        const response = await fetch(API + "/publications/order", requestOptions({
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ publication_ids: ids })
+        }));
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw Object.assign(new Error(data.detail || "No se pudo guardar el orden"), { status: response.status });
+        $("publicationMessage").textContent = "Orden de tarjetas guardado.";
+        await loadPublications();
       }
 
       async function loadSectionSettings() {
@@ -1809,21 +1812,49 @@
         }
       }
 
-      async function loadAdminCatalog() {
-        const host = $("adminCatalogList"), summary = $("adminCatalogSummary");
-        if (!host || !adminSessionActive) return;
+      function renderAdminCatalog() {
+        const host = $("adminCatalogList"), query = $("adminCatalogSearch").value.trim().toLocaleLowerCase("es");
+        const filter = $("adminCatalogFilter").value;
+        const rows = adminCatalogRows.filter(row => {
+          const reason = publicationBlockReason(row);
+          const text = [row.title, row.platform, row.category, row.seller_name].filter(Boolean).join(" ").toLocaleLowerCase("es");
+          if (query && !text.includes(query)) return false;
+          if (filter === "published" && !row.is_published) return false;
+          if (filter === "ready" && (row.is_published || reason)) return false;
+          if (filter === "incomplete" && !reason) return false;
+          return true;
+        });
+        const published = adminCatalogRows.filter(row => row.is_published).length;
+        $("adminCatalogSummary").textContent = "Mostrando " + adminCatalogRows.length + " productos cargados · " + published + " publicados. " + (adminCatalogHasMore ? "Hay más productos disponibles; usa Cargar más." : "Catálogo completo cargado.");
+        host.innerHTML = rows.map(row => {
+          const image = productImage(row);
+          const reason = publicationBlockReason(row);
+          const status = row.is_published ? "Visible en tienda" : reason ? reason : "Verificado · listo para publicar";
+          const action = row.is_published
+            ? (row.publication_id ? '<button class="btn small" type="button" data-focus-publication="' + esc(row.publication_id) + '">Gestionar tarjeta</button>' : '<button class="btn small" type="button" disabled>Publicación sin ID</button>')
+            : reason ? '<button class="btn small" type="button" disabled title="' + esc(reason) + '">No publicable</button>'
+            : '<button class="btn primary small" type="button" data-publish-product="' + esc(row.id) + '">Publicar en tienda</button>';
+          return '<article class="pub-row"><div class="pub-row-main">' + (image ? '<img src="' + esc(image) + '" alt="" loading="lazy" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px">' : '') + '<h3>' + esc(row.title || "Sin título") + '</h3><div class="pub-meta">' + esc(row.platform || "Origen") + ' · ' + esc(row.category || "Sin categoría") + '</div><div class="pub-row-state">' + esc(status) + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + esc(money(row.current_price, row.currency)) + '</div></div><div class="pub-actions">' + action + '<button class="btn small danger" type="button" data-catalog-delete="' + esc(row.id) + '">Archivar producto</button></div></article>';
+        }).join("") || '<div class="empty">No hay productos que coincidan con el filtro.</div>';
+        $("loadMoreAdminCatalog").hidden = !adminCatalogHasMore;
+      }
+
+      async function loadAdminCatalog(append = false) {
+        const summary = $("adminCatalogSummary"), more = $("loadMoreAdminCatalog");
+        if (!summary || !adminSessionActive) return;
+        const offset = append ? adminCatalogOffset : 0;
+        if (!append) { adminCatalogRows = []; adminCatalogOffset = 0; adminCatalogHasMore = false; }
+        if (more) more.disabled = true;
         try {
-          const rows = await get("/products?limit=200");
-          const published = rows.filter(r => r.is_published).length;
-          summary.textContent = rows.length + " productos · " + published + " publicados.";
-          host.innerHTML = rows.map(r => {
-            const img = productImage(r);
-            const expired = r.catalog_status === "stale" || (r.catalog_expires_at && Date.parse(r.catalog_expires_at) <= Date.now());
-            const status = expired ? "Vencido · requiere revalidación" : r.is_published ? "Visible en tienda" : r.data_quality === "verified" ? "Verificado · pendiente de publicación" : "Datos incompletos";
-            return '<article class="pub-row"><div class="pub-row-main">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px">' : '') + '<h3>' + esc(r.title || "Sin título") + '</h3><div class="pub-meta">' + esc(r.platform || "Origen") + ' · ' + esc(r.category || "Sin categoría") + '</div><div class="pub-row-state">' + esc(status) + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + esc(money(r.current_price, r.currency)) + '</div></div><div class="pub-actions"><button class="btn small" type="button" data-catalog-delete="' + esc(r.id) + '">Retirar</button></div></article>';
-          }).join("") || '<div class="empty">Sin productos.</div>';
+          const page = await get("/products?limit=200&offset=" + offset);
+          adminCatalogRows = append ? adminCatalogRows.concat(page) : page;
+          adminCatalogOffset = offset + page.length;
+          adminCatalogHasMore = page.length === 200;
+          renderAdminCatalog();
         } catch (error) {
           if (!requireSession(error)) summary.textContent = error.message;
+        } finally {
+          if (more) more.disabled = false;
         }
       }
 
@@ -1831,10 +1862,23 @@
         const host = $("affiliateList");
         if (!host || !adminSessionActive) return;
         try {
-          const rows = await get("/affiliate/clicks?limit=100");
-          host.innerHTML = rows.map(r =>
-            '<article class="pub-row"><div class="pub-row-main"><h3>' + esc(r.title || ("Producto #" + r.product_id)) + '</h3><div class="pub-meta">' + esc(r.platform) + ' · ' + esc(date(r.clicked_at)) + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + (r.converted ? money(r.commission_earned, "COP") : "Pendiente") + '</div></div></article>'
-          ).join("") || '<div class="empty">Sin clics registrados.</div>';
+          const [rows, summary] = await Promise.all([
+            get("/affiliate/clicks?limit=100"),
+            get("/affiliate/earnings")
+          ]);
+          $("earnClicks").textContent = Number(summary.clicks || 0).toLocaleString("es-CO");
+          $("earnConversions").textContent = Number(summary.conversions || 0).toLocaleString("es-CO");
+          $("earnConfirmed").textContent = money(summary.confirmed_commission_cop, "COP");
+          $("earnPotential").textContent = money(summary.potential_estimated_commission_cop, "COP");
+          $("earnPotentialCount").textContent = Number(summary.products_with_verified_estimate || 0) + " productos con dato de comisión verificable";
+          $("earningsNotice").textContent = "Comisiones confirmadas: valores registrados desde el reporte del programa de afiliados. Potencial estimado: no es ingreso, no equivale a conversión ni a pago recibido.";
+          host.innerHTML = rows.map(row => {
+            const id = String(row.id);
+            const hasCommission = row.converted && row.commission_earned != null;
+            const destination = /^https?:\/\//i.test(String(row.target_url || "")) ? '<a href="' + esc(row.target_url) + '" target="_blank" rel="noopener noreferrer">Abrir destino</a>' : "";
+            const status = hasCommission ? "Conversión registrada · comisión confirmada" : row.converted ? "Conversión registrada · falta monto" : "Clic registrado · pendiente de conversión";
+            return '<article class="pub-row"><div class="pub-row-main"><h3>' + esc(row.title || ("Producto #" + row.product_id)) + '</h3><div class="pub-meta">' + esc(row.platform) + ' · ' + esc(date(row.clicked_at)) + '</div><div class="pub-meta">' + status + (destination ? " · " + destination : "") + '</div></div><div class="pub-row-metrics"><div class="pub-row-price">' + (hasCommission ? money(row.commission_earned, "COP") : "—") + '</div><div class="pub-profit">' + (hasCommission ? "Comisión reportada" : "Sin ingreso confirmado") + '</div></div><div class="pub-actions"><button class="btn small" type="button" data-edit-conversion>' + (hasCommission ? "Actualizar comisión" : "Registrar comisión") + '</button></div><form class="pub-editor pub-form" data-conversion-form="' + esc(id) + '" hidden><label>Comisión confirmada (COP)<input type="number" name="commission_earned" min="0.01" step="0.01" required value="' + (hasCommission ? esc(row.commission_earned) : "") + '"></label><p class="earnings-form-note">Registra únicamente el valor que ya aparece en el reporte del programa de afiliados. No registres estimaciones.</p><div class="pub-actions"><button class="btn primary small" type="submit">Guardar comisión</button><button class="btn small" type="button" data-close-conversion>Cancelar</button></div></form></article>';
+          }).join("") || '<div class="empty">Todavía no hay clics de afiliado registrados.</div>';
         } catch (error) {
           if (!requireSession(error)) host.textContent = error.message;
         }
@@ -1848,7 +1892,7 @@
           await get("/auth/session");
           adminSessionActive = true;
           const [publicationsResult, draftsResult] = await Promise.allSettled([
-            get("/publications?include_unpublished=true&limit=100"),
+            get("/publications?include_unpublished=true&limit=5000"),
             get("/publications/drafts")
           ]);
           if (publicationsResult.status === "fulfilled") {
@@ -1867,7 +1911,6 @@
           }
           await Promise.allSettled([loadAdminCatalog(), loadAffiliateAdmin(), loadSectionSettings()]);
           updateOfflineStatus();
-          if (readOfflineQueue().length) flushOfflineQueue();
         } catch (error) {
           list.innerHTML = "";
           if (!requireSession(error)) message.textContent = "No fue posible comprobar la sesión administrativa: " + error.message;
@@ -1891,7 +1934,7 @@
           $("updated").textContent = new Date().toLocaleTimeString("es-CO");
         }
         const displayProducts = top.length ? top : items.slice().sort((a, b) => Number(b.opportunity_score || 0) - Number(a.opportunity_score || 0));
-        radarProducts = displayProducts;
+        radarProducts = items;
         $("featured").innerHTML = displayProducts.length ? displayProducts.map(card).join("") : '<div class="empty">Sin oportunidades activas por ahora.</div>';
         if (intelRes.status === "fulfilled") renderIntelligence(intelRes.value);
         if (pipeRes.status === "fulfilled") {
@@ -1902,6 +1945,39 @@
         }
         setStatus(itemsRes.status === "fulfilled" ? "ok" : "warn", itemsRes.status === "fulfilled" ? "Central conectado" : "Modo parcial");
       }
+
+      document.addEventListener("dragstart", event => {
+        const handle = event.target.closest(".pub-drag-handle");
+        const row = handle?.closest("[data-publication-card]");
+        if (!row) return;
+        draggingPublication = row;
+        row.classList.add("dragging");
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", row.dataset.publicationCard);
+        }
+      });
+      document.addEventListener("dragover", event => {
+        const target = event.target.closest("[data-publication-card]");
+        if (!draggingPublication || !target || target === draggingPublication) return;
+        event.preventDefault();
+        const bounds = target.getBoundingClientRect();
+        const after = event.clientY > bounds.top + bounds.height / 2;
+        target.parentElement.insertBefore(draggingPublication, after ? target.nextSibling : target);
+      });
+      document.addEventListener("drop", async event => {
+        if (!draggingPublication) return;
+        event.preventDefault();
+        try { await savePublicationOrder(); }
+        catch (error) {
+          if (!requireSession(error)) $("publicationMessage").textContent = error.message;
+          await loadPublications();
+        }
+      });
+      document.addEventListener("dragend", () => {
+        if (draggingPublication) draggingPublication.classList.remove("dragging");
+        draggingPublication = null;
+      });
 
       document.addEventListener("click", async event => {
         const step = event.target.closest("[data-gallery-step]");
@@ -1932,6 +2008,65 @@
           finally { tgBtn.disabled = false; }
           return;
         }
+        const visibilityBtn = event.target.closest("[data-toggle-publication]");
+        if (visibilityBtn) {
+          const row = visibilityBtn.closest("[data-publication-card]");
+          const id = row?.dataset.publicationCard;
+          const publish = visibilityBtn.dataset.published !== "true";
+          visibilityBtn.disabled = true;
+          try {
+            const response = await fetch(API + "/publications/" + encodeURIComponent(id) + "/visibility", requestOptions({
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ is_published: publish })
+            }));
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw Object.assign(new Error(data.detail || "HTTP " + response.status), { status: response.status });
+            await Promise.allSettled([loadPublications(), loadAdminCatalog(), load()]);
+          } catch (error) {
+            if (!requireSession(error)) $("publicationMessage").textContent = error.message;
+          } finally { visibilityBtn.disabled = false; }
+          return;
+        }
+        const moveBtn = event.target.closest("[data-move-publication]");
+        if (moveBtn) {
+          const row = moveBtn.closest("[data-publication-card]");
+          const direction = Number(moveBtn.dataset.movePublication);
+          const sibling = direction < 0 ? row?.previousElementSibling : row?.nextElementSibling;
+          if (row && sibling) {
+            if (direction < 0) row.parentElement.insertBefore(row, sibling);
+            else row.parentElement.insertBefore(sibling, row);
+            moveBtn.disabled = true;
+            try { await savePublicationOrder(); }
+            catch (error) { if (!requireSession(error)) $("publicationMessage").textContent = error.message; await loadPublications(); }
+          }
+          return;
+        }
+        const focusPublication = event.target.closest("[data-focus-publication]");
+        if (focusPublication) {
+          const target = document.querySelector('[data-publication-card="' + CSS.escape(String(focusPublication.dataset.focusPublication)) + '"]');
+          if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "center" });
+            const editButton = target.querySelector("[data-edit-publication]");
+            if (editButton) editButton.click();
+          } else {
+            $("publicationMessage").textContent = "La tarjeta no está en la lista cargada. Actualiza las publicaciones.";
+            $("publicationList").scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+          return;
+        }
+        const editConversion = event.target.closest("[data-edit-conversion]");
+        if (editConversion) {
+          const form = editConversion.closest(".pub-row")?.querySelector("[data-conversion-form]");
+          if (form) form.hidden = !form.hidden;
+          return;
+        }
+        const closeConversion = event.target.closest("[data-close-conversion]");
+        if (closeConversion) {
+          const form = closeConversion.closest("[data-conversion-form]");
+          if (form) form.hidden = true;
+          return;
+        }
         const saveSecBtn = event.target.closest("[data-save-section]");
         if (saveSecBtn) {
           const input = saveSecBtn.closest(".section-setting")?.querySelector("[data-section-target]");
@@ -1955,18 +2090,36 @@
           if (form) form.hidden = true;
           return;
         }
-        const remove = event.target.closest("[data-remove-publication], [data-catalog-delete]");
-        if (remove) {
-          const id = remove.dataset.removePublication || remove.dataset.catalogDelete;
-          if (!confirm("¿Retirar este elemento?")) return;
+        const deletePublication = event.target.closest("[data-delete-publication]");
+        if (deletePublication) {
+          const row = deletePublication.closest("[data-publication-card]");
+          const id = row?.dataset.publicationCard;
+          if (!id || !confirm("¿Eliminar definitivamente esta tarjeta? El producto permanecerá en el catálogo y quedará excluido de la publicación automática.")) return;
+          deletePublication.disabled = true;
           try {
-            const path = remove.dataset.removePublication ? "/publications/" + encodeURIComponent(id) : "/products/" + encodeURIComponent(id);
-            const r = await fetch(API + path, requestOptions({ method: "DELETE" }));
-            if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+            const response = await fetch(API + "/publications/" + encodeURIComponent(id), requestOptions({ method: "DELETE" }));
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw Object.assign(new Error(data.detail || "No se pudo eliminar la tarjeta"), { status: response.status });
             await Promise.allSettled([loadPublications(), loadAdminCatalog(), load()]);
           } catch (error) {
             if (!requireSession(error)) $("publicationMessage").textContent = error.message;
-          }
+          } finally { deletePublication.disabled = false; }
+          return;
+        }
+        const archiveProduct = event.target.closest("[data-catalog-delete]");
+        if (archiveProduct) {
+          const id = archiveProduct.dataset.catalogDelete;
+          if (!confirm("¿Archivar este producto del catálogo? Se ocultará de la tienda y se conservará el registro.")) return;
+          archiveProduct.disabled = true;
+          try {
+            const response = await fetch(API + "/products/" + encodeURIComponent(id), requestOptions({ method: "DELETE" }));
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw Object.assign(new Error(data.detail || "No se pudo archivar el producto"), { status: response.status });
+            await Promise.allSettled([loadPublications(), loadAdminCatalog(), load()]);
+          } catch (error) {
+            if (!requireSession(error)) $("publicationMessage").textContent = error.message;
+          } finally { archiveProduct.disabled = false; }
+          return;
         }
       });
 
@@ -2008,6 +2161,33 @@
           }
           return;
         }
+        const conversionForm = event.target.closest("[data-conversion-form]");
+        if (conversionForm) {
+          event.preventDefault();
+          const id = conversionForm.dataset.conversionForm;
+          const amount = Number(new FormData(conversionForm).get("commission_earned"));
+          if (!Number.isFinite(amount) || amount <= 0) {
+            $("earningsNotice").textContent = "Ingresa una comisión confirmada mayor que cero.";
+            return;
+          }
+          if (!confirm("¿Registrar " + money(amount, "COP") + " como comisión confirmada según el reporte del programa de afiliados?")) return;
+          const submit = conversionForm.querySelector('[type="submit"]');
+          if (submit) submit.disabled = true;
+          try {
+            const response = await fetch(API + "/affiliate/clicks/" + encodeURIComponent(id) + "/conversion", requestOptions({
+              method: "PATCH",
+              headers: { "Content-Type": "application/json", Accept: "application/json" },
+              body: JSON.stringify({ commission_earned: amount })
+            }));
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw Object.assign(new Error(data.detail || "No se pudo registrar la comisión"), { status: response.status });
+            $("earningsNotice").textContent = "Comisión registrada. Se ha actualizado el resumen financiero.";
+            await loadAffiliateAdmin();
+          } catch (error) {
+            if (!requireSession(error)) $("earningsNotice").textContent = error.message;
+          } finally { if (submit) submit.disabled = false; }
+          return;
+        }
         const form = event.target.closest("[data-publication-form]");
         if (!form) return;
         event.preventDefault();
@@ -2020,22 +2200,17 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(draft)
           }));
-          if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok) throw Object.assign(new Error(data.detail || "HTTP " + r.status), { status: r.status });
           dirtyPublicationIds.delete(String(id));
           clearLocalDraft(id);
           form.hidden = true;
+          form.closest("[data-publication-card]")?.querySelector("[data-edit-publication]")?.focus();
+          $("publicationMessage").textContent = "Tarjeta actualizada correctamente.";
           await loadPublications();
         } catch (error) {
           if (!requireSession(error)) $("publicationMessage").textContent = error.message;
         }
-      });
-
-      const syncQueueBtn = $("syncOfflineQueue");
-      if (syncQueueBtn) syncQueueBtn.addEventListener("click", () => {
-        const queue = readOfflineQueue();
-        queue.forEach(item => delete item.error);
-        if (saveOfflineQueue(queue)) flushOfflineQueue();
-        updateOfflineStatus();
       });
 
       const adminLogout = $("adminLogout");
@@ -2070,7 +2245,11 @@
       }
 
       updateOfflineStatus();
-      window.addEventListener("online", () => { updateOfflineStatus(); flushOfflineQueue(); });
+      window.addEventListener("online", async () => {
+        updateOfflineStatus();
+        await retryPendingPublicationDrafts();
+        await refreshDashboard();
+      });
       window.addEventListener("offline", updateOfflineStatus);
       setInterval(() => { if (document.visibilityState === "visible") refreshDashboard(); }, 60000);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshDashboard(); });
@@ -2116,6 +2295,9 @@
       }
       $("reloadSections")?.addEventListener("click", () => loadSectionSettings());
       $("reloadAdminCatalog")?.addEventListener("click", () => loadAdminCatalog());
+      $("loadMoreAdminCatalog")?.addEventListener("click", () => loadAdminCatalog(true));
+      $("adminCatalogSearch")?.addEventListener("input", renderAdminCatalog);
+      $("adminCatalogFilter")?.addEventListener("change", renderAdminCatalog);
       $("reloadAffiliate")?.addEventListener("click", () => loadAffiliateAdmin());
       $("syncSources")?.addEventListener("click", () => syncSourcesNow().catch(e => { if (!requireSession(e)) $("publicationMessage").textContent = e.message; }));
 
