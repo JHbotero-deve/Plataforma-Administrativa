@@ -598,15 +598,16 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         candidates = []
         for category, queries in selected:
             query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
-            query_cap = max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "3"))))
+            query_cap = max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "6"))))
             query_list = query_list[:query_cap]
+            per_query_target = max(1, math.ceil(target / max(1, len(query_list))))
             cat_found = []
             for query in query_list:
                 remaining = target - len(cat_found)
                 if remaining <= 0:
                     break
                 try:
-                    found = _search_candidates(platform, query, category, remaining)
+                    found = _search_candidates(platform, query, category, min(remaining, per_query_target))
                     received += len(found)
                     cat_found.extend((category, query, candidate) for candidate in found)
                 except Exception as exc:
