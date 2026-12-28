@@ -14,7 +14,9 @@ from product_sources import enrich_product, _is_placeholder_title, _is_placehold
 from public_marketplace_search import search_public_marketplace
 from radar_store import (
     get_last_run_state as get_radar_last_run,
+    get_pending_catalog_products,
     get_pending_telegram_products,
+    mark_catalog_sync,
     save_products,
     save_run_state,
 )
@@ -468,6 +470,7 @@ def sync_radar_products_to_catalog(products):
     candidates = [dict(item) for item in (products or []) if isinstance(item, dict)]
     if not candidates:
         return summary
+    sync_updates = []
     try:
         conn = get_connection()
     except Exception as exc:
@@ -483,11 +486,13 @@ def sync_radar_products_to_catalog(products):
                 summary["skipped"] += 1
                 if platform_result is not None:
                     platform_result["skipped"] += 1
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "invalid_product_url_or_id"})
                 continue
             title = str(product.get("title") or "").strip()
             if not title or _is_placeholder_title(title):
                 summary["skipped"] += 1
                 platform_result["skipped"] += 1
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "missing_real_title"})
                 continue
             category = str(product.get("category") or "otros").strip().lower()
             if category not in CATEGORY_FALLBACK_IMAGES:
@@ -524,6 +529,7 @@ def sync_radar_products_to_catalog(products):
                 product_id = upsert_product(conn, platform, category, db_product)
                 summary["imported"] += 1
                 platform_result["imported"] += 1
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "synced"})
                 if _is_publication_eligible(product):
                     with conn.cursor() as cur:
                         cur.execute(
@@ -556,10 +562,17 @@ def sync_radar_products_to_catalog(products):
                 error = f"{platform}:{product.get('external_id')}: {type(exc).__name__}"
                 summary["errors"].append(error)
                 platform_result["errors"].append(error)
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "failed", "error": error})
                 logger.exception("[radar-catalog-sync] fallo al importar producto %s", product.get("external_id"))
     finally:
         conn.close()
 
+    try:
+        mark_catalog_sync(sync_updates)
+    except Exception as exc:
+        error = f"Radar sync state: {type(exc).__name__}"
+        summary["errors"].append(error)
+        summary["status"] = "partial" if summary["imported"] else "error"
     if summary["errors"]:
         summary["status"] = "partial" if summary["imported"] else "error"
     elif summary["imported"]:
@@ -645,7 +658,24 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "platforms": result,
         "errors": [error for values in errors_by_platform.values() for error in values],
     })
-    catalog_sync = sync_radar_products_to_catalog(stored)
+    try:
+        pending_catalog = get_pending_catalog_products(limit=200)
+        sync_by_key = {}
+        for item in pending_catalog + stored:
+            key = (str(item.get("platform") or "").lower(), str(item.get("external_id") or "").strip())
+            if key[0] and key[1]:
+                sync_by_key[key] = item
+        catalog_sync = sync_radar_products_to_catalog(list(sync_by_key.values()))
+    except Exception as exc:
+        logger.exception("[radar-catalog-sync] no se pudo recuperar la cola pendiente")
+        catalog_sync = {
+            "status": "error", "imported": 0, "published": 0, "skipped": 0,
+            "errors": [f"Radar queue: {type(exc).__name__}"],
+            "platforms": {
+                "amazon": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
+                "aliexpress": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
+            },
+        }
     for platform in tuple(result.keys()):
         rows = [dict(item) for item in stored if item.get("platform") == platform]
         new_rows = []
