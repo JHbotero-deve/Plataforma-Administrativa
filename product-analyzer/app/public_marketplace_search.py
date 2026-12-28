@@ -405,6 +405,8 @@ def search_public_marketplace(
         except (requests.RequestException, RuntimeError) as exc:
             logger.warning("Fallo en búsqueda directa de marketplace (%s, q=%r): %s", normalized_platform, clean_query, exc)
             last_error = exc
+        else:
+            last_error = None
     if results:
         return results
     if last_error is not None:
