@@ -489,7 +489,9 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     if errors:
         lines.append("Errores: " + "; ".join(_safe_ingestion_error(error) for error in errors[:4]))
     if not products and not errors:
-        if result.get("status") == "rejected":
+        if result.get("updated"):
+            lines.append(f"No hubo productos nuevos; se actualizaron {int(result.get('updated') or 0)} productos que Radar ya conocía.")
+        elif result.get("status") == "rejected":
             lines.append("Se recibieron enlaces, pero ninguno correspondía a una ficha de producto válida.")
         else:
             lines.append("La búsqueda terminó sin fichas de producto.")

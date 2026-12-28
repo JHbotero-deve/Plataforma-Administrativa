@@ -159,6 +159,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             result = marketplace_ingestion.search_and_import("auriculares", limit=50, category="tecnologia")
         self.assertEqual(result["found"], 0)
         self.assertEqual(result["updated"], 1)
+        self.assertEqual(result["status"], "updated")
         self.assertEqual(result["products"], [])
 
     def test_discovery_never_publishes_to_store(self):

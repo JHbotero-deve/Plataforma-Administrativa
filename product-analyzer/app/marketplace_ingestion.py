@@ -323,7 +323,15 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
     verified = sum(item["verified"] for item in results.values())
     pending = sum(item["pending"] for item in results.values())
     received_total = sum(item["received"] for item in results.values())
-    status = "partial" if (verified or pending) and errors else "completed" if verified else "pending_verification" if pending else "error" if errors else "rejected" if received_total else "empty"
+    status = (
+        "partial" if (verified or pending or updated_count) and errors else
+        "updated" if updated_count and not (verified or pending) else
+        "completed" if verified else
+        "pending_verification" if pending else
+        "error" if errors else
+        "rejected" if received_total else
+        "empty"
+    )
     run_state = {
         "type": "search",
         "query": clean_query,
