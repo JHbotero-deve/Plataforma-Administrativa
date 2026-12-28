@@ -138,7 +138,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
     def test_default_automatic_discovery_rotates_from_persisted_category_state(self):
         with (
             patch.dict("os.environ", {"CENTRAL_INGESTION_ROTATION": "slot"}, clear=True),
-            patch.object(marketplace_ingestion, "get_radar_status", return_value={"last_run": {"categories": ["calzado"]}}),
+            patch.object(marketplace_ingestion, "get_radar_last_run", return_value={"categories": ["calzado"]}),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
             patch.object(marketplace_ingestion, "save_run_state"),
