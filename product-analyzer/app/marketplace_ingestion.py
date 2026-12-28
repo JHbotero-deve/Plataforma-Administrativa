@@ -305,10 +305,6 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         stored = saved_by_key.get((item.get("platform"), item.get("external_id")))
         if stored:
             item.update({key: value for key, value in stored.items() if key != "_new_discovery"})
-    if publish_errors:
-        for error in publish_errors:
-            platform = "amazon" if error.startswith("amazon:") else "aliexpress" if error.startswith("aliexpress:") else requested[0]
-            errors_by_platform.setdefault(platform, []).append(error)
     results = {}
     for platform in requested:
         all_rows = [item for item in saved_records if item.get("platform") == platform]
