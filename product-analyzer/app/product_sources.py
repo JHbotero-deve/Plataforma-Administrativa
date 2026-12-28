@@ -616,8 +616,11 @@ def enrich_product(product, force=False):
             missing_title = field == "title" and _is_placeholder_title(current)
             missing_currency = field == "currency" and str(current or "").upper() in {"", "UNK", "N/D"}
             replace_legacy = legacy_url_only and field in {"price", "currency"}
-            replace_unverified_category = field == "category" and field_sources.get("category") not in {"public_product_page", "user"}
-            should_update = force or current is None or current == "" or missing_title or missing_currency or replace_legacy or replace_unverified_category
+            replace_unverified_source = (
+                field in PUBLIC_CORE_FIELDS + ("previous_price",)
+                and field_sources.get(field) not in PUBLIC_VERIFIED_SOURCES
+            )
+            should_update = force or current is None or current == "" or missing_title or missing_currency or replace_legacy or replace_unverified_source
             if field == "previous_price" and page.get(key) is not None:
                 product_currency = str(product.get("currency") or page.get("currency") or "").upper()
                 previous_currency = str(page.get("currency") or "").upper()
