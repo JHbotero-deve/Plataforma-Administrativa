@@ -419,6 +419,28 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertIsNone(upsert.call_args.args[3]["price"])
 
 
+
+    def test_radar_does_not_import_search_snippet_as_real_product_title(self):
+        product = {
+            **self.candidate,
+            "source_metadata": {
+                "field_sources": {"title": "discovery"},
+                "missing_fields": ["title", "price", "previous_price"],
+            },
+        }
+        connection = MagicMock()
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product") as upsert,
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["imported"], 0)
+        self.assertEqual(result["skipped"], 1)
+        upsert.assert_not_called()
+        connection.close.assert_called_once()
+
+
     def test_radar_partial_products_enter_internal_catalog_without_publication(self):
         product = {
             **self.candidate,
