@@ -439,7 +439,13 @@ def get_pending_catalog_products(limit=200):
             continue
         metadata = item.get("source_metadata") if isinstance(item.get("source_metadata"), dict) else {}
         sync = metadata.get("catalog_sync") if isinstance(metadata.get("catalog_sync"), dict) else {}
-        if sync.get("status") not in {"synced", "skipped"}:
+        field_sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+        retry_title = (
+            sync.get("status") == "skipped"
+            and sync.get("last_error") == "title_not_verified"
+            and field_sources.get("title") in VERIFIED_SOURCES
+        )
+        if sync.get("status") not in {"synced", "skipped"} or retry_title:
             pending.append(item)
     pending.sort(key=lambda item: (item.get("first_seen_at") or "", item.get("platform") or "", item.get("external_id") or ""))
     return pending[:max(1, min(500, int(limit or 200)))]
