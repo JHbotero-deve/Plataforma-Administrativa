@@ -2089,33 +2089,6 @@
       });
 
       document.addEventListener("input", event => {
-        const conversionForm = event.target.closest("[data-conversion-form]");
-        if (conversionForm) {
-          event.preventDefault();
-          const id = conversionForm.dataset.conversionForm;
-          const amount = Number(new FormData(conversionForm).get("commission_earned"));
-          if (!Number.isFinite(amount) || amount <= 0) {
-            $("earningsNotice").textContent = "Ingresa una comisión confirmada mayor que cero.";
-            return;
-          }
-          if (!confirm("¿Registrar " + money(amount, "COP") + " como comisión confirmada según el reporte del programa de afiliados?")) return;
-          const submit = conversionForm.querySelector('[type="submit"]');
-          if (submit) submit.disabled = true;
-          try {
-            const response = await fetch(API + "/affiliate/clicks/" + encodeURIComponent(id) + "/conversion", requestOptions({
-              method: "PATCH",
-              headers: { "Content-Type": "application/json", Accept: "application/json" },
-              body: JSON.stringify({ commission_earned: amount })
-            }));
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw Object.assign(new Error(data.detail || "No se pudo registrar la comisión"), { status: response.status });
-            $("earningsNotice").textContent = "Comisión registrada. Se ha actualizado el resumen financiero.";
-            await loadAffiliateAdmin();
-          } catch (error) {
-            if (!requireSession(error)) $("earningsNotice").textContent = error.message;
-          } finally { if (submit) submit.disabled = false; }
-          return;
-        }
         const form = event.target.closest("[data-publication-form]");
         if (form) schedulePublicationDraft(form);
       });
@@ -2151,6 +2124,33 @@
           } finally {
             btn.disabled = false;
           }
+          return;
+        }
+        const conversionForm = event.target.closest("[data-conversion-form]");
+        if (conversionForm) {
+          event.preventDefault();
+          const id = conversionForm.dataset.conversionForm;
+          const amount = Number(new FormData(conversionForm).get("commission_earned"));
+          if (!Number.isFinite(amount) || amount <= 0) {
+            $("earningsNotice").textContent = "Ingresa una comisión confirmada mayor que cero.";
+            return;
+          }
+          if (!confirm("¿Registrar " + money(amount, "COP") + " como comisión confirmada según el reporte del programa de afiliados?")) return;
+          const submit = conversionForm.querySelector('[type="submit"]');
+          if (submit) submit.disabled = true;
+          try {
+            const response = await fetch(API + "/affiliate/clicks/" + encodeURIComponent(id) + "/conversion", requestOptions({
+              method: "PATCH",
+              headers: { "Content-Type": "application/json", Accept: "application/json" },
+              body: JSON.stringify({ commission_earned: amount })
+            }));
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw Object.assign(new Error(data.detail || "No se pudo registrar la comisión"), { status: response.status });
+            $("earningsNotice").textContent = "Comisión registrada. Se ha actualizado el resumen financiero.";
+            await loadAffiliateAdmin();
+          } catch (error) {
+            if (!requireSession(error)) $("earningsNotice").textContent = error.message;
+          } finally { if (submit) submit.disabled = false; }
           return;
         }
         const form = event.target.closest("[data-publication-form]");
