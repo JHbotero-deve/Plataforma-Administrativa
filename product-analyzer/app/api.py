@@ -730,7 +730,642 @@ def affiliate_click(payload: dict):
                 f"""
                 SELECT p.product_url, p.affiliate_url, pc.product_url AS card_url,
                        pl.name AS platform,
-                       COALESCE((p.source_metadata->>'estimated_commission_cop')::numeric, 0) AS est_comm
+                       CASE
+                            WHEN p.source_metadata->'field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')
+                             AND COALESCE(p.source_metadata->>'estimated_commission_cop', '') ~ '^[0-9]+([.][0-9]+)?
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
+                WHERE p.id = %s AND p.is_active = TRUE {PUBLIC_CARD_QUALITY_FILTER}
+                """,
+                (product_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(404, "Producto no encontrado")
+
+            from affiliate_links import build_affiliate_url
+
+            raw_url = (row["affiliate_url"] or row["card_url"] or row["product_url"] or "").strip()
+            target_url = build_affiliate_url(raw_url, str(row["platform"] or ""))
+            if not target_url:
+                raise HTTPException(400, "El producto no tiene una URL de compra válida")
+
+            cur.execute(
+                "INSERT INTO affiliate_clicks(product_id, platform, target_url) VALUES(%s, %s, %s) RETURNING id",
+                (product_id, row["platform"], target_url),
+            )
+            click = cur.fetchone()
+            conn.commit()
+            return {
+                "click_id": click["id"],
+                "product_id": product_id,
+                "platform": row["platform"],
+                "url": target_url,
+                "estimated_commission_cop": float(row["est_comm"] or 0),
+                "tracking": True,
+            }
+    finally:
+        conn.close()
+
+
+class AffiliateConversionPayload(BaseModel):
+    commission_earned: float = Field(ge=0)
+
+
+@core_router.get("/affiliate/clicks", dependencies=[Depends(require_admin)])
+def list_affiliate_clicks(limit: int = Query(100, ge=1, le=500)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT ac.id, ac.product_id, ac.platform, ac.target_url, ac.clicked_at, ac.converted,
+                       ac.commission_earned, p.title
+                FROM affiliate_clicks ac
+                LEFT JOIN products p ON p.id = ac.product_id
+                ORDER BY ac.clicked_at DESC, ac.id DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@core_router.get("/affiliate/earnings", dependencies=[Depends(require_admin)])
+def affiliate_earnings():
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT COUNT(*) AS clicks,
+                       COUNT(*) FILTER (WHERE converted = TRUE) AS conversions,
+                       COALESCE(SUM(commission_earned) FILTER (WHERE converted = TRUE AND commission_earned IS NOT NULL), 0) AS confirmed_commission_cop
+                FROM affiliate_clicks
+                """
+            )
+            affiliate = cur.fetchone() or {}
+            cur.execute(
+                """
+                SELECT
+                    COALESCE(SUM(
+                        CASE
+                            WHEN p.source_metadata->'field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')
+                             AND COALESCE(p.source_metadata->>'estimated_commission_cop', '') ~ '^[0-9]+([.][0-9]+)?$'
+                            THEN CASE WHEN (p.source_metadata->>'estimated_commission_cop')::numeric > 0 THEN 1 ELSE 0 END
+                            ELSE 0
+                        END
+                    ), 0) AS products_with_verified_estimate,
+                    COALESCE(SUM(
+                        CASE
+                            WHEN p.source_metadata->'field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')
+                             AND COALESCE(p.source_metadata->>'estimated_commission_cop', '') ~ '^[0-9]+([.][0-9]+)?$'
+                            THEN (p.source_metadata->>'estimated_commission_cop')::numeric
+                            ELSE 0
+                        END
+                    ), 0) AS potential_estimated_commission_cop
+                FROM products p
+                WHERE p.is_active = TRUE
+                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') <> 'stale'
+                """
+            )
+            estimates = cur.fetchone() or {}
+        return {
+            "clicks": int(affiliate.get("clicks") or 0),
+            "conversions": int(affiliate.get("conversions") or 0),
+            "confirmed_commission_cop": float(affiliate.get("confirmed_commission_cop") or 0),
+            "products_with_verified_estimate": int(estimates.get("products_with_verified_estimate") or 0),
+            "potential_estimated_commission_cop": float(estimates.get("potential_estimated_commission_cop") or 0),
+            "currency": "COP",
+            "estimate_is_revenue": False,
+        }
+    finally:
+        conn.close()
+
+
+@core_router.patch("/affiliate/clicks/{click_id}/conversion", dependencies=[Depends(require_admin)])
+def confirm_affiliate_conversion(click_id: int, payload: AffiliateConversionPayload):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE affiliate_clicks
+                SET converted = TRUE, commission_earned = %s
+                WHERE id = %s RETURNING id
+                """,
+                (payload.commission_earned, click_id),
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Clic de afiliación no encontrado")
+        conn.commit()
+        return {"id": click_id, "status": "confirmed"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@core_router.get("/public/robots.txt")
+def public_robots():
+    base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+    return Response(
+        f"User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: {base}/sitemap.xml\n",
+        media_type="text/plain",
+    )
+
+
+@core_router.get("/public/sitemap.xml")
+def public_sitemap():
+    base = os.getenv("PUBLIC_STORE_URL", "https://central-7ykr.vercel.app").rstrip("/")
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"""SELECT pc.product_id,pc.title
+                FROM published_cards pc
+                JOIN products p ON p.id=pc.product_id
+                WHERE pc.is_published=TRUE AND p.is_active=TRUE
+                {PUBLIC_CARD_QUALITY_FILTER}
+                AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])""")
+            cur.execute(
+                f"SELECT pc.product_id, pc.title FROM published_cards pc JOIN products p ON p.id=pc.product_id "
+                f"WHERE pc.is_published=TRUE AND p.is_active=TRUE {PUBLIC_CARD_QUALITY_FILTER} "
+                "AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])"
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    urls = [base + "/", base + "/tienda"] + [
+        base + "/producto/" + _seo_slug(r["title"]) + f"-{r['product_id']}" for r in rows
+    ]
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        + "".join("<url><loc>" + u + "</loc></url>" for u in urls)
+        + "</urlset>"
+    )
+    return Response(xml, media_type="application/xml")
+
+
+class ProductImport(BaseModel):
+    url: str = Field(min_length=10, max_length=2000)
+    category: Optional[str] = Field(default=None, min_length=2, max_length=100)
+    external_id: Optional[str] = Field(default=None, max_length=150)
+    title: Optional[str] = Field(default=None, max_length=500)
+    description: Optional[str] = Field(default=None, max_length=5000)
+    price: Optional[float] = Field(default=None, gt=0)
+    previous_price: Optional[float] = Field(default=None, gt=0)
+    currency: Optional[str] = Field(default=None, min_length=3, max_length=10)
+    image_url: Optional[str] = Field(default=None, max_length=2000)
+    gallery_urls: list[str] = Field(default_factory=list, max_length=10)
+    rating: Optional[float] = Field(default=None, ge=0, le=5)
+    reviews_count: int = Field(default=0, ge=0)
+    sales_estimate: Optional[int] = Field(default=None, ge=0)
+
+
+class ProductImportBatch(BaseModel):
+    products: list[ProductImport]
+
+
+@core_router.post("/products/import-url", dependencies=[Depends(require_admin)])
+def import_product_from_url(payload: ProductImport):
+    category = (payload.category or "").strip().lower() or None
+    if category and category not in ALLOWED_IMPORT_CATEGORIES:
+        raise HTTPException(status_code=400, detail="Categoría no permitida.")
+    if (
+        payload.previous_price is not None
+        and payload.price is not None
+        and payload.previous_price < payload.price
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="El precio anterior debe ser igual o superior al precio actual.",
+        )
+    if payload.image_url and not _is_valid_raster_image_url(payload.image_url):
+        raise HTTPException(
+            status_code=400,
+            detail="La imagen principal debe ser una URL raster válida (sin SVG ni placeholder).",
+        )
+    for image in payload.gallery_urls:
+        if not _is_valid_raster_image_url(image):
+            raise HTTPException(
+                status_code=400,
+                detail="Todas las imágenes de galería deben ser URLs raster válidas.",
+            )
+    try:
+        product = import_url(
+            payload.url,
+            category,
+            title=payload.title,
+            price=payload.price,
+            currency=payload.currency,
+            image_url=payload.image_url,
+            external_id=payload.external_id,
+        )
+        merged = {
+            "description": payload.description
+            if payload.description is not None
+            else product.get("description"),
+            "previous_price": payload.previous_price
+            if payload.previous_price is not None
+            else product.get("previous_price"),
+            "rating": payload.rating if payload.rating is not None else product.get("rating"),
+            "reviews_count": payload.reviews_count
+            if payload.reviews_count
+            else (product.get("reviews_count") or 0),
+            "sales_estimate": payload.sales_estimate
+            if payload.sales_estimate is not None
+            else product.get("sales_estimate"),
+            "gallery_urls": list(
+                dict.fromkeys((product.get("gallery_urls") or []) + payload.gallery_urls)
+            )[:10],
+        }
+        product.update(merged)
+        metadata = dict(product.get("source_metadata") or {})
+        manual_fields = set(metadata.get("manual_fields") or [])
+        field_sources = dict(metadata.get("field_sources") or {})
+        for field, value in (
+            ("description", payload.description),
+            ("previous_price", payload.previous_price),
+            ("rating", payload.rating),
+            ("reviews_count", payload.reviews_count if payload.reviews_count else None),
+            ("sales_estimate", payload.sales_estimate),
+            ("image_url", payload.image_url),
+        ):
+            if value is not None:
+                manual_fields.add(field)
+                field_sources[field] = "user"
+        if not product.get("image_url") and product.get("gallery_urls"):
+            product["image_url"] = product["gallery_urls"][0]
+            if product["image_url"] in payload.gallery_urls:
+                manual_fields.add("image_url")
+                field_sources["image_url"] = "user"
+        metadata["manual_fields"] = sorted(manual_fields)
+        metadata["field_sources"] = field_sources
+        product["source_metadata"] = metadata
+        product = enrich_product(product)
+        category = category or product.get("category") or "otros"
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=502, detail="No fue posible procesar la URL")
+
+    conn = get_connection()
+    try:
+        product_id = upsert_product(conn, product["platform"], category, product)
+        score = None
+        effective_currency = (product.get("currency") or payload.currency or "COP").upper()
+        if product.get("price") is not None and category and product.get("image_url") and product.get("title"):
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT AVG(p.current_price) AS avg_price
+                    FROM products p
+                    JOIN categories c ON c.id = p.category_id
+                    WHERE p.is_active = TRUE AND c.name = %s
+                      AND p.currency = %s AND p.current_price IS NOT NULL
+                    """,
+                    (category, effective_currency),
+                )
+                row = cur.fetchone() or {}
+                average = row.get("avg_price")
+            score = score_product(conn, product_id, float(average or product["price"]))
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.id, p.title, p.description, pl.name AS platform, c.name AS category,
+                       p.current_price, p.previous_price, p.currency, p.image_url, p.image_gallery,
+                       p.rating, p.reviews_count, p.sales_estimate, p.product_url, p.affiliate_url,
+                       p.source_metadata, p.updated_at, p.catalog_expires_at, p.model_url, p.model_shape
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
+                WHERE p.id = %s
+                """,
+                (product_id,),
+            )
+            saved = cur.fetchone()
+        customer_offer = publish_catalog_product(conn, product_id, dict(saved), score)
+        return {"product": saved, "opportunity_score": score, "customer_offer": customer_offer}
+    finally:
+        conn.close()
+
+
+@core_router.post("/products/import-cli")
+def import_product_from_cli(
+    payload: ProductImport,
+    x_central_ingest_key: str = Header(default="", alias="X-Central-Ingest-Key"),
+):
+    expected_key = (os.getenv("CENTRAL_INGEST_API_KEY") or "").strip()
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="La importación CLI no está configurada.")
+    if not x_central_ingest_key or not secrets.compare_digest(
+        x_central_ingest_key, expected_key
+    ):
+        raise HTTPException(status_code=401, detail="Credencial de ingesta inválida.")
+
+    result = import_product_from_url(payload)
+    product = result["product"]
+    score = result.get("opportunity_score")
+    notified = send_telegram_alert(
+        {
+            "title": product.get("title"),
+            "price": product.get("current_price"),
+            "url": product.get("affiliate_url") or product.get("product_url"),
+            "score": score if score is not None else "pendiente",
+            "platform": product.get("platform"),
+            "category": product.get("category"),
+            "affiliate_link_generated": bool(product.get("affiliate_url")),
+        }
+    )
+    return {
+        "product": product,
+        "opportunity_score": score,
+        "telegram_notified": bool(notified),
+        "affiliate_link_generated": bool(product.get("affiliate_url")),
+    }
+
+
+@core_router.post("/products/import-cli/batch")
+def import_products_from_cli_batch(
+    payload: ProductImportBatch,
+    x_central_ingest_key: str = Header(default="", alias="X-Central-Ingest-Key"),
+):
+    expected_key = (os.getenv("CENTRAL_INGEST_API_KEY") or "").strip()
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="La importación CLI no está configurada.")
+    if not x_central_ingest_key or not secrets.compare_digest(
+        x_central_ingest_key, expected_key
+    ):
+        raise HTTPException(status_code=401, detail="Credencial de ingesta inválida.")
+    if not payload.products or len(payload.products) > 100:
+        raise HTTPException(status_code=400, detail="El lote debe contener entre 1 y 100 productos.")
+    items = []
+    for index, item in enumerate(payload.products):
+        try:
+            result = import_product_from_url(item)
+            product = result["product"]
+            score = result.get("opportunity_score")
+            notified = send_telegram_alert(
+                {
+                    "title": product.get("title"),
+                    "price": product.get("current_price"),
+                    "url": product.get("affiliate_url") or product.get("product_url"),
+                    "score": score if score is not None else "pendiente",
+                    "platform": product.get("platform"),
+                    "category": product.get("category"),
+                    "affiliate_link_generated": bool(product.get("affiliate_url")),
+                    "previous_price": product.get("previous_price"),
+                    "currency": product.get("currency"),
+                    "image_url": product.get("image_url"),
+                }
+            )
+            items.append(
+                {
+                    "index": index,
+                    "ok": True,
+                    "product": product,
+                    "opportunity_score": score,
+                    "telegram_notified": bool(notified),
+                }
+            )
+        except HTTPException as exc:
+            items.append(
+                {
+                    "index": index,
+                    "ok": False,
+                    "status_code": exc.status_code,
+                    "error": exc.detail,
+                }
+            )
+        except Exception:
+            logger.exception("CLI batch item %s failed", index)
+            items.append(
+                {
+                    "index": index,
+                    "ok": False,
+                    "status_code": 500,
+                    "error": "No fue posible procesar este producto.",
+                }
+            )
+    imported = sum(1 for item in items if item["ok"])
+    return {
+        "total": len(items),
+        "imported": imported,
+        "failed": len(items) - imported,
+        "telegram_notified": sum(1 for item in items if item.get("telegram_notified")),
+        "items": items,
+    }
+
+
+class ProductImages(BaseModel):
+    images: list[str] = Field(default_factory=list, max_length=5)
+
+
+@core_router.patch("/products/{product_id}/images", dependencies=[Depends(require_admin)])
+def update_product_images(product_id: int, payload: ProductImages):
+    clean = [str(x).strip() for x in payload.images if str(x).strip()]
+    if len(clean) > 5:
+        raise HTTPException(status_code=400, detail="Máximo 5 imágenes por producto")
+    if any(len(x) > 2_000_000 for x in clean):
+        raise HTTPException(status_code=400, detail="Cada imagen es demasiado grande")
+    if any(not _is_valid_raster_image_url(x) for x in clean):
+        raise HTTPException(
+            status_code=400,
+            detail="Todas las imágenes deben ser URLs raster válidas (sin SVG ni placeholder).",
+        )
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE products SET image_gallery=%s, image_url=%s, updated_at=NOW()
+                WHERE id=%s RETURNING id, image_url, image_gallery, updated_at
+                """,
+                (Json(clean), clean[0] if clean else None, product_id),
+            )
+            result = cur.fetchone()
+            if not result:
+                raise HTTPException(status_code=404, detail="Producto no encontrado")
+        conn.commit()
+        return result
+    except HTTPException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+class ModelUpdate(BaseModel):
+    model_url: Optional[str] = None
+    model_shape: Optional[str] = None
+
+
+@core_router.patch("/products/{product_id}/model", dependencies=[Depends(require_admin)])
+def set_product_model(product_id: int, update: ModelUpdate):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE products
+                SET model_url = COALESCE(%s, model_url),
+                    model_shape = COALESCE(%s, model_shape)
+                WHERE id = %s
+                RETURNING id, model_url, model_shape
+                """,
+                (update.model_url, update.model_shape, product_id),
+            )
+            result = cur.fetchone()
+            if not result:
+                raise HTTPException(status_code=404, detail="Producto no encontrado")
+        conn.commit()
+        return result
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@core_router.delete("/products/{product_id}", dependencies=[Depends(require_admin)])
+def archive_product(product_id: int):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE products SET is_active = FALSE, storefront_excluded = TRUE, updated_at = NOW() WHERE id = %s RETURNING id",
+                (product_id,),
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Producto no encontrado")
+            cur.execute(
+                "UPDATE published_cards SET is_published = FALSE, updated_at = NOW() WHERE product_id = %s",
+                (product_id,),
+            )
+        conn.commit()
+        return {"id": product_id, "status": "archived"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@core_router.get("/products/{product_id}", dependencies=[Depends(require_admin)])
+def get_product(product_id: int):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.*, pl.name AS platform, c.name AS category,
+                       s.opportunity_score
+                FROM products p
+                JOIN platforms pl ON pl.id = p.platform_id
+                LEFT JOIN categories c ON c.id = p.category_id
+                LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.id = %s
+                """,
+                (product_id,),
+            )
+            product = cur.fetchone()
+            if not product:
+                raise HTTPException(status_code=404, detail="Producto no encontrado")
+            cur.execute(
+                """
+                SELECT price, recorded_at
+                FROM price_history
+                WHERE product_id = %s
+                ORDER BY recorded_at ASC
+                """,
+                (product_id,),
+            )
+            history = cur.fetchall()
+        return {"product": product, "price_history": history}
+    finally:
+        conn.close()
+
+
+@core_router.get("/comparison", dependencies=[Depends(require_admin)])
+def price_comparison(limit: int = Query(100, ge=1, le=500)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM product_price_comparison LIMIT %s", (limit,))
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+@core_router.get("/opportunities/top", dependencies=[Depends(require_admin)])
+def top_opportunities(limit: int = Query(12, ge=1, le=50)):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.id, p.title, pl.name AS platform,
+                       p.current_price, p.currency,
+                       COALESCE(s.opportunity_score, 0) AS opportunity_score,
+                       p.image_url, p.product_url, p.affiliate_url,
+                       c.name AS category,
+                       p.source_metadata->'field_sources' AS field_sources,
+                       COALESCE(p.source_metadata->>'catalog_status', 'current') AS catalog_status
+                  FROM products p
+                  JOIN platforms pl ON pl.id = p.platform_id
+                  LEFT JOIN categories c ON c.id = p.category_id
+                  LEFT JOIN product_scores s ON s.product_id = p.id
+                WHERE p.is_active = TRUE
+                  AND p.current_price > 0
+                  AND LOWER(pl.name) IN ('amazon', 'aliexpress')
+                  AND p.currency NOT IN ('UNK', 'N/D')
+                  AND p.title IS NOT NULL
+                  AND p.source_metadata->'field_sources'->>'title' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'category' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'price' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'currency' IN ('public_product_page', 'user')
+                  AND p.source_metadata->'field_sources'->>'image_url' IN ('public_product_page', 'user')
+                  AND NOT (COALESCE(p.source_metadata->'missing_fields', '[]'::jsonb) ?| ARRAY['title', 'price', 'currency', 'image_url', 'category'])
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto amazon %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto aliexpress %%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE 'producto url-%%'
+                  AND LOWER(COALESCE(p.title, '')) NOT LIKE '%%oferta destacada global%%'
+                  AND p.image_url IS NOT NULL
+                  AND p.image_url <> ''
+                  AND p.image_url !~* '(\\.svg($|\\?)|01rrzVoKd5L|placeholder|example\\.com|enlace-de-la-imagen\\.jpg)'
+                  AND LOWER(p.image_url) NOT LIKE '%%enlace-de-la-imagen.jpg%%'
+                  AND p.product_url IS NOT NULL
+                  AND p.product_url <> ''
+                  AND COALESCE(p.source_metadata->>'catalog_status', 'current') = 'current'
+                  AND (p.catalog_expires_at IS NULL OR p.catalog_expires_at > NOW())
+                ORDER BY opportunity_score DESC, p.updated_at DESC
+                LIMIT %s
+                """,
+                (limit,),
+            )
+            return cur.fetchall()
+    finally:
+        conn.close()
+
+
+app.include_router(core_router, prefix="/api/v1")
+
+                            THEN (p.source_metadata->>'estimated_commission_cop')::numeric
+                            ELSE 0
+                        END AS est_comm
                 FROM products p
                 JOIN platforms pl ON pl.id = p.platform_id
                 JOIN published_cards pc ON pc.product_id = p.id AND pc.is_published = TRUE
