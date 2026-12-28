@@ -235,7 +235,16 @@ def upsert_product(conn, platform_name: str, category_name: str, product: dict):
                         ),
                         TRUE
                     )
-                    ELSE EXCLUDED.source_metadata
+                    ELSE CASE
+                        WHEN products.source_metadata ? 'admin_card_overrides'
+                        THEN jsonb_set(
+                            COALESCE(EXCLUDED.source_metadata, '{}'::jsonb),
+                            '{admin_card_overrides}',
+                            products.source_metadata->'admin_card_overrides',
+                            TRUE
+                        )
+                        ELSE EXCLUDED.source_metadata
+                    END
                 END,
                 catalog_batch_id = NOW(),
                 catalog_expires_at = NOW() + INTERVAL '48 hours',
