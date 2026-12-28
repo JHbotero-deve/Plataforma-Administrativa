@@ -415,7 +415,7 @@ def radar_cron(authorization: str = Header(default="", alias="Authorization")):
         raise HTTPException(status_code=401, detail="Cron no autorizado")
     from marketplace_ingestion import run_marketplace_ingestion
     try:
-        return {"status": "ok", "results": run_marketplace_ingestion(target_per_platform=5)}
+        return {"status": "ok", "results": run_marketplace_ingestion(target_per_platform=50)}
     except Exception as exc:
         logger.exception("Central Radar scheduled discovery failed")
         raise HTTPException(status_code=503, detail=f"Radar discovery failed: {type(exc).__name__}") from exc

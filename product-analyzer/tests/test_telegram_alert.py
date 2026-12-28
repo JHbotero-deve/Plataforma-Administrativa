@@ -137,7 +137,26 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertIn("actualizados 1", send.call_args.args[2])
 
     def test_manual_url_import_never_publishes_to_store(self):
-        product = {"platform": "amazon", "external_id": "B000000001", "title": "Auriculares", "product_url": "https://www.amazon.com/dp/B000000001", "status": "verified"}
+        product = {
+            "platform": "amazon",
+            "external_id": "B000000001",
+            "title": "Auriculares",
+            "product_url": "https://www.amazon.com/dp/B000000001",
+            "price": 29.99,
+            "previous_price": 60,
+            "currency": "USD",
+            "image_url": "https://m.media-amazon.com/images/I/photo.jpg",
+            "category": "tecnologia",
+            "status": "verified",
+            "source_metadata": {"field_sources": {
+                "title": "public_product_page",
+                "price": "public_product_page",
+                "previous_price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+                "category": "public_product_page",
+            }},
+        }
         with (
             patch.object(telegram_alert, "import_url", return_value=product),
             patch.object(telegram_alert, "enrich_product", return_value=product),
@@ -450,6 +469,90 @@ class SupportedMarketplaceTests(unittest.TestCase):
             self.assertTrue(telegram_alert._handle("token", "chat", "/agregar"))
         import_url.assert_not_called()
         self.assertIn("Falta la URL", send.call_args.args[2])
+
+    def test_discovery_notification_limit_does_not_limit_saved_products(self):
+        eligible = {
+            "platform": "amazon",
+            "external_id": "B000000001",
+            "title": "Auriculares",
+            "product_url": "https://www.amazon.com/dp/B000000001",
+            "price": 29.99,
+            "previous_price": 60,
+            "currency": "USD",
+            "image_url": "https://m.media-amazon.com/images/I/photo.jpg",
+            "category": "tecnologia",
+            "status": "verified",
+            "source_metadata": {"field_sources": {
+                "title": "public_product_page",
+                "price": "public_product_page",
+                "previous_price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+                "category": "public_product_page",
+            }},
+        }
+        amazon_products = [
+            {**eligible, "external_id": f"B{index:09d}", "product_url": f"https://www.amazon.com/dp/B{index:09d}"}
+            for index in range(12)
+        ]
+        aliexpress_products = [
+            {
+                **eligible,
+                "platform": "aliexpress",
+                "external_id": str(1005000000000000 + index),
+                "product_url": f"https://www.aliexpress.com/item/{1005000000000000 + index}.html",
+            }
+            for index in range(12)
+        ]
+        outcome = {
+            "amazon": {"received": 12, "newly_discovered": 12, "updated": 0, "verified_and_saved": 12, "pending_public_verification": 0, "products": amazon_products, "status": "completed", "errors": []},
+            "aliexpress": {"received": 12, "newly_discovered": 12, "updated": 0, "verified_and_saved": 12, "pending_public_verification": 0, "products": aliexpress_products, "status": "completed", "errors": []},
+        }
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=outcome) as discover,
+            patch.object(telegram_alert, "_send", return_value=True),
+            patch.object(telegram_alert, "_send_product", return_value=True) as send_product,
+            patch.dict(os.environ, {"CENTRAL_BOT_DISCOVERY_NOTIFY_LIMIT": "8"}),
+        ):
+            self.assertTrue(telegram_alert._run_discovery("token", "chat"))
+        discover.assert_called_once()
+        self.assertEqual(sum(len(outcome[platform]["products"]) for platform in outcome), 24)
+        self.assertEqual(send_product.call_count, 16)
+
+    def test_discovery_notifies_only_complete_offers_above_40_percent(self):
+        eligible = {
+            "platform": "amazon",
+            "external_id": "B000000001",
+            "title": "Auriculares",
+            "product_url": "https://www.amazon.com/dp/B000000001",
+            "price": 29.99,
+            "previous_price": 60,
+            "currency": "USD",
+            "image_url": "https://m.media-amazon.com/images/I/photo.jpg",
+            "category": "tecnologia",
+            "status": "verified",
+            "source_metadata": {"field_sources": {
+                "title": "public_product_page",
+                "price": "public_product_page",
+                "previous_price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+                "category": "public_product_page",
+            }},
+        }
+        pending = {**eligible, "previous_price": None}
+        outcome = {
+            "amazon": {"received": 2, "products": [eligible, pending], "status": "partial"},
+            "aliexpress": {"received": 0, "products": [], "status": "empty"},
+        }
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=outcome),
+            patch.object(telegram_alert, "_send", return_value=True),
+            patch.object(telegram_alert, "_send_product", return_value=True) as send_product,
+        ):
+            self.assertTrue(telegram_alert._run_discovery("token", "chat"))
+        send_product.assert_called_once_with("token", "chat", eligible)
+
 
 if __name__ == "__main__":
     unittest.main()

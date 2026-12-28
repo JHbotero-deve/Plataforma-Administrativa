@@ -88,6 +88,28 @@ class RadarStoreTests(unittest.TestCase):
         self.assertNotIn(radar_store.LOCK_PATH, self.blob.items)
         self.assertEqual(radar_store.get_products(query="auriculares")[0]["external_id"], "B000000001")
 
+    def test_catalog_keeps_10000_products_and_evicts_only_oldest(self):
+        records = {}
+        for index in range(radar_store.MAX_PRODUCTS):
+            external_id = f"B{index:09d}"
+            records[f"amazon:{external_id}"] = {
+                "platform": "amazon",
+                "external_id": external_id,
+                "last_seen_at": f"{index:010d}",
+            }
+        self.blob.items[radar_store.CATALOG_PATH] = {
+            "body": json.dumps({"schema_version": 1, "products": records}).encode("utf-8"),
+            "etag": "catalog",
+            "uploaded_at": datetime.now(timezone.utc),
+        }
+        newest = {**self.product, "external_id": "B999999999", "product_url": "https://www.amazon.com/dp/B999999999"}
+        radar_store.save_products([newest])
+        stored = json.loads(self.blob.items[radar_store.CATALOG_PATH]["body"].decode("utf-8"))["products"]
+        self.assertEqual(radar_store.MAX_PRODUCTS, 10000)
+        self.assertEqual(len(stored), 10000)
+        self.assertIn("amazon:B999999999", stored)
+        self.assertNotIn("amazon:B000000000", stored)
+
     def test_unverified_price_and_currency_are_not_presented_as_verified(self):
         product = {
             **self.product,

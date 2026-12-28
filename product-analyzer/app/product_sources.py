@@ -320,7 +320,10 @@ def _public_product_page(url, platform):
                         continue
                     price_type = str(specification.get("priceType") or specification.get("name") or "").casefold()
                     if any(term in price_type for term in ("list", "original", "regular", "strikethrough", "reference")):
-                        previous_price = previous_price or specification.get("price")
+                        offer_currency = str(offers.get("priceCurrency") or currency or "").upper()
+                        specification_currency = str(specification.get("priceCurrency") or offer_currency).upper()
+                        if offer_currency and specification_currency == offer_currency:
+                            previous_price = previous_price or specification.get("price")
             price = price or (offers.get("price") if isinstance(offers, dict) else None) or (offers.get("lowPrice") if isinstance(offers, dict) else None)
             currency = (offers.get("priceCurrency") if isinstance(offers, dict) else None) or currency
             description = description or product.get("description") or ""
@@ -592,6 +595,11 @@ def enrich_product(product, force=False):
             replace_legacy = legacy_url_only and field in {"price", "currency"}
             replace_unverified_category = field == "category" and field_sources.get("category") not in {"public_product_page", "user"}
             should_update = force or current is None or current == "" or missing_title or missing_currency or replace_legacy or replace_unverified_category
+            if field == "previous_price" and page.get(key) is not None:
+                product_currency = str(product.get("currency") or page.get("currency") or "").upper()
+                previous_currency = str(page.get("currency") or "").upper()
+                if not product_currency or product_currency != previous_currency:
+                    continue
             if should_update and field not in manual_fields and page.get(key) is not None:
                 product[field] = page[key]
         if page.get("category") and "category" not in manual_fields:

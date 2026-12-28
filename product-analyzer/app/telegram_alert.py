@@ -332,6 +332,11 @@ def _format_product(p):
     return "\n".join(lines)
 
 
+def _is_verified_offer(product):
+    from marketplace_ingestion import _is_publication_eligible
+    return _is_publication_eligible(product)
+
+
 def _send_product(token, chat_id, product):
     url = _product_link(product.get("affiliate_url") or product.get("product_url"))
     reply_markup = (
@@ -348,7 +353,7 @@ def _send_imported(token, chat_id, product_id, payload, score, header):
         msg = (
             header
             + "\n"
-            + "Guardado en Radar; no se publica hasta completar la verificación: "
+            + "Guardado en Radar; no se notifica como oferta hasta verificar todos los datos y un descuento superior al 40 %: "
             + (
                 f'<a href="{html.escape(link, quote=True)}">{html.escape(payload["url"][:120])}</a>'
                 if link
@@ -425,11 +430,11 @@ def _add_url(argument, title=None):
         saved = save_products([product])
         payload = dict(saved[0] if saved else product)
         is_new = payload.pop("_new_discovery", False)
-        if payload.get("status") == "verified":
+        if _is_verified_offer(payload):
             payload["discovery_status"] = "new" if is_new else "updated"
             return payload.get("external_id") or "SAVED", payload, None
         missing = payload.get("missing_fields") or (payload.get("source_metadata") or {}).get("missing_fields") or []
-        reason = "Datos pendientes de verificación: " + (", ".join(missing) if missing else "faltan datos públicos verificables")
+        reason = "Datos pendientes de verificación: " + (", ".join(missing) if missing else "la oferta no supera el 40 % de descuento verificado")
         return "QUEUED", {"queued": True, "url": url, "product": payload, "reason": reason}, None
     except Exception as exc:
         print(f"[telegram-bot] _add_url fallback: {type(exc).__name__}")
@@ -478,28 +483,31 @@ def _search_and_publish(token, chat_id, query: str, platforms=("amazon", "aliexp
     except Exception as exc:
         return _send(token, chat_id, f"No se pudo buscar en Amazon/AliExpress ({type(exc).__name__}).")
     products = result.get("products") or []
+    eligible_products = [product for product in products if _is_verified_offer(product)]
     errors = result.get("errors") or []
     pending = int(result.get("pending_verification") or 0)
     lines = [
         "<b>Descubrimiento directo Amazon / AliExpress</b>",
         f"Consulta: {html.escape(q)} | Categoría: <code>{html.escape(category)}</code>",
         f"Nuevos productos guardados en Radar: {len(products)} | Registros existentes actualizados: {int(result.get('updated') or 0)}",
-        f"Verificados: {int(result.get('verified') or 0)} | Pendientes: {pending}",
+        f"Verificados: {int(result.get('verified') or 0)} | Pendientes: {pending} | Ofertas con descuento >40 %: {len(eligible_products)}",
     ]
     if errors:
         lines.append("Errores: " + "; ".join(_safe_ingestion_error(error) for error in errors[:4]))
-    if not products and not errors:
-        if result.get("updated"):
+    if not eligible_products and not errors:
+        if products:
+            lines.append("Las fichas nuevas quedaron guardadas en Radar, pero ninguna cumple todavía el requisito de datos completos y descuento superior al 40 %.")
+        elif result.get("updated"):
             lines.append(f"No hubo productos nuevos; se actualizaron {int(result.get('updated') or 0)} productos que Radar ya conocía.")
         elif result.get("status") == "rejected":
             lines.append("Se recibieron enlaces, pero ninguno correspondía a una ficha de producto válida.")
         else:
             lines.append("La búsqueda terminó sin fichas de producto.")
-    elif not products and errors:
-        lines.append("La búsqueda no pudo completarse; revisa los errores indicados. No se registró como búsqueda vacía.")
+    elif not eligible_products and errors:
+        lines.append("No hubo ofertas verificadas para notificar; revisa los errores indicados. Los resultados parciales permanecen en Radar.")
     if not _send(token, chat_id, "\n".join(lines)):
         return False
-    for product in products[:8]:
+    for product in eligible_products[:8]:
         if not _send_product(token, chat_id, product):
             return False
     return True
@@ -520,6 +528,7 @@ def _run_discovery(token, chat_id, categories=None):
         item = result.get(platform) or {}
         status = str(item.get("status") or "N/D")
         errors = item.get("errors") or []
+        eligible_products = [product for product in (item.get("products") or []) if _is_verified_offer(product)]
         lines.append(
             f"{'AliExpress' if platform == 'aliexpress' else 'Amazon'}: "
             f"encontrados {int(item.get('received') or 0)}, "
@@ -527,6 +536,7 @@ def _run_discovery(token, chat_id, categories=None):
             f"actualizados {int(item.get('updated') or 0)}, "
             f"verificados {int(item.get('verified_and_saved') or 0)}, "
             f"pendientes {int(item.get('pending_public_verification') or 0)}, "
+            f"ofertas >40 % {len(eligible_products)}, "
             f"estado {html.escape(status)}"
         )
         if status == "empty":
@@ -541,7 +551,11 @@ def _run_discovery(token, chat_id, categories=None):
         return False
     notify_limit = max(1, min(10, int(os.getenv("CENTRAL_BOT_DISCOVERY_NOTIFY_LIMIT", "8"))))
     for platform in ("amazon", "aliexpress"):
-        for product in (result.get(platform) or {}).get("products", [])[:notify_limit]:
+        eligible_products = [
+            product for product in (result.get(platform) or {}).get("products", [])
+            if _is_verified_offer(product)
+        ]
+        for product in eligible_products[:notify_limit]:
             if not _send_product(token, chat_id, product):
                 return False
     return True
