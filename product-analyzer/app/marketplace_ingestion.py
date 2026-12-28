@@ -38,10 +38,10 @@ PRODUCT_URL_RE = {
 ALLOWED_PLATFORMS = set(PRODUCT_URL_RE.keys())
 
 
-def _limit(value, default=40):
+def _limit(value, default=50):
     try:
-        cap = max(1, min(300, int(os.getenv("CENTRAL_INGESTION_MAX_LIMIT", "150"))))
-        return max(1, min(cap, int(value)))
+        cap = max(50, min(100, int(os.getenv("CENTRAL_INGESTION_MAX_LIMIT", "100"))))
+        return max(50, min(cap, int(value)))
     except (TypeError, ValueError):
         return default
 
@@ -145,50 +145,6 @@ def _is_publication_eligible(item):
     if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"}:
         return False
     return ((previous - current) / previous * 100) > 40
-
-
-def _publish_products_to_store(products):
-    eligible = [item for item in products or [] if _is_publication_eligible(item)]
-    if not eligible:
-        return 0, [], {"amazon": 0, "aliexpress": 0}
-    publish_url = (os.getenv("STORE_PUBLISH_URL") or "").strip()
-    if not publish_url:
-        return 0, ["STORE_PUBLISH_URL no está configurada; los productos siguen en Radar."], {"amazon": 0, "aliexpress": 0}
-    publish_token = (os.getenv("STORE_PUBLISH_TOKEN") or "").strip()
-    published = 0
-    published_by_platform = {"amazon": 0, "aliexpress": 0}
-    errors = []
-    for item in eligible:
-        platform = str(item.get("platform") or "").lower()
-        link = str(item.get("affiliate_url") or item.get("product_url") or "").strip()
-        payload = {
-            "external_id": item.get("external_id"),
-            "platform": platform,
-            "category": item.get("category"),
-            "title": item.get("title"),
-            "product_url": item.get("product_url") or link,
-            "affiliate_url": _normalize_affiliate_url(link, platform),
-            "price": item.get("price"),
-            "previous_price": item.get("previous_price"),
-            "currency": item.get("currency"),
-            "image_url": item.get("image_url"),
-            "status": "published",
-        }
-        try:
-            headers = {"Content-Type": "application/json"}
-            if publish_token:
-                headers["Authorization"] = f"Bearer {publish_token}"
-            response = requests.post(publish_url, json=payload, headers=headers, timeout=15)
-            if response.ok:
-                published += 1
-                published_by_platform[platform] = published_by_platform.get(platform, 0) + 1
-            else:
-                errors.append(f"{platform}: publicación HTTP {response.status_code}")
-        except requests.RequestException as exc:
-            errors.append(f"{platform}: publicación {type(exc).__name__}")
-    return published, errors, published_by_platform
-
-
 
 
 CATEGORY_FALLBACK_IMAGES = {
@@ -297,7 +253,7 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
     requested = _enabled_platforms(platforms)
     if not requested:
         return {"status": "error", "products": [], "errors": ["No hay marketplaces habilitados para buscar."]}
-    per_platform = max(1, math.ceil(target / len(requested)))
+    per_platform = target
     search_results = {}
 
     def discover(platform):
@@ -336,33 +292,46 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
         "status": "running",
         "errors": [error for values in errors_by_platform.values() for error in values],
     })
+    new_records = []
+    updated_count = 0
+    for record in saved_records:
+        item = dict(record)
+        if item.pop("_new_discovery", False):
+            new_records.append(item)
+        else:
+            updated_count += 1
     saved_by_key = {(item.get("platform"), item.get("external_id")): item for item in saved_records}
     for item in products:
         stored = saved_by_key.get((item.get("platform"), item.get("external_id")))
         if stored:
-            item.update(stored)
-    published_count, publish_errors, published_by_platform = _publish_products_to_store(saved_records)
-    if publish_errors:
-        for error in publish_errors:
-            platform = "amazon" if error.startswith("amazon:") else "aliexpress" if error.startswith("aliexpress:") else requested[0]
-            errors_by_platform.setdefault(platform, []).append(error)
+            item.update({key: value for key, value in stored.items() if key != "_new_discovery"})
     results = {}
     for platform in requested:
-        rows = [item for item in saved_records if item.get("platform") == platform]
+        all_rows = [item for item in saved_records if item.get("platform") == platform]
+        rows = [item for item in new_records if item.get("platform") == platform]
         verified = sum(1 for item in rows if item.get("status") == "verified")
         results[platform] = {
             "received": search_results[platform]["received"],
-            "saved": len(rows),
+            "saved": len(all_rows),
+            "new": len(rows),
+            "updated": len(all_rows) - len(rows),
             "verified": verified,
             "pending": len(rows) - verified,
-            "published": published_by_platform.get(platform, 0),
             "errors": errors_by_platform[platform],
         }
     errors = [error for platform in requested for error in errors_by_platform[platform]]
     verified = sum(item["verified"] for item in results.values())
     pending = sum(item["pending"] for item in results.values())
     received_total = sum(item["received"] for item in results.values())
-    status = "partial" if (verified or pending) and errors else "completed" if verified else "pending_verification" if pending else "error" if errors else "rejected" if received_total else "empty"
+    status = (
+        "partial" if (verified or pending or updated_count) and errors else
+        "updated" if updated_count and not (verified or pending) else
+        "completed" if verified else
+        "pending_verification" if pending else
+        "error" if errors else
+        "rejected" if received_total else
+        "empty"
+    )
     run_state = {
         "type": "search",
         "query": clean_query,
@@ -376,14 +345,15 @@ def search_and_import(query, limit=25, category="otros", platforms=("amazon", "a
     return {
         "status": status,
         "query": clean_query,
-        "found": len(saved_records),
+        "found": len(new_records),
+        "updated": updated_count,
         "verified": verified,
         "pending_verification": pending,
-        "published": published_count,
-        "products": saved_records,
+        "published": 0,
+        "products": new_records,
         "errors": errors,
         "platforms": results,
-        "publish_errors": publish_errors,
+        "publish_errors": [],
     }
 
 
@@ -471,17 +441,23 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "errors": [error for values in errors_by_platform.values() for error in values],
     })
     for platform in tuple(result.keys()):
-        rows = [item for item in stored if item.get("platform") == platform]
+        rows = [dict(item) for item in stored if item.get("platform") == platform]
+        new_rows = []
+        updated_count = 0
+        for row in rows:
+            if row.pop("_new_discovery", False):
+                new_rows.append(row)
+            else:
+                updated_count += 1
         verified = sum(1 for item in rows if item.get("status") == "verified")
         pending = len(rows) - verified
-        plat_published, publish_errors, _ = _publish_products_to_store(rows)
-        if publish_errors:
-            errors_by_platform[platform].extend(publish_errors)
         result[platform]["verified_and_saved"] = verified
         result[platform]["pending_public_verification"] = pending
         result[platform]["saved_to_radar"] = len(rows)
-        result[platform]["published"] = plat_published
-        result[platform]["products"] = rows
+        result[platform]["newly_discovered"] = len(new_rows)
+        result[platform]["updated"] = updated_count
+        result[platform]["published"] = 0
+        result[platform]["products"] = new_rows
         result[platform]["errors"] = errors_by_platform[platform]
         result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"], verified)
     all_errors = [f"{platform}: {error}" for platform, values in errors_by_platform.items() for error in values]

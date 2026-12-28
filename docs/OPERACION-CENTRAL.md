@@ -19,8 +19,8 @@
 - Backend: FastAPI en el servicio Vercel `backend`, desde `product-analyzer/app`.
 - Worker: Vercel Daemon `central-worker`, construido con `product-analyzer/app/Dockerfile`.
 - Programación: el worker ejecuta el pipeline cada 15 minutos y las notificaciones cada minuto.
-- Bot: Telegram webhook HTTPS hacia `/api/v1/telegram/webhook` en el dominio de Vercel.
-- Persistencia: Neon PostgreSQL, rama `production`, endpoint pooled para consultas y endpoint directo sin `-pooler` para migraciones y bloqueos, ambos con TLS.
+- Bot: Telegram webhook HTTPS hacia `/api/v1/telegram/webhook` en el dominio de Vercel. Los comandos de descubrimiento consultan directamente Amazon/AliExpress y guardan únicamente en Radar (Vercel Blob privado); no consultan ni escriben en Neon.
+- Persistencia: Neon PostgreSQL, rama `production`, endpoint pooled para consultas y endpoint directo sin `-pooler` para migraciones y bloqueos, ambos con TLS. Radar conserva su almacenamiento independiente en Vercel Blob privado.
 - Secretos: variables de entorno cifradas de Vercel; no se utiliza Secret Manager ni otro proveedor de infraestructura.
 
 El archivo raíz `vercel.json` contiene las rutas de los servicios y la configuración del Daemon. Vercel debe tener como raíz el repositorio completo y framework Services. La API y el frontend comparten dominio, por lo que el navegador consume `/api/v1/*` sin proxy ni `CENTRAL_API_URL`.
@@ -37,7 +37,7 @@ El archivo raíz `vercel.json` contiene las rutas de los servicios y la configur
 8. Los registros con más de 48 horas no se borran ni se desactivan automáticamente: se marcan como `stale` y el worker vuelve a consultar su URL. Solo una revalidación con los datos requeridos puede reactivar un registro inactivo. Si el comercio bloquea la lectura, se conserva el registro y se reintenta más tarde.
 9. La tienda consulta publicaciones de Central; los productos incompletos no deben mostrarse como fichas de compra.
 
-Las APIs internas de Central siguen siendo necesarias para el frontend. Las APIs externas de marketplaces no son requisito para importar una URL. El flujo URL-first lee primero la página pública; el detalle oficial de AliExpress puede completar campos faltantes como respaldo opcional. Las APIs de búsqueda/discovery son un flujo separado y opcional. Telegram es el canal de recepción y publicación. No hay pasarela de pagos ni checkout.
+Las APIs internas de Central siguen siendo necesarias para el frontend. Las APIs externas de marketplaces no son requisito para importar una URL. El flujo URL-first lee primero la página pública; el detalle oficial de AliExpress puede completar campos faltantes como respaldo opcional. El descubrimiento de productos nuevos desde Telegram consulta directamente fuentes públicas de Amazon y AliExpress, enriquece las fichas y guarda resultados en Radar (Vercel Blob privado). La deduplicación usa marketplace + identificador externo; los productos ya conocidos se actualizan sin volver a notificarlos como nuevos. Este flujo no consulta ni escribe en Neon. Neon y el pipeline de catálogo de Central permanecen separados. No hay pasarela de pagos ni checkout.
 
 ## Estados de importación
 

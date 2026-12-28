@@ -391,25 +391,24 @@ def search_public_marketplace(
         if session is not None:
             session.close()
 
+    remaining = max_items - len(results)
+    if remaining > 0:
+        try:
+            results.extend(_duckduckgo_search(normalized_platform, clean_query, remaining, seen_ids))
+        except (requests.RequestException, RuntimeError) as exc:
+            logger.warning("Fallo en búsqueda pública alternativa (%s, q=%r): %s", normalized_platform, clean_query, exc)
+            last_error = exc
+    remaining = max_items - len(results)
+    if remaining > 0:
+        try:
+            results.extend(_direct_search_fallback(normalized_platform, clean_query, remaining, seen_ids))
+        except (requests.RequestException, RuntimeError) as exc:
+            logger.warning("Fallo en búsqueda directa de marketplace (%s, q=%r): %s", normalized_platform, clean_query, exc)
+            last_error = exc
+        else:
+            last_error = None
     if results:
         return results
-
-    for fetcher in (_duckduckgo_search, _direct_search_fallback):
-        try:
-            fallback_results = fetcher(normalized_platform, clean_query, max_items, seen_ids)
-        except (requests.RequestException, RuntimeError) as exc:
-            logger.warning(
-                "Fallo en respaldo público %s (%s, q=%r): %s",
-                fetcher.__name__,
-                normalized_platform,
-                clean_query,
-                exc,
-            )
-            last_error = exc
-            continue
-        if fallback_results:
-            return fallback_results
-
     if last_error is not None:
         raise last_error
     return []

@@ -34,7 +34,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         }
 
     def test_discovery_stores_partial_and_verified_products_outside_neon(self):
-        stored = [{**self.candidate, "status": "verified", "missing_fields": []}]
+        stored = [{**self.candidate, "status": "verified", "missing_fields": [], "_new_discovery": True}]
         def search_candidates(platform, query, category, limit):
             return [self.candidate] if platform == "amazon" and query == "accesorios electronicos" else []
 
@@ -89,7 +89,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
 
     def test_search_import_uses_both_platforms_and_persists_candidates(self):
         verified = {**self.candidate, "source_metadata": self.candidate["source_metadata"]}
-        stored = [{**verified, "status": "verified"}]
+        stored = [{**verified, "status": "verified", "_new_discovery": True}]
         def search_candidates(platform, query, category, limit):
             return [self.candidate] if platform == "amazon" else []
 
@@ -104,6 +104,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["found"], 1)
         self.assertEqual(result["verified"], 1)
         self.assertEqual(result["products"][0]["status"], "verified")
+        self.assertEqual(result["updated"], 0)
         save.assert_called_once()
 
     def test_search_reports_provider_error_without_fake_search_fallback(self):
@@ -146,6 +147,30 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["aliexpress"]["status"], "empty")
         self.assertEqual(search.call_args_list[0].args[2], marketplace_ingestion.DISCOVERY_QUERIES[3][0])
 
+
+    def test_search_import_returns_only_new_products_and_counts_existing_updates(self):
+        updated = {**self.candidate, "status": "verified", "_new_discovery": False}
+        with (
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[self.candidate]),
+            patch.object(marketplace_ingestion, "enrich_product", return_value=self.candidate),
+            patch.object(marketplace_ingestion, "save_products", return_value=[updated]),
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            result = marketplace_ingestion.search_and_import("auriculares", limit=50, category="tecnologia")
+        self.assertEqual(result["found"], 0)
+        self.assertEqual(result["updated"], 1)
+        self.assertEqual(result["status"], "updated")
+        self.assertEqual(result["products"], [])
+
+    def test_discovery_never_publishes_to_store(self):
+        with (
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
+            patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50, categories=["tecnologia"])
+        self.assertEqual(result["amazon"]["published"], 0)
+        self.assertEqual(result["aliexpress"]["published"], 0)
 
     def test_enrichment_does_not_invent_title_price_currency_or_image(self):
         candidate = {
