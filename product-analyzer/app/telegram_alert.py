@@ -20,7 +20,12 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse, urlunparse
 import requests
 
 from url_import import detect_platform, import_url
-from radar_store import get_products as get_radar_products, get_status as get_radar_status, save_products
+from radar_store import (
+    get_products as get_radar_products,
+    get_status as get_radar_status,
+    mark_telegram_notification,
+    save_products,
+)
 from product_sources import (
     ALLOWED_CATEGORIES,
     enrich_product,
@@ -344,7 +349,13 @@ def _send_product(token, chat_id, product):
         if url
         else None
     )
-    return _send(token, chat_id, _format_product(product), reply_markup=reply_markup)
+    delivered = _send(token, chat_id, _format_product(product), reply_markup=reply_markup)
+    if product.get("platform") and product.get("external_id"):
+        try:
+            mark_telegram_notification(product["platform"], product["external_id"], delivered, None if delivered else "telegram_send_failed")
+        except Exception as exc:
+            print(f"[telegram-bot] notification state error: {type(exc).__name__}")
+    return delivered
 
 
 def _send_imported(token, chat_id, product_id, payload, score, header):
