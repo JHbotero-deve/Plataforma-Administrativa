@@ -12,7 +12,7 @@ import requests
 
 from product_sources import enrich_product, _is_placeholder_title, _is_placeholder_image_url
 from public_marketplace_search import search_public_marketplace
-from radar_store import save_products, save_run_state
+from radar_store import get_status as get_radar_status, save_products, save_run_state
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,21 @@ def _limit(value, default=50):
         return max(50, min(cap, int(value)))
     except (TypeError, ValueError):
         return default
+
+
+def _next_discovery_batch():
+    state = get_radar_status()
+    last_run = state.get("last_run") if isinstance(state, dict) else {}
+    previous = last_run.get("categories") if isinstance(last_run, dict) else []
+    if not isinstance(previous, (list, tuple)):
+        previous = [previous] if previous else []
+    category_names = [item[0] for item in DISCOVERY_QUERIES]
+    last_category = next(
+        (str(value).strip().lower() for value in reversed(previous) if str(value).strip().lower() in category_names),
+        None,
+    )
+    next_index = (category_names.index(last_category) + 1) % len(DISCOVERY_QUERIES) if last_category else 0
+    return [DISCOVERY_QUERIES[next_index]]
 
 
 def _valid_candidate(product):
@@ -402,11 +417,7 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
             raise ValueError("No hay categorías válidas para descubrir.")
     else:
         mode = str(os.getenv("CENTRAL_INGESTION_ROTATION", "slot")).strip().lower()
-        if mode == "slot":
-            slot = int(time.time() // 7200) % len(DISCOVERY_QUERIES)
-            selected = [DISCOVERY_QUERIES[slot]]
-        else:
-            selected = list(DISCOVERY_QUERIES)
+        selected = _next_discovery_batch() if mode == "slot" else list(DISCOVERY_QUERIES)
     started_at = datetime.now(timezone.utc).isoformat()
 
     def discover_platform(platform):
