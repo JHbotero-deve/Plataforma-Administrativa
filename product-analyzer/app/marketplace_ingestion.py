@@ -165,7 +165,7 @@ def _is_publication_eligible(item):
         return False
     if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"}:
         return False
-    return ((previous - current) / previous * 100) > 40
+    return ((previous - current) / previous * 100) >= 40
 
 
 CATEGORY_FALLBACK_IMAGES = {
@@ -257,7 +257,7 @@ def _enrich_candidate(candidate, platform, category, query):
         discount_status = "not_eligible_offer"
     else:
         discount_pct = round((previous_price - current_price) / previous_price * 100, 2)
-        discount_status = "verified" if discount_pct > 40 else "not_eligible_offer"
+        discount_status = "verified" if discount_pct >= 40 else "not_eligible_offer"
     meta.update({
         "missing_fields": missing,
         "enrichment_status": "complete" if not missing else "partial",
