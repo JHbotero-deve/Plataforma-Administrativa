@@ -316,7 +316,7 @@ def _merge_product(product, existing=None):
     elif previous_price <= price:
         metadata["discount_status"] = "not_eligible_offer"
     else:
-        metadata["discount_status"] = "verified" if ((previous_price - price) / previous_price * 100) > 40 else "not_eligible_offer"
+        metadata["discount_status"] = "verified" if ((previous_price - price) / previous_price * 100) >= 40 else "not_eligible_offer"
     metadata["advertised_discount_pct"] = item["advertised_discount_pct"]
     metadata["missing_fields"] = item["missing_fields"]
     metadata["price_history_points"] = item["price_history_points"]
