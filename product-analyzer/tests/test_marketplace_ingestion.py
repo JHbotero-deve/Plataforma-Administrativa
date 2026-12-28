@@ -135,10 +135,10 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(save.call_args.args[0], [])
         self.assertEqual(save_state.call_args.args[0]["status"], "empty")
 
-    def test_default_automatic_discovery_rotates_one_category_per_two_hour_slot(self):
+    def test_default_automatic_discovery_rotates_from_persisted_category_state(self):
         with (
             patch.dict("os.environ", {"CENTRAL_INGESTION_ROTATION": "slot"}, clear=True),
-            patch.object(marketplace_ingestion.time, "time", return_value=7200 * 3),
+            patch.object(marketplace_ingestion, "get_radar_status", return_value={"last_run": {"categories": ["calzado"]}}),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
             patch.object(marketplace_ingestion, "save_run_state"),
@@ -147,7 +147,40 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(search.call_count, 2)
         self.assertEqual(result["amazon"]["status"], "empty")
         self.assertEqual(result["aliexpress"]["status"], "empty")
-        self.assertEqual(search.call_args_list[0].args[2], marketplace_ingestion.DISCOVERY_QUERIES[3][0])
+        self.assertEqual(search.call_args_list[0].args[2], "accesorios")
+
+    def test_discovery_persists_more_than_eight_products_per_marketplace(self):
+        def search_candidates(platform, query, category, limit):
+            if query != marketplace_ingestion.DISCOVERY_QUERIES[0][1][0]:
+                return []
+            prefix = "A" if platform == "amazon" else "X"
+            return [
+                {
+                    **self.candidate,
+                    "platform": platform,
+                    "external_id": f"{prefix}{index:09d}",
+                    "product_url": (
+                        f"https://www.amazon.com/dp/{prefix}{index:09d}"
+                        if platform == "amazon"
+                        else f"https://www.aliexpress.com/item/{index + 1005000000000000}.html"
+                    ),
+                }
+                for index in range(12)
+            ]
+
+        stored = [
+            {**self.candidate, "platform": platform, "external_id": f"{platform}-{index}", "_new_discovery": True}
+            for platform in ("amazon", "aliexpress")
+            for index in range(12)
+        ]
+        with (
+            patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates),
+            patch.object(marketplace_ingestion, "enrich_product", side_effect=lambda item, force=False: item),
+            patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50, categories=["tecnologia"])
+        self.assertEqual(len(save.call_args.args[0]), 24)
 
 
     def test_search_import_returns_only_new_products_and_counts_existing_updates(self):
