@@ -750,5 +750,17 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(product_sources._category(None, "Juguetes para niños"), "juguetes")
 
 
+    def test_jsonld_previous_price_is_ignored_when_currency_differs(self):
+        response = MagicMock()
+        response.status_code = 200
+        response.text = '''<html><script type="application/ld+json">{"@type":"Product","name":"Producto","offers":{"price":"60","priceCurrency":"USD","priceSpecification":{"price":"100","priceCurrency":"EUR","priceType":"ListPrice"}}}</script></html>'''
+        with patch.object(product_sources.requests, "get", return_value=response):
+            result = product_sources._public_product_page("https://www.amazon.com/dp/B012345678", "amazon")
+        self.assertEqual(result["price"], 60)
+        self.assertEqual(result["currency"], "USD")
+        self.assertIsNone(result["previous_price"])
+        self.assertNotIn("previous_price", result["_field_sources"])
+
+
 if __name__ == "__main__":
     unittest.main()
