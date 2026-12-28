@@ -230,7 +230,9 @@
       const $ = (id) => document.getElementById(id);
 
       const safeUrl = (u) => {
-        try { const x = new URL(u); return x.protocol === "https:" ? x.href : ""; }
+        const x = String(u || "");
+        if (!/^https:\/\//i.test(x)) return "";
+        try { const parsed = new URL(x); return parsed.protocol === "https:" ? parsed.href : ""; }
         catch { return ""; }
       };
 
