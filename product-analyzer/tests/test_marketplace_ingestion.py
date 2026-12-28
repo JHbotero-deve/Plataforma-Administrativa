@@ -18,6 +18,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             "title": "Auriculares Bluetooth",
             "product_url": "https://www.amazon.com/dp/B000000001",
             "price": 29.99,
+            "previous_price": 60.00,
             "currency": "USD",
             "image_url": "https://m.media-amazon.com/images/I/photo.jpg",
             "category": "tecnologia",
@@ -25,6 +26,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
                 "field_sources": {
                     "title": "public_product_page",
                     "price": "public_product_page",
+                    "previous_price": "public_product_page",
                     "currency": "public_product_page",
                     "image_url": "public_product_page",
                     "category": "public_product_page",
@@ -186,7 +188,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertIsNone(result.get("currency"))
         self.assertIsNone(result.get("image_url"))
         self.assertEqual(result["status"], "pending_verification")
-        self.assertEqual(set(result["source_metadata"]["missing_fields"]), {"title", "price", "currency", "image_url", "category"})
+        self.assertEqual(set(result["source_metadata"]["missing_fields"]), {"title", "price", "previous_price", "currency", "image_url", "category"})
 
     def test_radar_store_does_not_synthesize_missing_catalog_fields(self):
         product = {
@@ -232,6 +234,49 @@ class MarketplaceIngestionTests(unittest.TestCase):
         product["source_metadata"]["field_sources"]["image_url"] = "public_product_page"
         product["previous_price"] = 60
         self.assertFalse(marketplace_ingestion._is_publication_eligible(product))
+
+    def test_enrichment_requires_verified_previous_price_and_discount_over_40_percent(self):
+        candidate = {
+            **self.candidate,
+            "previous_price": None,
+            "source_metadata": {"field_sources": {
+                "title": "public_product_page",
+                "price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+                "category": "public_product_page",
+            }},
+        }
+        with patch.object(marketplace_ingestion, "enrich_product", return_value=candidate):
+            missing = marketplace_ingestion._enrich_candidate(candidate, "amazon", "tecnologia", "auriculares")
+        self.assertEqual(missing["status"], "pending_verification")
+        self.assertIn("previous_price", missing["source_metadata"]["missing_fields"])
+        self.assertEqual(missing["source_metadata"]["discount_status"], "unverified")
+        exact_40 = {**self.candidate, "price": 60, "previous_price": 100}
+        with patch.object(marketplace_ingestion, "enrich_product", return_value=exact_40):
+            result = marketplace_ingestion._enrich_candidate(exact_40, "amazon", "tecnologia", "auriculares")
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["source_metadata"]["discount_pct"], 40)
+        self.assertEqual(result["source_metadata"]["discount_status"], "not_eligible_offer")
+        self.assertFalse(marketplace_ingestion._is_publication_eligible(result))
+
+    def test_radar_store_requires_verified_previous_price(self):
+        product = {
+            **self.candidate,
+            "previous_price": None,
+            "source_metadata": {"field_sources": {
+                "title": "public_product_page",
+                "price": "public_product_page",
+                "currency": "public_product_page",
+                "image_url": "public_product_page",
+                "category": "public_product_page",
+            }},
+        }
+        result = radar_store._merge_product(product)
+        self.assertEqual(result["status"], "pending_verification")
+        self.assertIn("previous_price", result["missing_fields"])
+        self.assertEqual(result["source_metadata"]["discount_status"], "unverified")
+
 
 if __name__ == "__main__":
     unittest.main()
