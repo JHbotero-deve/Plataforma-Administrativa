@@ -119,7 +119,7 @@ No inventar imágenes, reseñas, marcas, especificaciones, precios, descuentos, 
 - Fichas detalladas y galerías de imágenes.
 - Panel administrativo con catálogo completo, estado de publicación, calidad de datos, datos de comisión, retiro de productos y reordenamiento de tarjetas.
 - Seguimiento de clics y registro separado de conversiones y comisiones afiliadas atribuidas, aprobadas y pagadas cuando la fuente lo permita.
-- Telegram para recibir enlaces y descubrir productos nuevos directamente en Amazon y AliExpress; Radar los conserva en almacenamiento privado independiente y no escribe en Neon.
+- Radar descubre productos reales de Amazon y AliExpress mediante fuentes públicas permitidas, conserva el historial en Vercel Blob privado y sincroniza los candidatos al catálogo interno de Neon mediante un adaptador unidireccional. La tienda publica automáticamente solo las ofertas que superan la validación comercial y de procedencia; los productos parciales o sin descuento suficiente permanecen en el catálogo interno.
 - Worker independiente para revalidar productos, renovar datos y actualizar el catálogo.
 
 ## Administración
