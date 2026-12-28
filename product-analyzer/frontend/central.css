@@ -23,7 +23,11 @@ body .cta{background:var(--accent);color:var(--accent-ink)}
 .cn-eyebrow{font:700 11px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
 .cn-h1{font:600 clamp(28px,5vw,52px)/1.05 var(--font-display);margin:10px 0 8px;letter-spacing:-.02em;overflow-wrap:anywhere}
 .cn-muted{color:var(--muted)}
-.cn-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;min-width:0}
+.cn-card{background:#e8f4e9;border:1px solid #c8dfcc;border-radius:var(--radius);box-shadow:0 5px 18px rgba(25,70,42,.07);overflow:hidden;min-width:0;color:#173c2b}
+.cn-card .cn-body{background:#e8f4e9;color:#173c2b}
+.cn-card .cn-title{color:#173c2b}
+.cn-card .cn-price{color:#176338}
+.cn-card .cn-media{background:#f5fbf5}
 .cn-pad{padding:20px}
 .cn-grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
 .cn-two{display:grid;gap:22px;grid-template-columns:minmax(280px,420px) minmax(0,1fr);align-items:start;margin:26px 0}
