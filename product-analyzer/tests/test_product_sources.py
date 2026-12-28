@@ -206,6 +206,109 @@ class ProductSourcesTests(unittest.TestCase):
         self.assertEqual(result["source_metadata"]["enrichment_status"], "partial")
         self.assertFalse(result["source_metadata"]["catalog_refresh_verified"])
 
+    def test_unverified_marketplace_fields_are_replaced_by_public_page_data(self):
+        product = {
+            "platform": "amazon",
+            "external_id": "B012345678",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+            "title": "Título tomado del buscador",
+            "price": 59.99,
+            "previous_price": 89.99,
+            "currency": "USD",
+            "image_url": "https://images.example/old.jpg",
+            "category": "tecnologia",
+            "source_metadata": {
+                "enrichment_version": product_sources.ENRICHMENT_VERSION,
+                "field_sources": {
+                    field: "discovery"
+                    for field in ("title", "price", "previous_price", "currency", "image_url", "category")
+                },
+            },
+        }
+        page = {
+            "resolved_url": product["product_url"],
+            "title": "Auriculares reales",
+            "price": 49.99,
+            "previous_price": 79.99,
+            "currency": "USD",
+            "image_url": "https://images.example/real.jpg",
+            "gallery_urls": ["https://images.example/real.jpg"],
+            "category": "tecnologia",
+        }
+        with patch.object(product_sources, "_public_product_page", return_value=page) as fetch:
+            result = product_sources.enrich_product(product)
+        fetch.assert_called_once()
+        self.assertEqual(result["title"], "Auriculares reales")
+        self.assertEqual(result["price"], 49.99)
+        self.assertEqual(result["previous_price"], 79.99)
+        self.assertEqual(result["image_url"], "https://images.example/real.jpg")
+        self.assertTrue(all(
+            result["source_metadata"]["field_sources"][field] == "public_product_page"
+            for field in ("title", "price", "previous_price", "currency", "image_url", "category")
+        ))
+        self.assertEqual(result["source_metadata"]["enrichment_status"], "complete")
+        self.assertNotIn("previous_price", result["source_metadata"]["missing_fields"])
+
+    def test_missing_previous_price_provenance_stays_pending_after_public_refresh(self):
+        product = {
+            "platform": "amazon",
+            "external_id": "B012345678",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+            "title": "Auriculares reales",
+            "price": 49.99,
+            "previous_price": 79.99,
+            "currency": "USD",
+            "image_url": "https://images.example/real.jpg",
+            "category": "tecnologia",
+            "source_metadata": {
+                "enrichment_version": product_sources.ENRICHMENT_VERSION,
+                "field_sources": {
+                    field: "public_product_page"
+                    for field in ("title", "price", "currency", "image_url", "category")
+                },
+            },
+        }
+        page = {
+            "resolved_url": product["product_url"],
+            "title": "Auriculares reales",
+            "price": 49.99,
+            "currency": "USD",
+            "image_url": "https://images.example/real.jpg",
+            "gallery_urls": ["https://images.example/real.jpg"],
+            "category": "tecnologia",
+        }
+        with patch.object(product_sources, "_public_product_page", return_value=page) as fetch:
+            result = product_sources.enrich_product(product)
+        fetch.assert_called_once()
+        self.assertEqual(result["source_metadata"]["enrichment_status"], "partial")
+        self.assertIn("previous_price", result["source_metadata"]["missing_fields"])
+        self.assertNotIn("previous_price", result["source_metadata"]["field_sources"])
+
+    def test_missing_public_field_source_queues_refresh_and_respects_retry_cooldown(self):
+        row = {
+            "title": "Auriculares reales",
+            "current_price": 49.99,
+            "previous_price": 79.99,
+            "currency": "USD",
+            "image_url": "https://images.example/real.jpg",
+            "category": "tecnologia",
+            "catalog_expired": False,
+            "source_metadata": {
+                "enrichment_version": product_sources.ENRICHMENT_VERSION,
+                "enrichment_status": "complete",
+                "field_sources": {
+                    field: "public_product_page"
+                    for field in ("title", "price", "currency", "image_url", "category")
+                },
+            },
+        }
+        self.assertTrue(product_sources._row_needs_public_refresh(row))
+        self.assertTrue(product_sources._row_enrichment_due(row))
+        self.assertTrue(product_sources._row_force_refresh(row))
+        row["source_metadata"]["enrichment_status"] = "partial"
+        row["source_metadata"]["enrichment_retry_after"] = "2999-01-01T00:00:00+00:00"
+        self.assertFalse(product_sources._row_enrichment_due(row))
+
     def test_complete_user_supplied_product_does_not_refetch_page(self):
         product = {
             "platform": "aliexpress",
@@ -255,6 +358,8 @@ class ProductSourcesTests(unittest.TestCase):
         query, parameters = cursor.execute.call_args.args
         self.assertIn("enrichment_version", query)
         self.assertIn("catalog_status", query)
+        self.assertIn("field_sources", query)
+        self.assertIn("previous_price", query)
         self.assertIn("ORDER BY p.is_active DESC", query)
         self.assertEqual(parameters, (str(product_sources.ENRICHMENT_VERSION), 15))
 
