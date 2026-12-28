@@ -334,7 +334,7 @@ def save_products(products, run_state=None):
             existing = records.get(key)
             merged = _merge_product(product, existing)
             records[key] = merged
-            saved.append(merged)
+            saved.append({**merged, "_new_discovery": existing is None})
         ordered = sorted(records.items(), key=lambda pair: pair[1].get("last_seen_at") or "", reverse=True)
         catalog = {"schema_version": 1, "updated_at": _iso(), "products": dict(ordered[:MAX_PRODUCTS])}
         _write_json(CATALOG_PATH, catalog)

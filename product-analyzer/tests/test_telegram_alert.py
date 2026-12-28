@@ -78,10 +78,10 @@ class TelegramCommandTests(unittest.TestCase):
             patch.object(telegram_alert, "_send", send),
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/rellenar"))
-        discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "5")), categories=None)
+        discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "50")), categories=None)
         message = send.call_args.args[2]
-        self.assertIn("Amazon: recibidos 1, guardados en Radar 1", message)
-        self.assertIn("AliExpress: recibidos 0, guardados en Radar 0", message)
+        self.assertIn("Amazon: encontrados 1, nuevos en Radar 0", message)
+        self.assertIn("AliExpress: encontrados 0, nuevos en Radar 0", message)
         self.assertIn("HTTPError: HTTP 403", message)
 
     def test_rellenar_rejects_categories_without_a_public_query(self):
@@ -118,6 +118,37 @@ class TelegramCommandTests(unittest.TestCase):
         with patch.object(telegram_alert, "_search_and_publish", return_value=True) as discover:
             self.assertTrue(telegram_alert._handle("token", "chat", "/descubrir calzado|tenis"))
         discover.assert_called_once_with("token", "chat", "calzado|tenis", platforms=("amazon", "aliexpress"))
+
+    def test_discover_category_uses_multi_query_marketplace_ingestion(self):
+        send = MagicMock(return_value=True)
+        outcome = {
+            "amazon": {"received": 3, "saved_to_radar": 3, "newly_discovered": 2, "updated": 1, "verified_and_saved": 1, "pending_public_verification": 1, "status": "partial", "products": []},
+            "aliexpress": {"received": 2, "saved_to_radar": 2, "newly_discovered": 2, "updated": 0, "verified_and_saved": 0, "pending_public_verification": 2, "status": "pending_verification", "products": []},
+        }
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=outcome) as discover,
+            patch.object(telegram_alert, "_send", send),
+            patch.object(telegram_alert, "_search_and_publish") as single_query,
+        ):
+            self.assertTrue(telegram_alert._handle("token", "chat", "/descubrir hogar"))
+        discover.assert_called_once_with(target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "50")), categories=["hogar"])
+        single_query.assert_not_called()
+        self.assertIn("nuevos en Radar 2", send.call_args.args[2])
+        self.assertIn("actualizados 1", send.call_args.args[2])
+
+    def test_manual_url_import_never_publishes_to_store(self):
+        product = {"platform": "amazon", "external_id": "B000000001", "title": "Auriculares", "product_url": "https://www.amazon.com/dp/B000000001", "status": "verified"}
+        with (
+            patch.object(telegram_alert, "import_url", return_value=product),
+            patch.object(telegram_alert, "enrich_product", return_value=product),
+            patch.object(telegram_alert, "save_products", return_value=[{**product, "_new_discovery": True}]) as save,
+        ):
+            result, payload, score = telegram_alert._add_url(product["product_url"])
+        self.assertEqual(result, "B000000001")
+        self.assertEqual(payload["discovery_status"], "new")
+        self.assertNotIn("_new_discovery", payload)
+        self.assertIsNone(score)
+        save.assert_called_once()
 
     def test_search_matches_radar_catalog(self):
         products = [{"title": "Zapato", "category": "calzado"}]
@@ -186,7 +217,7 @@ class TelegramCommandTests(unittest.TestCase):
         self.assertEqual(result, "QUEUED")
         self.assertTrue(payload["queued"])
         self.assertEqual(payload["url"], "https://www.amazon.com/dp/B000000001")
-        self.assertIs(payload["product"], product)
+        self.assertEqual(payload["product"], product)
         self.assertIsNone(score)
         self.assertIsNone(import_mock.call_args.kwargs["currency"])
         save.assert_called_once_with([product])
@@ -366,7 +397,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar auriculares"))
         search.assert_called_once_with(
             "auriculares",
-            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "8")),
+            limit=int(os.getenv("CENTRAL_BOT_PUBLISH_LIMIT", "50")),
             category="accesorios",
             platforms=("amazon", "aliexpress"),
         )
