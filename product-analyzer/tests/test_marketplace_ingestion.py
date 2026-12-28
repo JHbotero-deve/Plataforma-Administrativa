@@ -333,5 +333,96 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["source_metadata"]["discount_status"], "unverified")
 
 
+    def test_radar_verified_products_are_imported_and_published_to_catalog(self):
+        product = {
+            **self.candidate,
+            "status": "verified",
+            "last_seen_at": "2026-12-28T20:00:00+00:00",
+            "source_metadata": {
+                "field_sources": {
+                    "title": "public_product_page",
+                    "price": "public_product_page",
+                    "previous_price": "public_product_page",
+                    "currency": "public_product_page",
+                    "image_url": "public_product_page",
+                    "category": "public_product_page",
+                },
+                "missing_fields": [],
+            },
+        }
+        connection = __import__("unittest").mock.MagicMock()
+        saved = {
+            "id": 42,
+            "title": product["title"],
+            "current_price": product["price"],
+            "previous_price": product["previous_price"],
+            "currency": product["currency"],
+            "image_url": product["image_url"],
+            "source_metadata": product["source_metadata"],
+            "product_url": product["product_url"],
+            "affiliate_url": product["product_url"],
+            "platform": "amazon",
+            "category": "tecnologia",
+        }
+        connection.cursor.return_value.__enter__.return_value.fetchone.side_effect = [None, saved]
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product", return_value=42) as upsert,
+            patch("pricing.publish_catalog_product", return_value={"publication_type": "offer"}) as publish,
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["imported"], 1)
+        self.assertEqual(result["published"], 1)
+        upsert.assert_called_once()
+        publish.assert_called_once()
+        connection.commit.assert_called_once()
+        connection.close.assert_called_once()
+
+    def test_radar_partial_products_enter_internal_catalog_without_publication(self):
+        product = {
+            **self.candidate,
+            "status": "pending_verification",
+            "previous_price": None,
+            "source_metadata": {
+                "field_sources": {"title": "public_product_page", "price": "public_product_page"},
+                "missing_fields": ["previous_price", "currency", "image_url", "category"],
+            },
+        }
+        connection = __import__("unittest").mock.MagicMock()
+        connection.cursor.return_value.__enter__.return_value.fetchone.return_value = None
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product", return_value=43) as upsert,
+            patch("pricing.publish_catalog_product") as publish,
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["imported"], 1)
+        self.assertEqual(result["published"], 0)
+        upsert.assert_called_once()
+        publish.assert_not_called()
+        sql_calls = connection.cursor.return_value.__enter__.return_value.execute.call_args_list
+        self.assertTrue(any("is_published = FALSE" in call.args[0] for call in sql_calls))
+
+    def test_scheduled_discovery_uses_multiple_queries_for_each_rotating_category(self):
+        with (
+            patch.dict("os.environ", {"CENTRAL_CATEGORY_QUERY_LIMIT": "3", "CENTRAL_INGESTION_ROTATION": "slot"}),
+            patch.object(marketplace_ingestion, "_next_discovery_batch", return_value=[
+                ("tecnologia", ["consulta uno", "consulta dos", "consulta tres"])
+            ]),
+            patch.object(marketplace_ingestion, "_enabled_platforms", return_value=("amazon", "aliexpress")),
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
+            patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={
+                "status": "no_products", "imported": 0, "published": 0, "skipped": 0,
+                "errors": [], "platforms": {},
+            }),
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50)
+        self.assertEqual(search.call_count, 6)
+        self.assertIn("catalog_sync", result)
+
+
 if __name__ == "__main__":
     unittest.main()
