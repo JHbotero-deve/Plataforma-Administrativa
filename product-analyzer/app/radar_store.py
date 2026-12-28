@@ -14,7 +14,7 @@ CATALOG_PATH = "radar/catalog.json"
 STATE_PATH = "radar/state/latest.json"
 LOCK_PATH = "radar/locks/catalog.json"
 VERIFIED_SOURCES = {"public_product_page", "user"}
-MAX_PRODUCTS = 1000
+MAX_PRODUCTS = 10000
 MAX_HISTORY = 300
 LOCK_MAX_AGE = timedelta(minutes=20)
 MIN_HISTORY_INTERVAL = timedelta(hours=2)
