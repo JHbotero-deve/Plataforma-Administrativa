@@ -62,5 +62,12 @@ class ProductUpsertTests(unittest.TestCase):
         self.assertIn("ELSE EXCLUDED.source_metadata", query)
 
 
+    def test_radar_refresh_preserves_manual_publication_overrides(self):
+        query = self._run_upsert({"metadata_source": "central_radar"})
+        self.assertIn("products.source_metadata ? 'admin_card_overrides'", query)
+        self.assertIn("'{admin_card_overrides}'", query)
+        self.assertIn("products.source_metadata->'admin_card_overrides'", query)
+
+
 if __name__ == "__main__":
     unittest.main()

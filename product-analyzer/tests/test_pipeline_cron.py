@@ -72,5 +72,22 @@ class PipelineCronTests(unittest.TestCase):
         run_job.assert_called_once_with("pipeline", include_result=True)
 
 
+    def test_radar_cron_reports_partial_when_catalog_sync_fails(self):
+        result = {
+            "catalog_sync": {"status": "error", "errors": ["Neon: OperationalError"]},
+            "amazon": {"status": "completed"},
+            "aliexpress": {"status": "completed"},
+        }
+        telegram = {"status": "sent", "sent": 1, "failed": 0, "pending": 0}
+        with (
+            patch.dict("os.environ", {"CRON_SECRET": "expected"}),
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value=result),
+            patch("marketplace_ingestion.notify_pending_telegram_products", return_value=telegram),
+        ):
+            response = api.radar_cron("Bearer expected")
+        self.assertEqual(response["status"], "partial")
+        self.assertEqual(response["results"], result)
+
+
 if __name__ == "__main__":
     unittest.main()

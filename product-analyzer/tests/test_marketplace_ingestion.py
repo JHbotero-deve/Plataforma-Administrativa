@@ -1,7 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 APP_PATH = Path(__file__).resolve().parents[1] / "app"
 sys.path.insert(0, str(APP_PATH))
@@ -57,7 +57,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result, {"status": "not_configured", "sent": 0, "failed": 0, "pending": 1})
         send.assert_not_called()
 
-    def test_discovery_stores_partial_and_verified_products_outside_neon(self):
+    def test_discovery_persists_candidates_before_catalog_sync(self):
         stored = [{**self.candidate, "status": "verified", "missing_fields": [], "_new_discovery": True}]
         def search_candidates(platform, query, category, limit):
             return [self.candidate] if platform == "amazon" and query == "accesorios electronicos" else []
@@ -66,10 +66,12 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates) as search,
             patch.object(marketplace_ingestion, "enrich_product", return_value=self.candidate),
             patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "completed", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}),
             patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
-        self.assertEqual(search.call_count, 6)
+        self.assertEqual(search.call_count, 12)
         self.assertTrue(all(call.args[2] == "tecnologia" for call in search.call_args_list))
         self.assertEqual(result["amazon"]["received"], 1)
         self.assertEqual(result["amazon"]["saved_to_radar"], 1)
@@ -90,6 +92,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=fail_amazon),
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "no_products", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}),
             patch.object(marketplace_ingestion, "save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
@@ -103,6 +107,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "no_products", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}),
             patch.object(marketplace_ingestion, "save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
@@ -163,10 +169,12 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "get_radar_last_run", return_value={"categories": ["calzado"]}),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "no_products", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}),
             patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5)
-        self.assertEqual(search.call_count, 2)
+        self.assertEqual(search.call_count, 10)
         self.assertEqual(result["amazon"]["status"], "empty")
         self.assertEqual(result["aliexpress"]["status"], "empty")
         self.assertEqual(search.call_args_list[0].args[2], "accesorios")
@@ -199,6 +207,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "_search_candidates", side_effect=search_candidates),
             patch.object(marketplace_ingestion, "enrich_product", side_effect=lambda item, force=False: item),
             patch.object(marketplace_ingestion, "save_products", return_value=stored) as save,
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "completed", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}),
             patch.object(marketplace_ingestion, "save_run_state"),
         ):
             marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50, categories=["tecnologia"])
@@ -219,13 +229,16 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["status"], "updated")
         self.assertEqual(result["products"], [])
 
-    def test_discovery_never_publishes_to_store(self):
+    def test_discovery_delegates_publication_to_catalog_sync_adapter(self):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "no_products", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}) as sync,
             patch.object(marketplace_ingestion, "save_run_state"),
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50, categories=["tecnologia"])
+        sync.assert_called_once()
         self.assertEqual(result["amazon"]["published"], 0)
         self.assertEqual(result["aliexpress"]["published"], 0)
 
@@ -312,8 +325,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
             result = marketplace_ingestion._enrich_candidate(exact_40, "amazon", "tecnologia", "auriculares")
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["source_metadata"]["discount_pct"], 40)
-        self.assertEqual(result["source_metadata"]["discount_status"], "not_eligible_offer")
-        self.assertFalse(marketplace_ingestion._is_publication_eligible(result))
+        self.assertEqual(result["source_metadata"]["discount_status"], "verified")
+        self.assertTrue(marketplace_ingestion._is_publication_eligible(result))
 
     def test_radar_store_requires_verified_previous_price(self):
         product = {
@@ -331,6 +344,189 @@ class MarketplaceIngestionTests(unittest.TestCase):
         self.assertEqual(result["status"], "pending_verification")
         self.assertIn("previous_price", result["missing_fields"])
         self.assertEqual(result["source_metadata"]["discount_status"], "unverified")
+
+
+    def test_radar_verified_products_are_imported_and_published_to_catalog(self):
+        product = {
+            **self.candidate,
+            "status": "verified",
+            "last_seen_at": "2026-12-28T20:00:00+00:00",
+            "source_metadata": {
+                "field_sources": {
+                    "title": "public_product_page",
+                    "price": "public_product_page",
+                    "previous_price": "public_product_page",
+                    "currency": "public_product_page",
+                    "image_url": "public_product_page",
+                    "category": "public_product_page",
+                },
+                "missing_fields": [],
+            },
+        }
+        connection = MagicMock()
+        saved = {
+            "id": 42,
+            "title": product["title"],
+            "current_price": product["price"],
+            "previous_price": product["previous_price"],
+            "currency": product["currency"],
+            "image_url": product["image_url"],
+            "source_metadata": product["source_metadata"],
+            "product_url": product["product_url"],
+            "affiliate_url": product["product_url"],
+            "platform": "amazon",
+            "category": "tecnologia",
+        }
+        connection.cursor.return_value.__enter__.return_value.fetchone.side_effect = [None, saved]
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product", return_value=42) as upsert,
+            patch("pricing.publish_catalog_product", return_value={"publication_type": "offer"}) as publish,
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["imported"], 1)
+        self.assertEqual(result["published"], 1)
+        upsert.assert_called_once()
+        publish.assert_called_once()
+        connection.commit.assert_called_once()
+        connection.close.assert_called_once()
+
+
+    def test_radar_sync_does_not_duplicate_unchanged_price_history(self):
+        product = {
+            **self.candidate,
+            "status": "verified",
+            "source_metadata": {
+                "field_sources": {
+                    "title": "public_product_page",
+                    "price": "public_product_page",
+                    "previous_price": "public_product_page",
+                    "currency": "public_product_page",
+                    "image_url": "public_product_page",
+                    "category": "public_product_page",
+                },
+                "missing_fields": [],
+            },
+        }
+        connection = MagicMock()
+        saved = {
+            "id": 44, "title": product["title"], "current_price": product["price"],
+            "previous_price": product["previous_price"], "currency": product["currency"],
+            "image_url": product["image_url"], "source_metadata": product["source_metadata"],
+            "product_url": product["product_url"], "affiliate_url": product["product_url"],
+            "platform": "amazon", "category": "tecnologia",
+        }
+        connection.cursor.return_value.__enter__.return_value.fetchone.side_effect = [
+            {"current_price": product["price"]}, saved
+        ]
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product", return_value=44) as upsert,
+            patch("pricing.publish_catalog_product", return_value={"publication_type": "offer"}),
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["published"], 1)
+        self.assertIsNone(upsert.call_args.args[3]["price"])
+
+
+
+    def test_radar_does_not_import_search_snippet_as_real_product_title(self):
+        product = {
+            **self.candidate,
+            "source_metadata": {
+                "field_sources": {"title": "discovery"},
+                "missing_fields": ["title", "price", "previous_price"],
+            },
+        }
+        connection = MagicMock()
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product") as upsert,
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["imported"], 0)
+        self.assertEqual(result["skipped"], 1)
+        upsert.assert_not_called()
+        connection.close.assert_called_once()
+
+
+    def test_radar_partial_products_enter_internal_catalog_without_publication(self):
+        product = {
+            **self.candidate,
+            "status": "pending_verification",
+            "previous_price": None,
+            "source_metadata": {
+                "field_sources": {"title": "public_product_page", "price": "public_product_page"},
+                "missing_fields": ["previous_price", "currency", "image_url", "category"],
+            },
+        }
+        connection = MagicMock()
+        connection.cursor.return_value.__enter__.return_value.fetchone.return_value = None
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product", return_value=43) as upsert,
+            patch("pricing.publish_catalog_product") as publish,
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["imported"], 1)
+        self.assertEqual(result["published"], 0)
+        upsert.assert_called_once()
+        publish.assert_not_called()
+        sql_calls = connection.cursor.return_value.__enter__.return_value.execute.call_args_list
+        self.assertTrue(any("is_published = FALSE" in call.args[0] for call in sql_calls))
+
+    def test_scheduled_discovery_uses_multiple_queries_for_each_rotating_category(self):
+        with (
+            patch.dict("os.environ", {"CENTRAL_CATEGORY_QUERY_LIMIT": "6", "CENTRAL_INGESTION_ROTATION": "slot"}),
+            patch.object(marketplace_ingestion, "_next_discovery_batch", return_value=[
+                ("tecnologia", ["consulta uno", "consulta dos", "consulta tres", "consulta cuatro", "consulta cinco", "consulta seis"])
+            ]),
+            patch.object(marketplace_ingestion, "_enabled_platforms", return_value=("amazon", "aliexpress")),
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
+            patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={
+                "status": "no_products", "imported": 0, "published": 0, "skipped": 0,
+                "errors": [], "platforms": {},
+            }),
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50)
+        self.assertEqual(search.call_count, 12)
+        self.assertEqual({call.args[3] for call in search.call_args_list}, {9})
+        self.assertIn("catalog_sync", result)
+
+
+    def test_scheduled_discovery_syncs_existing_backlog_and_current_products(self):
+        old_product = {**self.candidate, "external_id": "B000000002"}
+        new_product = {**self.candidate, "external_id": "B000000003"}
+        captured = {}
+        def capture(products):
+            captured["products"] = products
+            return {
+                "status": "completed", "imported": len(products), "published": 0, "skipped": 0,
+                "errors": [], "platforms": {},
+            }
+
+        with (
+            patch.dict("os.environ", {"CENTRAL_INGESTION_ROTATION": "slot"}),
+            patch.object(marketplace_ingestion, "_next_discovery_batch", return_value=[("tecnologia", ["auriculares"])]),
+            patch.object(marketplace_ingestion, "_enabled_platforms", return_value=("amazon",)),
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
+            patch.object(marketplace_ingestion, "save_products", return_value=[new_product]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[old_product]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", side_effect=capture),
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50)
+        keys = {(item["platform"], item["external_id"]) for item in captured["products"]}
+        self.assertIn(("amazon", "B000000002"), keys)
+        self.assertIn(("amazon", "B000000003"), keys)
 
 
 if __name__ == "__main__":

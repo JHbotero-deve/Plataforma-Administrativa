@@ -14,7 +14,9 @@ from product_sources import enrich_product, _is_placeholder_title, _is_placehold
 from public_marketplace_search import search_public_marketplace
 from radar_store import (
     get_last_run_state as get_radar_last_run,
+    get_pending_catalog_products,
     get_pending_telegram_products,
+    mark_catalog_sync,
     save_products,
     save_run_state,
 )
@@ -163,7 +165,7 @@ def _is_publication_eligible(item):
         return False
     if not re.fullmatch(r"[A-Z]{3}", currency) or currency in {"UNK", "N/D"}:
         return False
-    return ((previous - current) / previous * 100) > 40
+    return ((previous - current) / previous * 100) >= 40
 
 
 CATEGORY_FALLBACK_IMAGES = {
@@ -255,7 +257,7 @@ def _enrich_candidate(candidate, platform, category, query):
         discount_status = "not_eligible_offer"
     else:
         discount_pct = round((previous_price - current_price) / previous_price * 100, 2)
-        discount_status = "verified" if discount_pct > 40 else "not_eligible_offer"
+        discount_status = "verified" if discount_pct >= 40 else "not_eligible_offer"
     meta.update({
         "missing_fields": missing,
         "enrichment_status": "complete" if not missing else "partial",
@@ -449,6 +451,137 @@ def notify_pending_telegram_products():
     return {"status": "partial" if failed else "sent", "sent": sent, "failed": failed, "pending": remaining}
 
 
+def sync_radar_products_to_catalog(products):
+    """Copia candidatos reales de Radar al catálogo interno y publica solo ofertas elegibles."""
+    from db import get_connection, upsert_product
+    from pricing import publish_catalog_product
+
+    summary = {
+        "status": "no_products",
+        "imported": 0,
+        "published": 0,
+        "skipped": 0,
+        "errors": [],
+        "platforms": {
+            "amazon": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
+            "aliexpress": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
+        },
+    }
+    candidates = [dict(item) for item in (products or []) if isinstance(item, dict)]
+    if not candidates:
+        return summary
+    sync_updates = []
+    try:
+        conn = get_connection()
+    except Exception as exc:
+        summary["status"] = "error"
+        summary["errors"].append(f"Neon: {type(exc).__name__}")
+        return summary
+
+    try:
+        for product in candidates:
+            platform = str(product.get("platform") or "").strip().lower()
+            platform_result = summary["platforms"].get(platform)
+            if not _valid_candidate(product) or platform_result is None:
+                summary["skipped"] += 1
+                if platform_result is not None:
+                    platform_result["skipped"] += 1
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "invalid_product_url_or_id"})
+                continue
+            title = str(product.get("title") or "").strip()
+            metadata = product.get("source_metadata") if isinstance(product.get("source_metadata"), dict) else {}
+            field_sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+            if not title or _is_placeholder_title(title) or field_sources.get("title") not in {"public_product_page", "user"}:
+                summary["skipped"] += 1
+                platform_result["skipped"] += 1
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "title_not_verified"})
+                continue
+            category = str(product.get("category") or "otros").strip().lower()
+            if category not in CATEGORY_FALLBACK_IMAGES:
+                category = "otros"
+            db_product = dict(product)
+            db_product["title"] = title
+            db_product["product_url"] = str(product.get("product_url") or product.get("url") or "").strip()
+            db_product["price"] = product.get("price") if product.get("price") is not None else product.get("current_price")
+            db_product["gallery_urls"] = product.get("gallery_urls") or product.get("image_gallery") or []
+            db_product["currency"] = product.get("currency") or "UNK"
+            metadata = dict(product.get("source_metadata") or {})
+            metadata["catalog_origin"] = "central_radar"
+            metadata["radar_last_seen_at"] = product.get("last_seen_at")
+            db_product["source_metadata"] = metadata
+            try:
+                incoming_price = db_product.get("price")
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT p.current_price
+                        FROM products p
+                        JOIN platforms pl ON pl.id = p.platform_id
+                        WHERE LOWER(pl.name) = LOWER(%s) AND p.external_id = %s
+                        """,
+                        (platform, str(product.get("external_id") or "")),
+                    )
+                    existing = cur.fetchone()
+                if existing and incoming_price is not None:
+                    try:
+                        if float(existing.get("current_price")) == float(incoming_price):
+                            db_product["price"] = None
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                product_id = upsert_product(conn, platform, category, db_product)
+                summary["imported"] += 1
+                platform_result["imported"] += 1
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "synced"})
+                if _is_publication_eligible(product):
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT p.id, p.title, p.current_price, p.previous_price, p.currency,
+                                   p.image_url, p.source_metadata, p.product_url, p.affiliate_url,
+                                   pl.name AS platform, c.name AS category
+                            FROM products p
+                            JOIN platforms pl ON pl.id = p.platform_id
+                            LEFT JOIN categories c ON c.id = p.category_id
+                            WHERE p.id = %s
+                            """,
+                            (product_id,),
+                        )
+                        saved_product = cur.fetchone()
+                    if saved_product and publish_catalog_product(
+                        conn, product_id, saved_product, product.get("opportunity_score"), commit=False
+                    ):
+                        summary["published"] += 1
+                        platform_result["published"] += 1
+                else:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "UPDATE published_cards SET is_published = FALSE, updated_at = NOW() WHERE product_id = %s",
+                            (product_id,),
+                        )
+                conn.commit()
+            except Exception as exc:
+                conn.rollback()
+                error = f"{platform}:{product.get('external_id')}: {type(exc).__name__}"
+                summary["errors"].append(error)
+                platform_result["errors"].append(error)
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "failed", "error": error})
+                logger.exception("[radar-catalog-sync] fallo al importar producto %s", product.get("external_id"))
+    finally:
+        conn.close()
+
+    try:
+        mark_catalog_sync(sync_updates)
+    except Exception as exc:
+        error = f"Radar sync state: {type(exc).__name__}"
+        summary["errors"].append(error)
+        summary["status"] = "partial" if summary["imported"] else "error"
+    if summary["errors"]:
+        summary["status"] = "partial" if summary["imported"] else "error"
+    elif summary["imported"]:
+        summary["status"] = "completed"
+    return summary
+
+
 def run_marketplace_ingestion(target_per_platform=40, categories=None):
     target = _limit(target_per_platform)
     if categories:
@@ -467,15 +600,16 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         candidates = []
         for category, queries in selected:
             query_list = list(queries) if isinstance(queries, (list, tuple)) else [queries]
-            query_cap = 1 if not categories else max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "3"))))
+            query_cap = max(1, min(6, int(os.getenv("CENTRAL_CATEGORY_QUERY_LIMIT", "6"))))
             query_list = query_list[:query_cap]
+            per_query_target = max(1, math.ceil(target / max(1, len(query_list))))
             cat_found = []
             for query in query_list:
                 remaining = target - len(cat_found)
                 if remaining <= 0:
                     break
                 try:
-                    found = _search_candidates(platform, query, category, remaining)
+                    found = _search_candidates(platform, query, category, min(remaining, per_query_target))
                     received += len(found)
                     cat_found.extend((category, query, candidate) for candidate in found)
                 except Exception as exc:
@@ -527,6 +661,33 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         "platforms": result,
         "errors": [error for values in errors_by_platform.values() for error in values],
     })
+    pending_error = None
+    try:
+        pending_catalog = get_pending_catalog_products(limit=200)
+    except Exception as exc:
+        pending_catalog = []
+        pending_error = f"Radar queue: {type(exc).__name__}"
+        logger.exception("[radar-catalog-sync] no se pudo recuperar la cola pendiente")
+    sync_by_key = {}
+    for item in pending_catalog + stored:
+        key = (str(item.get("platform") or "").lower(), str(item.get("external_id") or "").strip())
+        if key[0] and key[1]:
+            sync_by_key[key] = item
+    try:
+        catalog_sync = sync_radar_products_to_catalog(list(sync_by_key.values()))
+    except Exception as exc:
+        logger.exception("[radar-catalog-sync] error inesperado durante la sincronización")
+        catalog_sync = {
+            "status": "error", "imported": 0, "published": 0, "skipped": 0,
+            "errors": [f"Catalog sync: {type(exc).__name__}"],
+            "platforms": {
+                "amazon": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
+                "aliexpress": {"imported": 0, "published": 0, "skipped": 0, "errors": []},
+            },
+        }
+    if pending_error:
+        catalog_sync.setdefault("errors", []).append(pending_error)
+        catalog_sync["status"] = "partial" if catalog_sync.get("imported") else "error"
     for platform in tuple(result.keys()):
         rows = [dict(item) for item in stored if item.get("platform") == platform]
         new_rows = []
@@ -544,11 +705,16 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
         result[platform]["newly_discovered"] = len(new_rows)
         result[platform]["updated"] = updated_count
         result[platform]["eligible_offers"] = sum(1 for item in new_rows if _is_publication_eligible(item))
-        result[platform]["published"] = 0
+        platform_sync = catalog_sync["platforms"].get(platform, {})
+        result[platform]["catalog_imported"] = platform_sync.get("imported", 0)
+        result[platform]["published"] = platform_sync.get("published", 0)
+        result[platform]["catalog_skipped"] = platform_sync.get("skipped", 0)
+        result[platform]["catalog_sync_errors"] = platform_sync.get("errors", [])
         result[platform]["products"] = new_rows
         result[platform]["errors"] = errors_by_platform[platform]
         result[platform]["status"] = _status(result[platform]["received"], len(rows), result[platform]["errors"], verified)
     all_errors = [f"{platform}: {error}" for platform, values in errors_by_platform.items() for error in values]
+    all_errors.extend(catalog_sync.get("errors") or [])
     has_verified = any(item["verified_and_saved"] for item in result.values())
     has_saved = any(item["saved_to_radar"] for item in result.values())
     has_errors = bool(all_errors)
@@ -576,4 +742,5 @@ def run_marketplace_ingestion(target_per_platform=40, categories=None):
             platform, item["received"], item["saved_to_radar"], item["verified_and_saved"],
             item["pending_public_verification"], item["status"],
         )
+    result["catalog_sync"] = {key: value for key, value in catalog_sync.items() if key != "platforms"}
     return result

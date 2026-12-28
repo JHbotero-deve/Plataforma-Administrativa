@@ -335,6 +335,12 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(update.args[1][0], "Producto verificado")
         self.assertEqual(update.args[1][1], "Texto editado")
         self.assertEqual(update.args[1][8], "#112233")
+        override_update = next(
+            call for call in cursor.execute.call_args_list
+            if "admin_card_overrides" in call.args[0]
+        )
+        self.assertIn('"subtitle": "Texto editado"', override_update.args[1][0])
+        self.assertIn('"footer": "Nuevo pie"', override_update.args[1][0])
         connection.commit.assert_called_once()
 
     def test_retiring_a_publication_hides_it_without_deleting_the_card(self):

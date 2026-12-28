@@ -316,7 +316,7 @@ def _merge_product(product, existing=None):
     elif previous_price <= price:
         metadata["discount_status"] = "not_eligible_offer"
     else:
-        metadata["discount_status"] = "verified" if ((previous_price - price) / previous_price * 100) > 40 else "not_eligible_offer"
+        metadata["discount_status"] = "verified" if ((previous_price - price) / previous_price * 100) >= 40 else "not_eligible_offer"
     metadata["advertised_discount_pct"] = item["advertised_discount_pct"]
     metadata["missing_fields"] = item["missing_fields"]
     metadata["price_history_points"] = item["price_history_points"]
@@ -426,6 +426,66 @@ def get_pending_telegram_products(limit=20):
             pending.append(item)
     pending.sort(key=lambda item: (item.get("first_seen_at") or "", item.get("platform") or "", item.get("external_id") or ""))
     return pending[:max(1, min(100, int(limit or 20)))]
+
+
+
+def get_pending_catalog_products(limit=200):
+    """Devuelve productos de Radar que aún no se han sincronizado al catálogo interno."""
+    catalog = _read_json(CATALOG_PATH, {"products": {}})
+    records = catalog.get("products") if isinstance(catalog, dict) else {}
+    pending = []
+    for item in records.values() if isinstance(records, dict) else []:
+        if not item.get("product_url"):
+            continue
+        metadata = item.get("source_metadata") if isinstance(item.get("source_metadata"), dict) else {}
+        sync = metadata.get("catalog_sync") if isinstance(metadata.get("catalog_sync"), dict) else {}
+        field_sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+        retry_title = (
+            sync.get("status") == "skipped"
+            and sync.get("last_error") == "title_not_verified"
+            and field_sources.get("title") in VERIFIED_SOURCES
+        )
+        if sync.get("status") not in {"synced", "skipped"} or retry_title:
+            pending.append(item)
+    pending.sort(key=lambda item: (item.get("first_seen_at") or "", item.get("platform") or "", item.get("external_id") or ""))
+    return pending[:max(1, min(500, int(limit or 200)))]
+
+
+def mark_catalog_sync(updates):
+    """Registra en Radar el resultado de cada intento de sincronización con Neon."""
+    incoming = [dict(item) for item in (updates or []) if isinstance(item, dict)]
+    if not incoming:
+        return 0
+    updated = 0
+    with _write_lock():
+        catalog = _read_json(CATALOG_PATH, {"schema_version": 1, "products": {}})
+        records = catalog.get("products") if isinstance(catalog, dict) else {}
+        if not isinstance(records, dict):
+            return 0
+        for entry in incoming:
+            key = _product_key(entry)
+            if not key or key not in records:
+                continue
+            product = records[key]
+            metadata = dict(product.get("source_metadata") or {})
+            previous = dict(metadata.get("catalog_sync") or {})
+            status = str(entry.get("status") or "failed")
+            sync = {
+                "status": status,
+                "attempts": int(previous.get("attempts") or 0) + 1,
+                "last_attempt_at": _iso(),
+            }
+            if status == "synced":
+                sync["synced_at"] = sync["last_attempt_at"]
+            elif entry.get("error"):
+                sync["last_error"] = str(entry["error"])[:160]
+            metadata["catalog_sync"] = sync
+            product["source_metadata"] = metadata
+            updated += 1
+        if updated:
+            catalog["updated_at"] = _iso()
+            _write_json(CATALOG_PATH, catalog)
+    return updated
 
 
 def mark_telegram_notification(platform, external_id, sent, error=None):

@@ -26,8 +26,10 @@ La meta histórica de referencia de comisión es de $30.000 a $40.000 COP por ve
 - Mantener URL original, URL normalizada/resuelta y, cuando corresponda, URL de afiliado.
 - No usar Neon para descubrir, buscar, seleccionar, deduplicar, completar ni decidir qué productos envía Telegram.
 - No leer el catálogo de la aplicación para alimentar el Radar.
-- No escribir ni duplicar automáticamente productos en el catálogo de la aplicación.
-- Neon queda fuera del ciclo autónomo de detección. Una futura integración con la aplicación deberá ser explícita, separada y opcional; nunca será requisito para que el Radar funcione.
+- Después de persistir los resultados en Radar, sincronizar los candidatos reales al catálogo interno de Neon mediante el adaptador explícito `sync_radar_products_to_catalog`.
+- La sincronización es unidireccional: Radar conserva su almacenamiento e historial privado; Neon no se usa para descubrir, buscar, seleccionar ni deduplicar candidatos.
+- Importar también productos parciales con título real y URL individual para revisión interna; nunca publicarlos hasta que todos los datos requeridos y el descuento estén verificados.
+- La publicación automática respeta `storefront_excluded` y no debe volver a publicar tarjetas retiradas por administración.
 - No realizar llamadas a APIs privadas/de marketplace que el proyecto no tenga autorizadas. La ausencia de credenciales no debe simularse como acceso oficial.
 - No eludir CAPTCHA, autenticación, bloqueos, controles técnicos ni límites de las plataformas. Respetar términos, políticas y restricciones aplicables.
 - Si una tienda o buscador no entrega datos, registrar el dato como no disponible y programar reintento razonable; no completar con valores inventados.
@@ -102,7 +104,7 @@ Comandos objetivo:
 - `/buscar <término>`: iniciar búsqueda directa en Amazon y AliExpress.
 - `/amazon <término>`: buscar directamente en Amazon.
 - `/aliexpress <término>`: buscar directamente en AliExpress.
-- `/rellenar`: ejecutar descubrimiento directo y completar datos faltantes desde las URLs originales, sin leer ni escribir Neon.
+- `/rellenar`: ejecutar descubrimiento directo y completar datos faltantes desde las URLs originales, sin leer Neon para obtener resultados. Los candidatos se guardan primero en Radar y después se sincronizan al catálogo interno mediante el adaptador explícito.
 - `/estado`: mostrar última ejecución, próxima ejecución, antigüedad del ciclo, productos encontrados, verificados, pendientes y errores del agente.
 - `/top`: mostrar oportunidades calculadas por el Radar desde su propio almacenamiento, no desde el catálogo de la aplicación.
 
@@ -136,10 +138,12 @@ El mecanismo de persistencia debe sobrevivir reinicios y despliegues. No usar ar
 - **Scoring:** calcula descuento, comisión potencial y prioridad por separado.
 - **Deduplication:** evita registros y notificaciones repetidas.
 - **Radar storage:** conserva productos, historial y estado del agente fuera de Neon.
-- **Telegram adapter:** recibe comandos y entrega resultados.
-- **Observability:** registra ejecución, errores, métricas y próxima ejecución.
+- **Catalog sync adapter:** copia los candidatos de Radar al catálogo interno de Neon sin usar Neon como fuente de descubrimiento; conserva procedencia y evita duplicar eventos de precio cuando el valor no cambia.
+- **Automatic publication:** publica en la tienda solo ofertas verificadas que superan el 40 % y todas las validaciones; retira automáticamente las que dejan de cumplirlas, salvo exclusiones administrativas.
+- **Telegram adapter:** recibe comandos y entrega resultados desde el almacenamiento de Radar.
+- **Observability:** registra ejecución, sincronización, publicaciones, errores, métricas y próxima ejecución.
 
-Telegram no ejecuta consultas SQL del catálogo. El agente no importa el catálogo de Central. La aplicación web y el Radar son componentes separados; cualquier intercambio futuro debe ser una integración explícita, con contrato y autorización propios.
+Telegram no consulta Neon para responder búsquedas o comandos. El intercambio Radar → Neon ocurre exclusivamente mediante el adaptador explícito y unidireccional.
 
 ## 11. Estados del producto
 
@@ -176,20 +180,20 @@ El agente se considera funcional solo cuando se demuestre que:
 1. Busca directamente en Amazon y AliExpress sin consultar el catálogo de Neon.
 2. Descubre URLs individuales reales de producto, no enlaces genéricos de búsqueda.
 3. Enriquece desde fuentes públicas permitidas y registra datos faltantes sin inventarlos.
-4. Calcula descuentos y solo clasifica como oferta destacada los descuentos verificados superiores al 40 %.
+4. Calcula descuentos y solo clasifica como oferta destacada los descuentos verificados iguales o superiores al 40 %.
 5. Prioriza por separado la comisión potencial favorable y muestra si es desconocida, estimada o verificada.
 6. Evita duplicados entre ciclos y conserva historial de precios.
 7. Envía a Telegram enlaces directos al marketplace y datos trazables.
 8. Ejecuta ciclos automáticos con intervalo máximo ordinario de dos horas y conserva estado tras reinicios.
 9. `/rellenar`, `/buscar`, `/top` y `/estado` operan sobre el Radar, nunca sobre el catálogo de Neon.
-10. Las pruebas demuestran que las funciones de Telegram no llaman a `get_connection`, `_top_products`, `_search_products`, `search_and_import` ni a otras rutas de catálogo para obtener resultados.
+10. Las pruebas demuestran que Telegram obtiene sus resultados desde Radar y no consulta Neon para construir respuestas; la sincronización al catálogo solo ocurre mediante el adaptador explícito después del descubrimiento.
 11. Los fallos de una fuente, de enriquecimiento o de Telegram quedan registrados y no detienen indefinidamente la otra plataforma.
 12. Se valida con pruebas automatizadas, simulaciones y una ejecución controlada de extremo a extremo antes de desplegar.
 
 ## 14. Plan de implementación
 
 1. Inventariar los flujos actuales de Telegram, descubrimiento, importación, scheduler y persistencia.
-2. Separar el agente de descubrimiento del catálogo y de las funciones que escriben en Neon.
+2. Mantener separado el almacenamiento y motor de descubrimiento del catálogo de Neon, conectándolos únicamente mediante el adaptador unidireccional y probado.
 3. Definir e implementar almacenamiento persistente propio del Radar.
 4. Adaptar descubrimiento y enriquecimiento para trabajar por URL de Amazon y AliExpress, con límites públicos permitidos.
 5. Implementar validación de descuentos, comisión potencial y priorización.
@@ -210,7 +214,7 @@ El agente se considera funcional solo cuando se demuestre que:
 
 ---
 
-**Regla principal:** Central Radar descubre oportunidades directamente en Amazon y AliExpress, las evalúa para beneficio del usuario y las entrega por Telegram. Neon no participa en la búsqueda, selección, deduplicación ni operación autónoma del agente.
+**Regla principal:** Central Radar descubre oportunidades directamente en Amazon y AliExpress, las evalúa y conserva en Vercel Blob, y las entrega por Telegram. Un adaptador explícito sincroniza los candidatos al catálogo interno de Neon; Neon no participa en la búsqueda, selección ni deduplicación del Radar.
 
 ## 16. Decisión de arranque obligatoria: URL-first y contexto protegido
 

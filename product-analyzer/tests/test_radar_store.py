@@ -88,6 +88,13 @@ class RadarStoreTests(unittest.TestCase):
         self.assertNotIn(radar_store.LOCK_PATH, self.blob.items)
         self.assertEqual(radar_store.get_products(query="auriculares")[0]["external_id"], "B000000001")
 
+
+    def test_exact_forty_percent_verified_discount_is_eligible(self):
+        product = {**self.product, "price": 60, "previous_price": 100}
+        saved = radar_store.save_products([product])
+        self.assertEqual(saved[0]["source_metadata"]["discount_status"], "verified")
+
+
     def test_verified_offer_is_queued_and_notification_state_is_persistent(self):
         saved = radar_store.save_products([self.product])
         self.assertEqual(saved[0]["source_metadata"]["telegram_notification"]["status"], "pending")
@@ -174,6 +181,51 @@ class RadarStoreTests(unittest.TestCase):
         self.assertEqual(status["aliexpress"], 0)
         self.assertEqual(status["last_run"]["status"], "completed")
         self.assertEqual(status["storage"], "vercel_blob_private")
+
+
+    def test_catalog_sync_queue_includes_unsynced_and_failed_products(self):
+        radar_store.save_products([self.product])
+        pending = radar_store.get_pending_catalog_products()
+        self.assertEqual([item["external_id"] for item in pending], ["B000000001"])
+        radar_store.mark_catalog_sync([{
+            "platform": "amazon", "external_id": "B000000001", "status": "failed",
+            "error": "temporary database error",
+        }])
+        self.assertEqual(len(radar_store.get_pending_catalog_products()), 1)
+
+    def test_catalog_sync_marks_synced_products_and_removes_them_from_backlog(self):
+        radar_store.save_products([self.product])
+        updated = radar_store.mark_catalog_sync([{
+            "platform": "amazon", "external_id": "B000000001", "status": "synced",
+        }])
+        self.assertEqual(updated, 1)
+        self.assertEqual(radar_store.get_pending_catalog_products(), [])
+        stored = radar_store.get_products(query="auriculares")[0]
+        sync = stored["source_metadata"]["catalog_sync"]
+        self.assertEqual(sync["status"], "synced")
+        self.assertEqual(sync["attempts"], 1)
+
+
+    def test_skipped_unverified_title_returns_to_sync_queue_after_later_verification(self):
+        pending = {
+            **self.product,
+            "source_metadata": {"field_sources": {"title": "discovery"}},
+        }
+        radar_store.save_products([pending])
+        radar_store.mark_catalog_sync([{
+            "platform": "amazon", "external_id": "B000000001", "status": "skipped",
+            "error": "title_not_verified",
+        }])
+        self.assertEqual(radar_store.get_pending_catalog_products(), [])
+        verified = {
+            **self.product,
+            "source_metadata": {"field_sources": {"title": "public_product_page"}},
+        }
+        radar_store.save_products([verified])
+        self.assertEqual(
+            [item["external_id"] for item in radar_store.get_pending_catalog_products()],
+            ["B000000001"],
+        )
 
 
 if __name__ == "__main__":
