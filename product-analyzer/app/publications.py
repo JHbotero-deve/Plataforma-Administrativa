@@ -425,6 +425,25 @@ def publish_card(payload: PublicationPayload):
                     "UPDATE products SET storefront_excluded = TRUE WHERE id = %s",
                     (payload.product_id,),
                 )
+            overrides = {
+                field: getattr(payload, field)
+                for field in ("subtitle", "footer", "accent")
+                if getattr(payload, field) is not None
+            }
+            if overrides:
+                cur.execute(
+                    """
+                    UPDATE products
+                    SET source_metadata = jsonb_set(
+                        COALESCE(source_metadata, '{}'::jsonb),
+                        '{admin_card_overrides}',
+                        COALESCE(source_metadata->'admin_card_overrides', '{}'::jsonb) || %s::jsonb,
+                        TRUE
+                    )
+                    WHERE id = %s
+                    """,
+                    (json.dumps(overrides, ensure_ascii=False), payload.product_id),
+                )
             cur.execute(
                 "DELETE FROM admin_publication_drafts WHERE publication_id = %s",
                 (publication["id"],),
