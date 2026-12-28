@@ -641,7 +641,7 @@ def publish_publication_telegram(publication_id: int):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                """
+                f"""
                 SELECT pc.id, pc.product_id, pc.title, pc.subtitle, pc.price_display,
                        pc.image_url, pc.product_url
                 FROM published_cards pc
