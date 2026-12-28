@@ -176,5 +176,28 @@ class RadarStoreTests(unittest.TestCase):
         self.assertEqual(status["storage"], "vercel_blob_private")
 
 
+    def test_catalog_sync_queue_includes_unsynced_and_failed_products(self):
+        radar_store.save_products([self.product])
+        pending = radar_store.get_pending_catalog_products()
+        self.assertEqual([item["external_id"] for item in pending], ["B000000001"])
+        radar_store.mark_catalog_sync([{
+            "platform": "amazon", "external_id": "B000000001", "status": "failed",
+            "error": "temporary database error",
+        }])
+        self.assertEqual(len(radar_store.get_pending_catalog_products()), 1)
+
+    def test_catalog_sync_marks_synced_products_and_removes_them_from_backlog(self):
+        radar_store.save_products([self.product])
+        updated = radar_store.mark_catalog_sync([{
+            "platform": "amazon", "external_id": "B000000001", "status": "synced",
+        }])
+        self.assertEqual(updated, 1)
+        self.assertEqual(radar_store.get_pending_catalog_products(), [])
+        stored = radar_store.get_products(query="auriculares")[0]
+        sync = stored["source_metadata"]["catalog_sync"]
+        self.assertEqual(sync["status"], "synced")
+        self.assertEqual(sync["attempts"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
