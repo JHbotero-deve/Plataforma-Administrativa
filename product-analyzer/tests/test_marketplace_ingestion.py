@@ -107,6 +107,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
         with (
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={"status": "no_products", "imported": 0, "published": 0, "skipped": 0, "errors": [], "platforms": {}}),
             patch.object(marketplace_ingestion, "save_run_state") as save_state,
         ):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=5, categories=["tecnologia"])
