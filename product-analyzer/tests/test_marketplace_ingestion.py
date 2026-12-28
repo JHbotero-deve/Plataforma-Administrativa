@@ -312,8 +312,8 @@ class MarketplaceIngestionTests(unittest.TestCase):
             result = marketplace_ingestion._enrich_candidate(exact_40, "amazon", "tecnologia", "auriculares")
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["source_metadata"]["discount_pct"], 40)
-        self.assertEqual(result["source_metadata"]["discount_status"], "not_eligible_offer")
-        self.assertFalse(marketplace_ingestion._is_publication_eligible(result))
+        self.assertEqual(result["source_metadata"]["discount_status"], "verified")
+        self.assertTrue(marketplace_ingestion._is_publication_eligible(result))
 
     def test_radar_store_requires_verified_previous_price(self):
         product = {
