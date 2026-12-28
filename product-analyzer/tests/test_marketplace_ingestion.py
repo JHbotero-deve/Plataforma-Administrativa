@@ -389,7 +389,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
                 "missing_fields": ["previous_price", "currency", "image_url", "category"],
             },
         }
-        connection = __import__("unittest").mock.MagicMock()
+        connection = MagicMock()
         connection.cursor.return_value.__enter__.return_value.fetchone.return_value = None
         with (
             patch("db.get_connection", return_value=connection),
