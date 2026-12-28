@@ -417,7 +417,9 @@ def radar_cron(authorization: str = Header(default="", alias="Authorization")):
     try:
         results = run_marketplace_ingestion(target_per_platform=50)
         telegram = notify_pending_telegram_products()
-        return {"status": "ok", "results": results, "telegram": telegram}
+        sync = results.get("catalog_sync") if isinstance(results, dict) else {}
+        status = "partial" if isinstance(sync, dict) and sync.get("status") in {"error", "partial"} else "ok"
+        return {"status": status, "results": results, "telegram": telegram}
     except Exception as exc:
         logger.exception("Central Radar scheduled discovery failed")
         raise HTTPException(status_code=503, detail=f"Radar discovery failed: {type(exc).__name__}") from exc
