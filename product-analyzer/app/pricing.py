@@ -1,4 +1,4 @@
-"""Customer offer rules; validates real marketplace discounts (>=40%) and estimates affiliate commission."""
+"""Customer offer rules; validates real marketplace discounts (>40%) and estimates affiliate commission."""
 
 import math
 import re
@@ -69,7 +69,7 @@ def build_customer_offer(
     category=None,
     platform=None,
 ):
-    """Valida que el producto tenga en la tienda un descuento real >= 40% sin alterar su precio real."""
+    """Valida que el producto tenga en la tienda un descuento real > 40% sin alterar su precio real."""
     try:
         sale_price = float(current_price)
         reference = float(reference_price)
@@ -86,7 +86,7 @@ def build_customer_offer(
         return None
 
     real_discount_pct = round((reference - sale_price) / reference * 100.0, 2)
-    if real_discount_pct < min_disc or real_discount_pct >= 90.0:
+    if real_discount_pct <= min_disc or real_discount_pct >= 90.0:
         return None
 
     est_comm = estimate_affiliate_commission(sale_price, category=category, platform=platform)
@@ -190,7 +190,7 @@ def publish_discounted_offer(conn, product_id, product, opportunity_score=None, 
 
 
 def publish_catalog_product(conn, product_id, product, opportunity_score=None, commit=True):
-    """Publica únicamente ofertas externas con descuento real verificado de al menos 40%."""
+    """Publica únicamente ofertas externas con descuento real verificado superior al 40%."""
     with conn.cursor() as cur:
         cur.execute("SELECT storefront_excluded FROM products WHERE id = %s", (product_id,))
         exclusion = cur.fetchone()
@@ -210,7 +210,11 @@ def publish_catalog_product(conn, product_id, product, opportunity_score=None, c
     )
     metadata = product.get("source_metadata") or {}
     missing_fields = set(metadata.get("missing_fields") or [])
-    if missing_fields.intersection({"title", "price", "currency", "image_url", "previous_price"}):
+    field_sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+    allowed_sources = {"public_product_page", "user", "url", "scraper", "amazon_creators_api"}
+    required_fields = {"title", "price", "currency", "image_url", "previous_price"}
+    unverified_fields = {field for field in required_fields if field_sources.get(field) not in allowed_sources}
+    if missing_fields.intersection(required_fields) or unverified_fields:
         _unpublish_catalog_product(conn, product_id, commit)
         return None
 

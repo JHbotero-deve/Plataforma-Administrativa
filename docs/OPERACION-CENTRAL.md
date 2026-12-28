@@ -33,7 +33,7 @@ El archivo raíz `vercel.json` contiene las rutas de los servicios y la configur
 4. El enriquecedor extrae de la página pública los campos disponibles: título, precio, moneda, imagen, galería, descripción, categoría y vendedor. Los campos ausentes no se inventan.
 5. Si faltan campos esenciales, puede consultar como respaldo la API oficial de detalle del mismo producto cuando esa integración esté implementada y configurada. Actualmente existe respaldo de detalle para AliExpress. La API no es obligatoria ni reemplaza la URL; si no está disponible o falla, se conserva el resultado de la página y se marcan los campos faltantes.
 6. PostgreSQL conserva URL original, URL resuelta, estado, versión, procedencia de cada campo y campos faltantes.
-7. El worker vuelve a intentar registros parciales con espera y puntúa solo fichas con título real, precio positivo, moneda válida, imagen y categoría verificados. La publicación exige un descuento real verificable de al menos 40%. Central no vende productos ni calcula márgenes de reventa.
+7. El worker vuelve a intentar registros parciales con espera y puntúa solo fichas con título real, precio positivo, moneda válida, imagen y categoría verificados. La publicación exige un descuento real verificable superior al 40%. Central no vende productos ni calcula márgenes de reventa.
 8. Los registros con más de 48 horas no se borran ni se desactivan automáticamente: se marcan como `stale` y el worker vuelve a consultar su URL. Solo una revalidación con los datos requeridos puede reactivar un registro inactivo. Si el comercio bloquea la lectura, se conserva el registro y se reintenta más tarde.
 9. La tienda consulta publicaciones de Central; los productos incompletos no deben mostrarse como fichas de compra.
 
