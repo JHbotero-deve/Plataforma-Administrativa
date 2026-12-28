@@ -88,6 +88,13 @@ class RadarStoreTests(unittest.TestCase):
         self.assertNotIn(radar_store.LOCK_PATH, self.blob.items)
         self.assertEqual(radar_store.get_products(query="auriculares")[0]["external_id"], "B000000001")
 
+
+    def test_exact_forty_percent_verified_discount_is_eligible(self):
+        product = {**self.product, "price": 60, "previous_price": 100}
+        saved = radar_store.save_products([product])
+        self.assertEqual(saved[0]["source_metadata"]["discount_status"], "verified")
+
+
     def test_verified_offer_is_queued_and_notification_state_is_persistent(self):
         saved = radar_store.save_products([self.product])
         self.assertEqual(saved[0]["source_metadata"]["telegram_notification"]["status"], "pending")
