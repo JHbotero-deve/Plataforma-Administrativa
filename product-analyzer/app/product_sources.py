@@ -35,6 +35,22 @@ ALLOWED_CATEGORIES = {
     "deportes", "belleza", "bienestar", "juguetes", "oficina", "motos",
     "ferreteria", "otros",
 }
+PUBLIC_VERIFIED_SOURCES = {"public_product_page", "user"}
+PUBLIC_CORE_FIELDS = ("title", "price", "currency", "image_url", "category")
+
+
+def _field_is_verified(field, field_sources, manual_fields):
+    return field_sources.get(field) in PUBLIC_VERIFIED_SOURCES or field in manual_fields
+
+
+def _manual_core_complete(product, field_sources, manual_fields):
+    return all(
+        product.get(field) not in (None, "")
+        and (field_sources.get(field) == "user" or field in manual_fields)
+        for field in PUBLIC_CORE_FIELDS
+    )
+
+
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -556,17 +572,24 @@ def enrich_product(product, force=False):
             product["category"] = inferred_category
             metadata["category_source"] = "title_inference"
     title = str(product.get("title") or "").strip()
-    complete = bool(
-        title
-        and not _is_placeholder_title(title)
-        and product.get("price")
-        and product.get("currency")
+    core_complete = bool(
+        title and not _is_placeholder_title(title)
+        and product.get("price") and product.get("currency")
         and product.get("currency") not in {"UNK", "N/D"}
-        and product.get("image_url")
-        and not _is_placeholder_image_url(product.get("image_url"))
+        and product.get("image_url") and not _is_placeholder_image_url(product.get("image_url"))
         and product.get("category")
-        and (field_sources.get("category") in {"public_product_page", "user"} or "category" in manual_fields)
+        and all(_field_is_verified(field, field_sources, manual_fields) for field in PUBLIC_CORE_FIELDS)
     )
+    manual_complete = _manual_core_complete(product, field_sources, manual_fields)
+    try:
+        previous_price = float(product.get("previous_price"))
+        previous_price_verified = (
+            math.isfinite(previous_price) and previous_price > 0
+            and _field_is_verified("previous_price", field_sources, manual_fields)
+        )
+    except (TypeError, ValueError, OverflowError):
+        previous_price_verified = False
+    complete = core_complete and (previous_price_verified or manual_complete)
     if complete and not force:
         for field in manual_fields:
             if product.get(field) is not None:
@@ -645,16 +668,26 @@ def enrich_product(product, force=False):
         if product.get("category") in ALLOWED_CATEGORIES and "category" not in field_sources:
             field_sources["category"] = "title_inference"
         metadata["field_sources"] = field_sources
-        category_verified = field_sources.get("category") in {"public_product_page", "user"}
+        category_verified = _field_is_verified("category", field_sources, manual_fields)
+        manual_complete = _manual_core_complete(product, field_sources, manual_fields)
+        try:
+            previous_price = float(product.get("previous_price"))
+            previous_price_verified = (
+                math.isfinite(previous_price) and previous_price > 0
+                and _field_is_verified("previous_price", field_sources, manual_fields)
+            )
+        except (TypeError, ValueError, OverflowError):
+            previous_price_verified = False
         has_complete_data = bool(
             product.get("title") and not _is_placeholder_title(product.get("title"))
-            and product.get("price") and product.get("currency") and product.get("currency") not in {"UNK", "N/D"}
+            and _field_is_verified("title", field_sources, manual_fields)
+            and product.get("price") and _field_is_verified("price", field_sources, manual_fields)
+            and product.get("currency") and product.get("currency") not in {"UNK", "N/D"}
+            and _field_is_verified("currency", field_sources, manual_fields)
             and product.get("image_url") and not _is_placeholder_image_url(product.get("image_url"))
+            and _field_is_verified("image_url", field_sources, manual_fields)
             and product.get("category") and category_verified
-        )
-        manual_complete = all(
-            field_sources.get(field) == "user" and product.get(field) not in (None, "")
-            for field in ("title", "price", "currency", "image_url", "category")
+            and (previous_price_verified or manual_complete)
         )
         catalog_current = refresh_verified or manual_complete
         metadata.update({
@@ -677,10 +710,7 @@ def enrich_product(product, force=False):
             metadata.pop("enrichment_retry_after", None)
     except Exception as exc:
         field_sources = dict(metadata.get("field_sources") or {})
-        manual_complete = all(
-            field_sources.get(field) == "user" and product.get(field) not in (None, "")
-            for field in ("title", "price", "currency", "image_url", "category")
-        )
+        manual_complete = _manual_core_complete(product, field_sources, manual_fields)
         metadata.update({
             "original_url": metadata.get("original_url") or url,
             "enrichment_status": "complete" if manual_complete else "partial",
@@ -704,17 +734,29 @@ def enrich_product(product, force=False):
     if match and (not product.get("external_id") or str(product["external_id"]).startswith("URL-")):
         product["external_id"] = match.group(1).upper() if platform == "amazon" else match.group(1)
         metadata["external_id_source"] = "resolved_url"
+    field_sources = dict(metadata.get("field_sources") or {})
+    manual_fields = set(metadata.get("manual_fields") or [])
+    manual_complete = _manual_core_complete(product, field_sources, manual_fields)
     missing = []
-    if _is_placeholder_title(product.get("title")):
+    if _is_placeholder_title(product.get("title")) or not _field_is_verified("title", field_sources, manual_fields):
         missing.append("title")
-    if not product.get("price"):
+    if not product.get("price") or not _field_is_verified("price", field_sources, manual_fields):
         missing.append("price")
-    if not product.get("currency") or product.get("currency") in {"UNK", "N/D"}:
+    if not product.get("currency") or product.get("currency") in {"UNK", "N/D"} or not _field_is_verified("currency", field_sources, manual_fields):
         missing.append("currency")
-    if not product.get("category") or metadata.get("field_sources", {}).get("category") not in {"public_product_page", "user"}:
+    if not product.get("category") or not _field_is_verified("category", field_sources, manual_fields):
         missing.append("category")
-    if not product.get("image_url") or _is_placeholder_image_url(product.get("image_url")):
+    if not product.get("image_url") or _is_placeholder_image_url(product.get("image_url")) or not _field_is_verified("image_url", field_sources, manual_fields):
         missing.append("image_url")
+    try:
+        previous_price = float(product.get("previous_price"))
+        previous_price_valid = math.isfinite(previous_price) and previous_price > 0
+    except (TypeError, ValueError, OverflowError):
+        previous_price_valid = False
+    if not manual_complete and (
+        not previous_price_valid or not _field_is_verified("previous_price", field_sources, manual_fields)
+    ):
+        missing.append("previous_price")
     metadata["missing_fields"] = missing
     product["source_metadata"] = metadata
     return product
@@ -737,6 +779,26 @@ def _retry_due(metadata):
         return True
 
 
+def _row_needs_public_refresh(row):
+    metadata = row.get("source_metadata") or {}
+    field_sources = metadata.get("field_sources") or {}
+    manual_fields = set(metadata.get("manual_fields") or [])
+    product = {**row, "price": row.get("current_price")}
+    manual_complete = _manual_core_complete(product, field_sources, manual_fields)
+    for field in PUBLIC_CORE_FIELDS:
+        value = product.get(field)
+        if value in (None, "") or not _field_is_verified(field, field_sources, manual_fields):
+            return True
+    if manual_complete:
+        return False
+    try:
+        previous_price = float(row.get("previous_price"))
+        previous_price_valid = math.isfinite(previous_price) and previous_price > 0
+    except (TypeError, ValueError, OverflowError):
+        previous_price_valid = False
+    return not previous_price_valid or not _field_is_verified("previous_price", field_sources, manual_fields)
+
+
 def _row_enrichment_due(row, force=False):
     metadata = row.get("source_metadata") or {}
     version_changed = str(metadata.get("enrichment_version") or "") != str(ENRICHMENT_VERSION)
@@ -745,7 +807,7 @@ def _row_enrichment_due(row, force=False):
         return True
     if metadata.get("enrichment_retry_after") and not retry_due:
         return False
-    return bool(row.get("catalog_expired") or retry_due)
+    return bool(row.get("catalog_expired") or retry_due or _row_needs_public_refresh(row))
 
 
 def _row_force_refresh(row, force=False):
@@ -754,6 +816,7 @@ def _row_force_refresh(row, force=False):
         force
         or row.get("catalog_expired")
         or str(metadata.get("enrichment_version") or "") != str(ENRICHMENT_VERSION)
+        or _row_needs_public_refresh(row)
     )
 
 
@@ -806,7 +869,13 @@ def enrich_pending_products(conn, limit=80, max_workers=4, force=False):
                    OR LOWER(p.title) LIKE '%%oferta destacada global%%'
                    OR LOWER(p.title) LIKE '%%producto verificado con%%'
                    OR LOWER(COALESCE(p.image_url, '')) ~* '(\\.svg($|\\?)|01rrzVoKd5L|enlace-de-la-imagen\\.jpg|placeholder|example\\.com)'
-                   OR p.category_id IS NULL)
+                   OR p.category_id IS NULL
+                   OR COALESCE(p.source_metadata->'field_sources'->>'title', '') NOT IN ('public_product_page', 'user')
+                   OR COALESCE(p.source_metadata->'field_sources'->>'price', '') NOT IN ('public_product_page', 'user')
+                   OR COALESCE(p.source_metadata->'field_sources'->>'currency', '') NOT IN ('public_product_page', 'user')
+                   OR COALESCE(p.source_metadata->'field_sources'->>'image_url', '') NOT IN ('public_product_page', 'user')
+                   OR COALESCE(p.source_metadata->'field_sources'->>'category', '') NOT IN ('public_product_page', 'user')
+                   OR COALESCE(p.source_metadata->'field_sources'->>'previous_price', '') NOT IN ('public_product_page', 'user'))
                   OR (p.catalog_expires_at IS NOT NULL AND p.catalog_expires_at <= NOW())
                   OR (COALESCE(p.source_metadata->>'enrichment_version', '') <> %s)
                   OR (COALESCE(p.source_metadata->>'catalog_status', '') = 'stale')
