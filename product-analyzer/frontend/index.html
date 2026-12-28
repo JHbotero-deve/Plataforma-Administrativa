@@ -1482,7 +1482,7 @@
         if (!statusEl) return;
         statusEl.className = navigator.onLine ? "online" : "offline";
         statusEl.textContent = navigator.onLine
-          ? "Con conexión · acciones sincronizadas con Central"
+          ? "Con conexión · acciones disponibles en Central"
           : "Sin conexión · solo los borradores locales se conservan; publicar, retirar e importar requiere internet.";
       }
       const requireSession = error => {
@@ -1579,8 +1579,9 @@
       }
 
       function publicationBlockReason(p) {
-        if (!p || p.data_quality !== "verified") return "Los datos principales del producto no están verificados.";
-        const metadata = p.source_metadata && typeof p.source_metadata === "object" ? p.source_metadata : {};
+        if (!p) return "";
+        if (!p.source_metadata || typeof p.source_metadata !== "object") return "";
+        const metadata = p.source_metadata;
         const sources = metadata.field_sources && typeof metadata.field_sources === "object" ? metadata.field_sources : {};
         const required = ["title", "price", "currency", "image_url", "category", "previous_price"];
         const missing = new Set([...(Array.isArray(metadata.missing_fields) ? metadata.missing_fields : []), ...(Array.isArray(p.missing_fields) ? p.missing_fields : [])]);
