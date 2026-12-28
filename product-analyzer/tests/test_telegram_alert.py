@@ -410,7 +410,7 @@ class SupportedMarketplaceTests(unittest.TestCase):
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/producto https://www.amazon.com/dp/B000000073"))
         add_url.assert_called_once_with("https://www.amazon.com/dp/B000000073")
-        self.assertEqual(send_imported.call_args.args[-1], "<b>Producto agregado y publicado</b>")
+        self.assertEqual(send_imported.call_args.args[-1], "<b>Producto existente actualizado en Radar</b>")
 
     def test_search_direct_asin_or_item_id_calls_add_url(self):
         imported = ("SAVED", {"title": "Zapatilla New Balance", "price": 49.96, "currency": "USD"}, None)
@@ -421,25 +421,26 @@ class SupportedMarketplaceTests(unittest.TestCase):
         ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/buscar B09H3P9MXL"))
         add_url.assert_called_once_with("https://www.amazon.com/dp/B09H3P9MXL")
-        send_imported.assert_called_once_with("token", "chat", imported[0], imported[1], imported[2], "<b>Producto verificado y publicado</b>")
+        send_imported.assert_called_once_with("token", "chat", imported[0], imported[1], imported[2], "<b>Producto existente actualizado en Radar</b>")
 
 
     def test_discover_accepts_category_without_pipe(self):
-        with patch.object(telegram_alert, "_search_and_publish", return_value=True) as discover:
+        with (
+            patch("marketplace_ingestion.run_marketplace_ingestion", return_value={
+                "amazon": {"products": [], "status": "empty"},
+                "aliexpress": {"products": [], "status": "empty"},
+            }) as discover,
+            patch.object(telegram_alert, "_send", return_value=True),
+        ):
             self.assertTrue(telegram_alert._handle("token", "chat", "/descubrir hogar"))
         discover.assert_called_once_with(
-            "token", "chat", "hogar|organizacion cocina hogar",
-            platforms=("amazon", "aliexpress"),
+            target_per_platform=int(os.getenv("CENTRAL_REFILL_TARGET", "50")),
+            categories=["hogar"],
         )
 
-    def test_publish_to_store_skips_products_without_verified_eligibility(self):
-        with (
-            patch("marketplace_ingestion._is_publication_eligible", return_value=False),
-            patch.object(telegram_alert.requests, "post") as post,
-        ):
-            result = telegram_alert._publish_to_store([{"platform": "aliexpress", "product_url": "https://www.aliexpress.com/item/1005001234567890.html"}])
-        self.assertEqual(result["published"], 0)
-        post.assert_not_called()
+    def test_discovery_commands_do_not_call_store_publication_endpoints(self):
+        self.assertFalse(hasattr(telegram_alert, "_publish_to_store"))
+        self.assertFalse(hasattr(__import__("marketplace_ingestion"), "_publish_products_to_store"))
 
     def test_add_without_url_never_attempts_import(self):
         with (
