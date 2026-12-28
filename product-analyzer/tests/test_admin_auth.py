@@ -376,5 +376,33 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
         send.assert_not_called()
 
+
+    def test_admin_dashboard_actions_have_real_event_handlers(self):
+        html = (APP_PATH.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+        actions = (
+            ("data-publish-product", '[data-publish-product]'),
+            ("data-toggle-publication", '[data-toggle-publication]'),
+            ("data-delete-publication", '[data-delete-publication]'),
+            ("data-catalog-delete", '[data-catalog-delete]'),
+            ("data-move-publication", '[data-move-publication]'),
+            ("data-publish-telegram", '[data-publish-telegram]'),
+            ("data-edit-publication", '[data-edit-publication]'),
+            ("data-close-editor", '[data-close-editor]'),
+            ("data-save-section", '[data-save-section]'),
+            ("data-edit-conversion", '[data-edit-conversion]'),
+            ("data-conversion-form", '[data-conversion-form]'),
+        )
+        for markup, handler in actions:
+            with self.subTest(action=markup):
+                self.assertIn(markup, html)
+                self.assertIn(handler, html)
+        for control in ("reloadSections", "reloadAdminCatalog", "loadMoreAdminCatalog", "reloadAffiliate", "syncSources", "adminLogout"):
+            with self.subTest(control=control):
+                self.assertIn('$("' + control + '")?.addEventListener', html)
+        self.assertIn('href="#publicaciones">Administrar catálogo', html)
+        self.assertNotIn('href="/publicaciones"', html)
+        self.assertIn('get("/affiliate/earnings")', html)
+        self.assertNotIn("syncOfflineQueue", html)
+
 if __name__ == "__main__":
     unittest.main()
