@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -54,22 +54,29 @@
       gap: 16px;
     }
     .card {
-      background: #11151b;
-      color: #f8fafc;
-      border: 1px solid #262e39;
-      border-radius: 16px;
+      background: #e8f4e9;
+      color: #173c2b;
+      border: 1px solid #c8dfcc;
+      border-radius: 18px;
       overflow: hidden;
       display: flex;
       flex-direction: column;
+      box-shadow: 0 5px 18px rgba(25, 70, 42, .07);
+      transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      border-color: #8fbd99;
+      box-shadow: 0 12px 28px rgba(25, 70, 42, .13);
     }
     .media {
       position: relative;
-      background: #ffffff;
-      height: 210px;
+      background: #f5fbf5;
+      height: 250px;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 14px;
+      padding: 12px;
     }
     .media img {
       max-width: 100%;
@@ -83,44 +90,58 @@
       position: absolute;
       top: 10px;
       right: 10px;
-      background: rgba(17, 21, 27, 0.88);
+      background: #d9eddd;
+      color: #205c36;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 5px 9px;
+      border: 1px solid #c2dfc8;
+      border-radius: 999px;
+    }
+    .discount {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: #276b42;
       color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 6px 9px;
       border-radius: 999px;
     }
     .body {
-      padding: 14px;
+      padding: 14px 15px 16px;
       display: flex;
       flex-direction: column;
       gap: 8px;
       flex: 1;
     }
-    .cat { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #ff8a00; }
+    .cat { display: none; }
     .title {
       margin: 0;
-      font-size: 14px;
+      font-size: 15px;
       line-height: 1.35;
-      min-height: 38px;
+      min-height: 2.7em;
+      color: #173c2b;
+      font-weight: 750;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
-    .price { margin-top: auto; font-size: 19px; font-weight: 800; color: #34d399; }
-    .old { font-size: 12px; color: #94a3b8; min-height: 16px; }
+    .price { margin-top: auto; font-size: 21px; font-weight: 850; color: #176338; }
+    .old { font-size: 12px; color: #64806b; min-height: 16px; }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
     .btn {
       border: 0;
-      border-radius: 10px;
-      padding: 10px;
+      border-radius: 11px;
+      padding: 11px;
       font-size: 12px;
-      font-weight: 700;
+      font-weight: 800;
       cursor: pointer;
     }
-    .btn-detail { background: #1e2631; color: #fff; border: 1px solid #334155; }
-    .btn-open { background: #ff8a00; color: #11151b; }
+    .btn-detail { background: #f7fcf7; color: #205c36; border: 1px solid #b7d4bd; }
+    .btn-open { background: #276b42; color: #fff; }
     .empty {
       grid-column: 1 / -1;
       background: #fff;
@@ -155,8 +176,9 @@
     .modal-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .thumbs img { width: 56px; height: 56px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px; cursor: pointer; background: #fff; }
-    @media (max-width: 1024px) { #grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .controls { grid-template-columns: 1fr; } }
-    @media (max-width: 560px) { #grid { grid-template-columns: 1fr; } .modal-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 1024px) { #grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .controls { grid-template-columns: 1fr; } .media { height: 220px; } }
+    @media (max-width: 560px) { #grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .media { height: 180px; padding: 8px; } .body { padding: 11px; } .title { font-size: 13px; } .price { font-size: 17px; } .actions { grid-template-columns: 1fr; gap: 6px; } .modal-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 360px) { #grid { grid-template-columns: 1fr; } .media { height: 220px; } .actions { grid-template-columns: 1fr 1fr; } }
   </style>
 </head>
 <body>
@@ -191,7 +213,7 @@
   <div id="modal" class="modal" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-top">
-        <strong id="modalTitle">Detalle</strong>
+        <strong id="modalTitle">Información del producto</strong>
         <button id="closeModal" class="btn btn-detail" type="button">Cerrar</button>
       </div>
       <div id="modalBody"></div>
@@ -204,11 +226,13 @@
       const RATE = 3329.61;
       let currencyMode = "COP";
       let items = [];
-      let activeItem = null;
+      let activeProduct = null;
       const $ = (id) => document.getElementById(id);
 
       const safeUrl = (u) => {
-        try { const x = new URL(u); return x.protocol === "https:" ? x.href : ""; }
+        const x = String(u || "");
+        if (!/^https:\/\//i.test(x)) return "";
+        try { const parsed = new URL(x); return parsed.protocol === "https:" ? parsed.href : ""; }
         catch { return ""; }
       };
 
@@ -218,6 +242,8 @@
           .filter(Boolean);
         return [...new Set(raw)];
       };
+
+      const images=p=>imagesOf(p);
 
       const fmtPrice = (val, srcCur) => {
         const n = Number(val);
@@ -235,23 +261,24 @@
       };
 
       const cardHtml = (p) => {
-        const imgs = imagesOf(p);
+        const imgs=images(p);
         const price = p.current_price ?? p.sale_price;
         const prev = p.original_price ?? p.previous_price;
         const store = String(p.platform || "").toLowerCase() === "aliexpress" ? "AliExpress" : "Amazon";
+        const discount = prev && Number(prev) > Number(price) ? Math.round((1 - Number(price) / Number(prev)) * 100) : 0;
         return `
           <article class="card">
             <div class="media">
               ${imgs[0] ? `<img src="${imgs[0]}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<span>Sin imagen</span>`}
+              ${discount > 0 ? `<span class="discount">-${discount}%</span>` : ""}
               <span class="badge">${store}</span>
             </div>
             <div class="body">
-              <div class="cat">${p.category || "general"}</div>
               <h3 class="title">${p.title || "Producto"}</h3>
               <div class="price">${fmtPrice(price, p.currency)}</div>
-              <div class="old">${prev && Number(prev) > Number(price) ? "Antes: " + fmtPrice(prev, p.currency) : ""}</div>
+              <div class="old">${discount > 0 ? "Antes: " + fmtPrice(prev, p.currency) : ""}</div>
               <div class="actions">
-                <button class="btn btn-detail" type="button" data-detail="${p.product_id}">Detalles</button>
+                <button class="btn btn-detail" type="button" data-detail="${p.product_id}">Ver detalles</button>
                 <button class="btn btn-open" type="button" data-open="${p.product_id}">Abrir</button>
               </div>
             </div>
@@ -272,16 +299,16 @@
         $("grid").innerHTML = filtered.length ? filtered.map(cardHtml).join("") : `<div class="empty">Sin resultados.</div>`;
       };
 
-      const openModal = (p) => {
-        activeItem = p;
+      function showDetails(p) {
+        activeProduct = p;
         const imgs = imagesOf(p);
         const price = p.current_price ?? p.sale_price;
         $("modalTitle").textContent = p.title || "Producto";
         $("modalBody").innerHTML = `
           <div class="modal-grid">
             <div>
-              <div class="modal-img">${imgs[0] ? `<img id="mImg" src="${imgs[0]}" alt="" referrerpolicy="no-referrer" />` : "Sin imagen"}</div>
-              <div class="thumbs">${imgs.map((u) => `<img src="${u}" data-thumb="${u}" referrerpolicy="no-referrer" />`).join("")}</div>
+              <div class="modal-img">${imgs[0] ? `<img id="mainImage" src="${imgs[0]}" alt="" referrerpolicy="no-referrer" />` : "Sin imagen"}</div>
+              <div class="thumbs">${imgs.map((u, i) => `<button type="button" data-image="${i}"><img src="${u}" alt="" referrerpolicy="no-referrer" /></button>`).join("")}</div>
             </div>
             <div>
               <p><strong>Tienda:</strong> ${p.platform || "-"}</p>
@@ -295,10 +322,26 @@
         $("modal").classList.add("open");
       };
 
-      const goStore = (id) => {
+      const goStore = async (id) => {
         const p = items.find((x) => String(x.product_id) === String(id));
-        const url = safeUrl(p?.affiliate_url || p?.product_url);
-        if (url) window.open(url, "_blank", "noopener,noreferrer");
+        const fallback = safeUrl(p?.affiliate_url || p?.product_url);
+        if (!fallback) return;
+        const tab = window.open("about:blank", "_blank");
+        if (tab) tab.opener = null;
+        let destination = fallback;
+        try {
+          const response = await fetch(`${API}/affiliate/click`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product_id: Number(id) }),
+          });
+          if (response.ok) {
+            const data = await response.json();
+            destination = safeUrl(data.url) || fallback;
+          }
+        } catch {}
+        if (tab) tab.location.href = destination;
+        else window.location.href = destination;
       };
 
       async function load() {
@@ -328,16 +371,16 @@
         const o = e.target.closest("[data-open]");
         if (d) {
           const p = items.find((x) => String(x.product_id) === String(d.dataset.detail));
-          if (p) openModal(p);
+          if (p) showDetails(p);
         } else if (o) {
           goStore(o.dataset.open);
         }
       });
 
       $("modalBody").addEventListener("click", (e) => {
-        const th = e.target.closest("[data-thumb]");
+        const thumb = e.target.closest("[data-image]");
         const o = e.target.closest("[data-open]");
-        if (th && $("mImg")) $("mImg").src = th.dataset.thumb;
+        if (thumb && activeProduct) { const image = images(activeProduct)[Number(thumb.dataset.image)]; if (image && $("mainImage")) $("mainImage").src = image; }
         if (o) goStore(o.dataset.open);
       });
 

@@ -42,11 +42,13 @@ La tarjeta principal de la tienda debe priorizar la exposición visual del produ
 
 Reglas de diseño de la tarjeta:
 
+- Usar una tarjeta verde claro uniforme en todos los temas y entornos, sin cambiar a fondo oscuro en modo dark.
 - Dar prioridad al espacio de la imagen del producto; usar una imagen grande, clara y representativa, con recorte consistente y sin deformarla.
 - Cuando la fuente proporcione varias imágenes, elegir una imagen principal de calidad para la tarjeta. La galería completa se consulta dentro del módulo de detalles.
-- Mostrar únicamente el nombre/título breve del producto, el precio actual y el porcentaje o valor del descuento.
-- El descuento debe destacarse en rojo y ser fácil de identificar visualmente.
-- No mostrar en la tarjeta principal descripción extensa, especificaciones, vendedor, reseñas, variantes, comisiones ni metadatos internos.
+- Mostrar solo el título breve, el precio actual y el descuento cuando esté verificado; el marketplace puede identificarse con una etiqueta discreta.
+- Destacar el descuento con una etiqueta verde de alto contraste.
+- No mostrar en la tarjeta principal descripción extensa, especificaciones, vendedor, reseñas, variantes, comisiones, puntuaciones ni metadatos internos.
+- Mantener acciones claras y compactas para ver detalles o abrir el producto.
 - Al entrar al detalle, mostrar la ficha completa disponible, galería, descripción, características, variantes, precio, procedencia de los datos y enlace de afiliado.
 - Mantener la tarjeta limpia, visual y consistente en escritorio y móvil, sin sacrificar legibilidad del precio ni del descuento.
 
