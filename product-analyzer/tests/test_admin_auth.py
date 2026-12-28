@@ -396,9 +396,11 @@ class AdminAuthenticationTests(unittest.TestCase):
             with self.subTest(action=markup):
                 self.assertIn(markup, html)
                 self.assertIn(handler, html)
-        for control in ("reloadSections", "reloadAdminCatalog", "loadMoreAdminCatalog", "reloadAffiliate", "syncSources", "adminLogout"):
+        for control in ("reloadSections", "reloadAdminCatalog", "loadMoreAdminCatalog", "reloadAffiliate", "syncSources"):
             with self.subTest(control=control):
                 self.assertIn('$("' + control + '")?.addEventListener', html)
+        self.assertIn('const adminLogout = $("adminLogout")', html)
+        self.assertIn("adminLogout.addEventListener", html)
         self.assertIn('href="#publicaciones">Administrar catálogo', html)
         self.assertNotIn('href="/publicaciones"', html)
         self.assertIn('get("/affiliate/earnings")', html)
