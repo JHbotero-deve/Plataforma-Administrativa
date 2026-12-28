@@ -35,6 +35,28 @@ class MarketplaceIngestionTests(unittest.TestCase):
             },
         }
 
+    def test_scheduled_notifications_send_only_pending_verified_offers(self):
+        product = {**self.candidate, "status": "verified"}
+        with (
+            patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "123"}),
+            patch.object(marketplace_ingestion, "get_pending_telegram_products", side_effect=[[product], []]),
+            patch("telegram_alert._send_product", return_value=True) as send,
+        ):
+            result = marketplace_ingestion.notify_pending_telegram_products()
+        self.assertEqual(result, {"status": "sent", "sent": 1, "failed": 0, "pending": 0})
+        send.assert_called_once_with("test-token", "123", product)
+
+    def test_scheduled_notifications_remain_pending_when_telegram_is_not_configured(self):
+        product = {**self.candidate, "status": "verified"}
+        with (
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(marketplace_ingestion, "get_pending_telegram_products", return_value=[product]),
+            patch("telegram_alert._send_product") as send,
+        ):
+            result = marketplace_ingestion.notify_pending_telegram_products()
+        self.assertEqual(result, {"status": "not_configured", "sent": 0, "failed": 0, "pending": 1})
+        send.assert_not_called()
+
     def test_discovery_stores_partial_and_verified_products_outside_neon(self):
         stored = [{**self.candidate, "status": "verified", "missing_fields": [], "_new_discovery": True}]
         def search_candidates(platform, query, category, limit):
