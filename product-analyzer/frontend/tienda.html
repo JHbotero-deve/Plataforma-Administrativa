@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -213,7 +213,7 @@
   <div id="modal" class="modal" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-top">
-        <strong id="modalTitle">Detalle</strong>
+        <strong id="modalTitle">Información del producto</strong>
         <button id="closeModal" class="btn btn-detail" type="button">Cerrar</button>
       </div>
       <div id="modalBody"></div>
@@ -274,7 +274,7 @@
               <div class="price">${fmtPrice(price, p.currency)}</div>
               <div class="old">${discount > 0 ? "Antes: " + fmtPrice(prev, p.currency) : ""}</div>
               <div class="actions">
-                <button class="btn btn-detail" type="button" data-detail="${p.product_id}">Detalles</button>
+                <button class="btn btn-detail" type="button" data-detail="${p.product_id}">Ver detalles</button>
                 <button class="btn btn-open" type="button" data-open="${p.product_id}">Abrir</button>
               </div>
             </div>
@@ -295,7 +295,7 @@
         $("grid").innerHTML = filtered.length ? filtered.map(cardHtml).join("") : `<div class="empty">Sin resultados.</div>`;
       };
 
-      const openModal = (p) => {
+      function showDetails(p) {
         activeItem = p;
         const imgs = imagesOf(p);
         const price = p.current_price ?? p.sale_price;
@@ -303,8 +303,8 @@
         $("modalBody").innerHTML = `
           <div class="modal-grid">
             <div>
-              <div class="modal-img">${imgs[0] ? `<img id="mImg" src="${imgs[0]}" alt="" referrerpolicy="no-referrer" />` : "Sin imagen"}</div>
-              <div class="thumbs">${imgs.map((u) => `<img src="${u}" data-thumb="${u}" referrerpolicy="no-referrer" />`).join("")}</div>
+              <div class="modal-img">${imgs[0] ? `<img id="mainImage" src="${imgs[0]}" alt="" referrerpolicy="no-referrer" />` : "Sin imagen"}</div>
+              <div class="thumbs">${imgs.map((u, i) => `<button type="button" data-image="${i}"><img src="${u}" alt="" referrerpolicy="no-referrer" /></button>`).join("")}</div>
             </div>
             <div>
               <p><strong>Tienda:</strong> ${p.platform || "-"}</p>
@@ -318,10 +318,26 @@
         $("modal").classList.add("open");
       };
 
-      const goStore = (id) => {
+      const goStore = async (id) => {
         const p = items.find((x) => String(x.product_id) === String(id));
-        const url = safeUrl(p?.affiliate_url || p?.product_url);
-        if (url) window.open(url, "_blank", "noopener,noreferrer");
+        const fallback = safeUrl(p?.affiliate_url || p?.product_url);
+        if (!fallback) return;
+        const tab = window.open("about:blank", "_blank");
+        if (tab) tab.opener = null;
+        let destination = fallback;
+        try {
+          const response = await fetch(`${API}/affiliate/click`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product_id: Number(id) }),
+          });
+          if (response.ok) {
+            const data = await response.json();
+            destination = safeUrl(data.url) || fallback;
+          }
+        } catch {}
+        if (tab) tab.location.href = destination;
+        else window.location.href = destination;
       };
 
       async function load() {
@@ -351,16 +367,16 @@
         const o = e.target.closest("[data-open]");
         if (d) {
           const p = items.find((x) => String(x.product_id) === String(d.dataset.detail));
-          if (p) openModal(p);
+          if (p) showDetails(p);
         } else if (o) {
           goStore(o.dataset.open);
         }
       });
 
       $("modalBody").addEventListener("click", (e) => {
-        const th = e.target.closest("[data-thumb]");
+        const th = e.target.closest("[data-image]");
         const o = e.target.closest("[data-open]");
-        if (th && $("mImg")) $("mImg").src = th.dataset.thumb;
+        if (th && activeItem) { const image = imagesOf(activeItem)[Number(th.dataset.image)]; if (image && $("mainImage")) $("mainImage").src = image; }
         if (o) goStore(o.dataset.open);
       });
 
