@@ -1581,8 +1581,8 @@
       }
 
       function publicationBlockReason(p) {
-        if (!p) return "";
-        if (!p.source_metadata || typeof p.source_metadata !== "object") return "";
+        if (!p) return "No se pudo cargar el producto.";
+        if (!p.source_metadata || typeof p.source_metadata !== "object") return "Falta la procedencia de los datos del producto.";
         const metadata = p.source_metadata;
         const sources = metadata.field_sources && typeof metadata.field_sources === "object" ? metadata.field_sources : {};
         const required = ["title", "price", "currency", "image_url", "category", "previous_price"];
