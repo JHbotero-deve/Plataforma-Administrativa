@@ -178,5 +178,51 @@ class CustomerOfferTests(unittest.TestCase):
         connection.commit.assert_called_once()
 
 
+    def test_automatic_refresh_preserves_admin_card_overrides(self):
+        connection = MagicMock()
+        product = {
+            "title": "Tenis deportivos",
+            "current_price": 49.99,
+            "previous_price": 100,
+            "currency": "USD",
+            "image_url": "https://images.example/tenis.jpg",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+            "affiliate_url": "https://www.amazon.com/dp/B012345678",
+            "platform": "amazon",
+            "category": "tecnologia",
+            "source_metadata": {
+                "missing_fields": [],
+                "field_sources": {
+                    field: "public_product_page"
+                    for field in ("title", "price", "currency", "image_url", "previous_price", "category")
+                },
+                "admin_card_overrides": {
+                    "title": "Título editado",
+                    "subtitle": "Texto editado",
+                    "price_display": "$49.99 USD",
+                    "image_url": "https://images.example/custom.jpg",
+                    "product_url": "https://www.amazon.com/dp/B012345678",
+                    "opportunity_score": 91,
+                    "footer": "Pie editado",
+                    "accent": "#112233",
+                },
+            },
+        }
+        result = publish_catalog_product(connection, 21, product, 72)
+        insert = next(
+            call for call in connection.cursor.return_value.__enter__.return_value.execute.call_args_list
+            if "INSERT INTO published_cards" in call.args[0]
+        )
+        values = insert.args[1]
+        self.assertEqual(values[1], "Título editado")
+        self.assertEqual(values[2], "Texto editado")
+        self.assertEqual(values[3], "$49.99 USD")
+        self.assertEqual(values[4], "https://images.example/custom.jpg")
+        self.assertEqual(values[7], 91)
+        self.assertEqual(values[8], "Pie editado")
+        self.assertEqual(values[9], "#112233")
+        self.assertEqual(result["publication_type"], "offer")
+
+
 if __name__ == "__main__":
     unittest.main()
