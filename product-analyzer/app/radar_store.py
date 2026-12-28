@@ -291,10 +291,17 @@ def _merge_product(product, existing=None):
         image_valid = False
     valid_price = price is not None and math.isfinite(price) and price > 0
     valid_currency = bool(re.fullmatch(r"[A-Z]{3}", currency)) and currency not in {"UNK", "N/D"}
+    try:
+        previous_price = float(item.get("previous_price"))
+        valid_previous_price = math.isfinite(previous_price) and previous_price > 0 and sources.get("previous_price") in VERIFIED_SOURCES
+    except (TypeError, ValueError, OverflowError):
+        previous_price = None
+        valid_previous_price = False
     valid_title = bool(title) and title.casefold() != "producto" and not title.casefold().startswith(("producto amazon", "producto aliexpress", "producto url"))
     required = {
         "title": valid_title,
         "price": valid_price,
+        "previous_price": valid_previous_price,
         "currency": valid_currency,
         "image_url": image_valid,
         "category": item.get("category") is not None,
@@ -304,6 +311,13 @@ def _merge_product(product, existing=None):
         if not valid or sources.get(field) not in VERIFIED_SOURCES
     ]
     item["status"] = "verified" if not item["missing_fields"] else "pending_verification"
+    if not valid_previous_price or not valid_price or not valid_currency:
+        metadata["discount_status"] = "unverified"
+    elif previous_price <= price:
+        metadata["discount_status"] = "not_eligible_offer"
+    else:
+        metadata["discount_status"] = "verified" if ((previous_price - price) / previous_price * 100) > 40 else "not_eligible_offer"
+    metadata["advertised_discount_pct"] = item["advertised_discount_pct"]
     metadata["missing_fields"] = item["missing_fields"]
     metadata["price_history_points"] = item["price_history_points"]
     metadata["catalog_status"] = "current" if item["status"] == "verified" else "pending_verification"
