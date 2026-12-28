@@ -413,9 +413,11 @@ def radar_cron(authorization: str = Header(default="", alias="Authorization")):
         raise HTTPException(status_code=503, detail="CRON_SECRET no está configurado")
     if not supplied or not secrets.compare_digest(supplied, expected):
         raise HTTPException(status_code=401, detail="Cron no autorizado")
-    from marketplace_ingestion import run_marketplace_ingestion
+    from marketplace_ingestion import notify_pending_telegram_products, run_marketplace_ingestion
     try:
-        return {"status": "ok", "results": run_marketplace_ingestion(target_per_platform=50)}
+        results = run_marketplace_ingestion(target_per_platform=50)
+        telegram = notify_pending_telegram_products()
+        return {"status": "ok", "results": results, "telegram": telegram}
     except Exception as exc:
         logger.exception("Central Radar scheduled discovery failed")
         raise HTTPException(status_code=503, detail=f"Radar discovery failed: {type(exc).__name__}") from exc
