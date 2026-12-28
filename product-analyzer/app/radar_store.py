@@ -390,11 +390,16 @@ def get_products(query=None, limit=25, platform=None, verified_only=False):
     return selected[:max(1, min(100, int(limit or 25)))]
 
 
+def get_last_run_state():
+    state = _read_json(STATE_PATH, {})
+    return state if isinstance(state, dict) else {}
+
+
 def get_status():
     catalog = _read_json(CATALOG_PATH, {"products": {}})
     records = catalog.get("products") if isinstance(catalog, dict) else {}
     products = list(records.values()) if isinstance(records, dict) else []
-    state = _read_json(STATE_PATH, {})
+    state = get_last_run_state()
     counts = {
         "total": len(products),
         "verified": sum(1 for item in products if item.get("status") == "verified"),
