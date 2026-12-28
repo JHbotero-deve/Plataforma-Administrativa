@@ -22,7 +22,7 @@ El catálogo conserva productos parciales cuando la tienda solo expone una URL o
 - La página pública de cada marketplace es el último recurso para obtener el identificador del producto.
 - No se usan claves de API de marketplace para descubrir.
 - CAPTCHA, verificación humana, errores HTTP y bloqueos se reportan; no se intentan eludir.
-- La ejecución automática rota una categoría cada dos horas. `/rellenar categoría` permite forzar una categoría.
+- La ejecución automática rota una de las 13 familias de categoría configuradas cada dos horas y distribuye la búsqueda entre hasta seis consultas por categoría, con un máximo objetivo de 50 candidatos por marketplace y ciclo. `/rellenar categoría` permite forzar una categoría. El ciclo completo de las familias configuradas tarda aproximadamente 26 horas.
 
 ## Comandos de Telegram
 
