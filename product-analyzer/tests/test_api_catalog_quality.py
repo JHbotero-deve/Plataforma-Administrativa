@@ -294,9 +294,7 @@ class ApiCatalogQualityTests(unittest.TestCase):
         queries = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertIn("SUM(commission_earned)", queries[0])
         self.assertIn("field_sources'->>'estimated_commission_cop' IN ('affiliate_program', 'user')", queries[1])
-        self.assertIn("~ '^[0-9]+([.][0-9]+)?
-    unittest.main()
-", queries[1])
+        self.assertIn("potential_estimated_commission_cop", queries[1])
         connection.close.assert_called_once()
 
     def test_affiliate_click_history_includes_the_recorded_destination(self):
