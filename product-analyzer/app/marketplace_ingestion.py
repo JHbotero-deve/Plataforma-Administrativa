@@ -489,10 +489,12 @@ def sync_radar_products_to_catalog(products):
                 sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "invalid_product_url_or_id"})
                 continue
             title = str(product.get("title") or "").strip()
-            if not title or _is_placeholder_title(title):
+            metadata = product.get("source_metadata") if isinstance(product.get("source_metadata"), dict) else {}
+            field_sources = metadata.get("field_sources") if isinstance(metadata.get("field_sources"), dict) else {}
+            if not title or _is_placeholder_title(title) or field_sources.get("title") not in {"public_product_page", "user"}:
                 summary["skipped"] += 1
                 platform_result["skipped"] += 1
-                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "missing_real_title"})
+                sync_updates.append({"platform": platform, "external_id": product.get("external_id"), "status": "skipped", "error": "title_not_verified"})
                 continue
             category = str(product.get("category") or "otros").strip().lower()
             if category not in CATEGORY_FALLBACK_IMAGES:
