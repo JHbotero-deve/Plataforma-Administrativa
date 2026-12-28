@@ -12,7 +12,7 @@ import requests
 
 from product_sources import enrich_product, _is_placeholder_title, _is_placeholder_image_url
 from public_marketplace_search import search_public_marketplace
-from radar_store import get_status as get_radar_status, save_products, save_run_state
+from radar_store import get_last_run_state as get_radar_last_run, save_products, save_run_state
 
 logger = logging.getLogger(__name__)
 
@@ -47,8 +47,7 @@ def _limit(value, default=50):
 
 
 def _next_discovery_batch():
-    state = get_radar_status()
-    last_run = state.get("last_run") if isinstance(state, dict) else {}
+    last_run = get_radar_last_run()
     previous = last_run.get("categories") if isinstance(last_run, dict) else []
     if not isinstance(previous, (list, tuple)):
         previous = [previous] if previous else []
