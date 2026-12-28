@@ -369,6 +369,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch("db.get_connection", return_value=connection),
             patch("db.upsert_product", return_value=42) as upsert,
             patch("pricing.publish_catalog_product", return_value={"publication_type": "offer"}) as publish,
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
         ):
             result = marketplace_ingestion.sync_radar_products_to_catalog([product])
         self.assertEqual(result["status"], "completed")
@@ -411,6 +412,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch("db.get_connection", return_value=connection),
             patch("db.upsert_product", return_value=44) as upsert,
             patch("pricing.publish_catalog_product", return_value={"publication_type": "offer"}),
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
         ):
             result = marketplace_ingestion.sync_radar_products_to_catalog([product])
         self.assertEqual(result["published"], 1)
@@ -433,6 +435,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch("db.get_connection", return_value=connection),
             patch("db.upsert_product", return_value=43) as upsert,
             patch("pricing.publish_catalog_product") as publish,
+            patch.object(marketplace_ingestion, "mark_catalog_sync"),
         ):
             result = marketplace_ingestion.sync_radar_products_to_catalog([product])
         self.assertEqual(result["imported"], 1)
@@ -451,6 +454,7 @@ class MarketplaceIngestionTests(unittest.TestCase):
             patch.object(marketplace_ingestion, "_enabled_platforms", return_value=("amazon", "aliexpress")),
             patch.object(marketplace_ingestion, "_search_candidates", return_value=[]) as search,
             patch.object(marketplace_ingestion, "save_products", return_value=[]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[]),
             patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", return_value={
                 "status": "no_products", "imported": 0, "published": 0, "skipped": 0,
                 "errors": [], "platforms": {},
@@ -460,6 +464,33 @@ class MarketplaceIngestionTests(unittest.TestCase):
             result = marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50)
         self.assertEqual(search.call_count, 6)
         self.assertIn("catalog_sync", result)
+
+
+    def test_scheduled_discovery_syncs_existing_backlog_and_current_products(self):
+        old_product = {**self.candidate, "external_id": "B000000002"}
+        new_product = {**self.candidate, "external_id": "B000000003"}
+        captured = {}
+        def capture(products):
+            captured["products"] = products
+            return {
+                "status": "completed", "imported": len(products), "published": 0, "skipped": 0,
+                "errors": [], "platforms": {},
+            }
+
+        with (
+            patch.dict("os.environ", {"CENTRAL_INGESTION_ROTATION": "slot"}),
+            patch.object(marketplace_ingestion, "_next_discovery_batch", return_value=[("tecnologia", ["auriculares"])]),
+            patch.object(marketplace_ingestion, "_enabled_platforms", return_value=("amazon",)),
+            patch.object(marketplace_ingestion, "_search_candidates", return_value=[]),
+            patch.object(marketplace_ingestion, "save_products", return_value=[new_product]),
+            patch.object(marketplace_ingestion, "get_pending_catalog_products", return_value=[old_product]),
+            patch.object(marketplace_ingestion, "sync_radar_products_to_catalog", side_effect=capture),
+            patch.object(marketplace_ingestion, "save_run_state"),
+        ):
+            marketplace_ingestion.run_marketplace_ingestion(target_per_platform=50)
+        keys = {(item["platform"], item["external_id"]) for item in captured["products"]}
+        self.assertIn(("amazon", "B000000002"), keys)
+        self.assertIn(("amazon", "B000000003"), keys)
 
 
 if __name__ == "__main__":
