@@ -199,5 +199,27 @@ class RadarStoreTests(unittest.TestCase):
         self.assertEqual(sync["attempts"], 1)
 
 
+    def test_skipped_unverified_title_returns_to_sync_queue_after_later_verification(self):
+        pending = {
+            **self.product,
+            "source_metadata": {"field_sources": {"title": "discovery"}},
+        }
+        radar_store.save_products([pending])
+        radar_store.mark_catalog_sync([{
+            "platform": "amazon", "external_id": "B000000001", "status": "skipped",
+            "error": "title_not_verified",
+        }])
+        self.assertEqual(radar_store.get_pending_catalog_products(), [])
+        verified = {
+            **self.product,
+            "source_metadata": {"field_sources": {"title": "public_product_page"}},
+        }
+        radar_store.save_products([verified])
+        self.assertEqual(
+            [item["external_id"] for item in radar_store.get_pending_catalog_products()],
+            ["B000000001"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
