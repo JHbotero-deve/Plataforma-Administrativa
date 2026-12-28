@@ -379,6 +379,44 @@ class MarketplaceIngestionTests(unittest.TestCase):
         connection.commit.assert_called_once()
         connection.close.assert_called_once()
 
+
+    def test_radar_sync_does_not_duplicate_unchanged_price_history(self):
+        product = {
+            **self.candidate,
+            "status": "verified",
+            "source_metadata": {
+                "field_sources": {
+                    "title": "public_product_page",
+                    "price": "public_product_page",
+                    "previous_price": "public_product_page",
+                    "currency": "public_product_page",
+                    "image_url": "public_product_page",
+                    "category": "public_product_page",
+                },
+                "missing_fields": [],
+            },
+        }
+        connection = MagicMock()
+        saved = {
+            "id": 44, "title": product["title"], "current_price": product["price"],
+            "previous_price": product["previous_price"], "currency": product["currency"],
+            "image_url": product["image_url"], "source_metadata": product["source_metadata"],
+            "product_url": product["product_url"], "affiliate_url": product["product_url"],
+            "platform": "amazon", "category": "tecnologia",
+        }
+        connection.cursor.return_value.__enter__.return_value.fetchone.side_effect = [
+            {"current_price": product["price"]}, saved
+        ]
+        with (
+            patch("db.get_connection", return_value=connection),
+            patch("db.upsert_product", return_value=44) as upsert,
+            patch("pricing.publish_catalog_product", return_value={"publication_type": "offer"}),
+        ):
+            result = marketplace_ingestion.sync_radar_products_to_catalog([product])
+        self.assertEqual(result["published"], 1)
+        self.assertIsNone(upsert.call_args.args[3]["price"])
+
+
     def test_radar_partial_products_enter_internal_catalog_without_publication(self):
         product = {
             **self.candidate,
