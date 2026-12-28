@@ -377,6 +377,29 @@ class AdminAuthenticationTests(unittest.TestCase):
         send.assert_not_called()
 
 
+    def test_telegram_revalidates_public_quality_before_sending(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {
+            "id": 71, "product_id": 10, "title": "Producto verificado",
+            "subtitle": "40% OFF", "price_display": "$60 COP",
+            "image_url": "https://images.example/product.jpg",
+            "product_url": "https://www.amazon.com/dp/B012345678",
+        }
+        with (
+            patch("publications.get_connection", return_value=connection),
+            patch("publications.send_telegram_publication") as send,
+        ):
+            result = publications.publish_publication_telegram(71)
+        self.assertEqual(result["status"], "sent")
+        query = cursor.execute.call_args.args[0]
+        self.assertIn("pc.is_published = TRUE", query)
+        self.assertIn("p.is_active = TRUE", query)
+        self.assertIn("catalog_status", query)
+        self.assertIn("previous_price", query)
+        send.assert_called_once()
+        connection.close.assert_called_once()
+
     def test_admin_dashboard_actions_have_real_event_handlers(self):
         html = (APP_PATH.parent / "frontend" / "index.html").read_text(encoding="utf-8")
         actions = (
@@ -408,6 +431,7 @@ class AdminAuthenticationTests(unittest.TestCase):
         self.assertIn('href="#publicaciones">Administrar catálogo', html)
         self.assertNotIn('href="/publicaciones"', html)
         self.assertIn('get("/affiliate/earnings")', html)
+        self.assertIn("Falta la procedencia de los datos del producto.", html)
         self.assertNotIn("syncOfflineQueue", html)
 
 if __name__ == "__main__":
