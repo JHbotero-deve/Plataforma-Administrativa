@@ -23,7 +23,7 @@ class PublicationQualityTests(unittest.TestCase):
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
         cursor.fetchall.return_value = []
-        with patch.object(publications, "get_connection", return_value=connection):
+        with patch.object(publications, "get_connection", return_value=connection), patch.object(publications, "require_admin"):
             self.assertEqual(publications.list_publications(request=MagicMock(), limit=50, include_unpublished=True), [])
         query = cursor.execute.call_args.args[0]
         self.assertNotIn("pc.is_published = TRUE", query)
