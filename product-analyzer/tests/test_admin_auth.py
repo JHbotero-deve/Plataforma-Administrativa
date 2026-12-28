@@ -401,6 +401,10 @@ class AdminAuthenticationTests(unittest.TestCase):
                 self.assertIn('$("' + control + '")?.addEventListener', html)
         self.assertIn('const adminLogout = $("adminLogout")', html)
         self.assertIn("adminLogout.addEventListener", html)
+        self.assertIn('class="pub-drag-handle" draggable="true"', html)
+        for event_name in ("dragstart", "dragover", "drop", "dragend"):
+            with self.subTest(drag_event=event_name):
+                self.assertIn('document.addEventListener("' + event_name + '"', html)
         self.assertIn('href="#publicaciones">Administrar catálogo', html)
         self.assertNotIn('href="/publicaciones"', html)
         self.assertIn('get("/affiliate/earnings")', html)
