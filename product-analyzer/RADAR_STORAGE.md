@@ -4,7 +4,7 @@
 
 Central Radar mantiene su catálogo propio en el almacén privado de **Vercel Blob** conectado al proyecto `central-7ykr`. El almacén se llama `central-radar-data`, es privado y está en la región `gru1`.
 
-Neon sigue siendo la base de datos de la plataforma Central, pero no se utiliza para descubrir, seleccionar, deduplicar, puntuar ni consultar productos del Radar.
+Neon sigue siendo la base de datos del catálogo de Central. No se utiliza para descubrir, seleccionar ni deduplicar productos del Radar. Después de guardar cada ciclo en Blob, el adaptador `sync_radar_products_to_catalog` copia los candidatos reales al catálogo interno de Neon; los productos parciales se conservan para revisión y solo las ofertas verificadas se publican.
 
 ## Estructura
 
@@ -35,4 +35,4 @@ El catálogo conserva productos parciales cuando la tienda solo expone una URL o
 
 ## Programación
 
-Vercel ejecuta `GET /api/v1/radar/cron` cada dos horas. La ruta exige `Authorization: Bearer CRON_SECRET`. El cron del catálogo de Central continúa separado y no ejecuta la búsqueda del Radar.
+Vercel ejecuta `GET /api/v1/radar/cron` cada dos horas. La ruta exige `Authorization: Bearer CRON_SECRET`, descubre por categoría rotativa, persiste en Blob, sincroniza candidatos al catálogo Neon y publica automáticamente las ofertas elegibles. El cron del catálogo continúa separado y revalida los productos ya importados.
